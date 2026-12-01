@@ -142,7 +142,7 @@ class ReadinessFlow:
         now = time.monotonic()
         if not force and now < getattr(self, "_next_readiness_refresh", 0):
             return
-        self._next_readiness_refresh = now + .25
+        self._next_readiness_refresh = now + .5
         readiness = self.station.readiness
         # A once-ready station cannot become ready again without explicit preparation.
         was_ready = getattr(self, "_station_prepared", False)

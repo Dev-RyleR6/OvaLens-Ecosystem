@@ -1,6 +1,5 @@
 """Session-only station readiness. Passive checks never open serial ports."""
 from dataclasses import dataclass
-import json
 import threading
 
 
@@ -28,7 +27,7 @@ class StationReadiness:
 
     def _fingerprint(self):
         s = self.station
-        return (json.dumps(s.settings.snapshot(), sort_keys=True), id(s.boards),
+        return (s.settings.snapshot(), id(s.boards),
                 tuple(id(link) for link in s.board_links()),
                 getattr(s.camera, "settings_revision", 0), getattr(s.camera, "identity", ""),
                 id(s.inference.engine),

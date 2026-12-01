@@ -55,6 +55,9 @@ class CameraGrabber:
         self._discard_frames = 0
         self.initial_settings = None
         self.exposure_modes = {}
+        self._applied_stream = None
+        self._applied_controls = None
+        self._applied_auto = None
 
     def start(self):
         """Open/read the camera on its worker; never silently substitute mock frames."""
@@ -68,6 +71,14 @@ class CameraGrabber:
                                         name="OvaLens-CameraThread")
         self._thread.start()
 
+    def _set_mjpg(self):
+        fourcc_fn = getattr(cv2, "VideoWriter_fourcc", None)
+        if callable(fourcc_fn) and hasattr(cv2, "CAP_PROP_FOURCC"):
+            try:
+                self.cap.set(cv2.CAP_PROP_FOURCC, fourcc_fn(*"MJPG"))
+            except (cv2.error, TypeError, ValueError):
+                pass
+
     def _open_camera(self):
         backend = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_V4L2
         self.cap = cv2.VideoCapture(self.camera_index, backend)
@@ -76,11 +87,16 @@ class CameraGrabber:
             self.cap = cv2.VideoCapture(self.camera_index)
         if not self.cap.isOpened():
             raise RuntimeError("Camera unavailable; check its index and USB connection")
+        # Request MJPEG before resolution/FPS so USB webcams do not cap at slow uncompressed YUY2 rates.
+        self._set_mjpg()
         self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
         self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
         self.cap.set(cv2.CAP_PROP_FPS, self.fps)
         self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         self._is_mock_mode = False
+        self._applied_stream = (self.width, self.height, self.fps)
+        self._applied_controls = None
+        self._applied_auto = None
         self.identity = f"opencv:{self.camera_index}:{self.cap.getBackendName()}"
         normalized = bool(self.cap.get(cv2.CAP_PROP_MODE)) if self.identity.endswith((":V4L2", ":V4L")) else False
         self.exposure_modes = exposure_modes(self.identity, normalized)
@@ -93,19 +109,25 @@ class CameraGrabber:
         return future.result(timeout=timeout)
 
     def _apply_on_worker(self, settings, controls_only=False, live_preview=False):
+        from dataclasses import replace
         from .settings import EdgeSettings
         EdgeSettings(camera=settings).validate()
         if live_preview and not controls_only:
             raise ValueError("Live preview updates must preserve camera stream settings")
         if controls_only and settings.index != self.camera_index:
             raise RuntimeError("Use station settings to change the camera device")
-        if settings.index != self.camera_index:
+        index_changed = settings.index != self.camera_index
+        if index_changed:
             self.cap.release()
             self.camera_index = settings.index
             self.width, self.height, self.fps = settings.width, settings.height, settings.fps
             self._open_camera()
         if settings.identity and settings.identity != self.identity:
             raise RuntimeError("Camera identity changed; confirm this device before applying defaults")
+        stream_target = (settings.width, settings.height, settings.fps)
+        stream_unchanged = (not index_changed and getattr(self, "_applied_stream", None) == stream_target)
+        if not controls_only and not stream_unchanged:
+            self._set_mjpg()
         properties = {
             "width": cv2.CAP_PROP_FRAME_WIDTH, "height": cv2.CAP_PROP_FRAME_HEIGHT,
             "fps": cv2.CAP_PROP_FPS, "auto_exposure": cv2.CAP_PROP_AUTO_EXPOSURE,
@@ -117,24 +139,53 @@ class CameraGrabber:
         }
         if controls_only:
             properties = {name: prop for name, prop in properties.items() if name not in {"width", "height", "fps"}}
+        automatic = {
+            "focus": settings.autofocus == 1,
+            "white_balance": settings.auto_white_balance == 1,
+            "exposure": settings.auto_exposure is not None and settings.auto_exposure == self.exposure_modes.get("On"),
+        }
+        prev_controls = getattr(self, "_applied_controls", None)
+        prev_auto = getattr(self, "_applied_auto", None) or {}
         report = {}
         for name, prop in properties.items():
             requested = getattr(settings, name)
+            inactive = automatic.get(name, False)
+            if (live_preview and prev_controls is not None and name in self.property_report
+                    and getattr(prev_controls, name) == requested and prev_auto.get(name, False) == inactive):
+                report[name] = self.property_report[name]
+                continue
             try:
-                automatic = {"focus": settings.autofocus == 1,
-                    "white_balance": settings.auto_white_balance == 1,
-                    "exposure": settings.auto_exposure is not None and settings.auto_exposure == self.exposure_modes.get("On")}
-                inactive = automatic.get(name, False)
-                accepted = self.cap.set(prop, requested) if requested is not None and not inactive else None
-                actual = self.cap.get(prop)
-                verified = (accepted is True and np.isfinite(actual)
+                if name in {"width", "height", "fps"} and stream_unchanged:
+                    actual = self.cap.get(prop)
+                    if np.isfinite(actual) and abs(actual - requested) <= max(.01, abs(requested) * .01):
+                        accepted = True
+                    else:
+                        accepted = self.cap.set(prop, requested)
+                        actual = self.cap.get(prop)
+                else:
+                    accepted = self.cap.set(prop, requested) if requested is not None and not inactive else None
+                    actual = self.cap.get(prop) if not (live_preview and requested is None and not inactive) else None
+                    if (name == "auto_exposure" and requested in (0.0, 1.0)
+                            and self.identity.upper().endswith(":DSHOW")
+                            and (accepted is False or (actual is not None and np.isfinite(actual)
+                                 and abs(actual - requested) > 0.05))):
+                        alt = 0.25 if requested == 0.0 else 0.75
+                        if self.cap.set(prop, alt):
+                            alt_actual = self.cap.get(prop)
+                            if np.isfinite(alt_actual) and abs(alt_actual - alt) <= 0.05:
+                                accepted, actual = True, alt_actual
+                                requested = alt
+                verified = (accepted is True and actual is not None and np.isfinite(actual)
                             and abs(actual - requested) <= max(.01, abs(requested) * .01))
-                report[name] = {"requested": requested, "actual": actual if np.isfinite(actual) else None,
+                report[name] = {"requested": requested, "actual": actual if actual is not None and np.isfinite(actual) else None,
                                 "status": "inactive while automatic mode is on" if inactive else "verified readback" if verified else
                                 "rejected / unsupported" if accepted is False else "unverified"}
             except (cv2.error, ValueError) as exc:
                 report[name] = {"requested": requested, "actual": None, "status": str(exc)}
         self.width, self.height, self.fps = settings.width, settings.height, settings.fps
+        self._applied_stream = stream_target
+        self._applied_controls = replace(settings)
+        self._applied_auto = automatic
         self.property_report = {**self.property_report, **report}
         with self._lock:
             self.settings_revision += 1
@@ -268,10 +319,10 @@ class CameraGrabber:
     def is_mock_mode(self) -> bool:
         return self._is_mock_mode
 
-    def calibrate_optical_tunnel(self) -> dict:
+    def analyze_exposure(self) -> dict:
         """
-        Pre-shift optical diagnostic routine.
-        Analyzes candling aperture illumination, ambient baseline, and contrast.
+        Evaluate candling aperture exposure using foreground-masked histogram percentiles,
+        highlight clipping ratio, entropy, and gradient detail (Shim et al. / machine-vision AE).
         """
         frame = self.get_latest_frame(copy=True)
         if frame is None:
@@ -279,39 +330,109 @@ class CameraGrabber:
                 "status": "UNAVAILABLE",
                 "message": "No active video stream from camera aperture.",
                 "mean_luminance": 0.0,
+                "ambient_luminance": 0.0,
+                "p50_luminance": 0.0,
+                "p95_luminance": 0.0,
+                "p98_luminance": 0.0,
+                "clipped_pct": 0.0,
+                "shadow_pct": 0.0,
+                "gradient_score": 0.0,
+                "entropy": 0.0,
+                "quality_score": 0.0,
                 "contrast_ratio": 0.0,
             }
 
-        # Convert to HSV and evaluate V channel (Luminance)
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
         v_channel = hsv[:, :, 2]
-        
-        # Center aperture ROI (central 40% of frame)
         h, w = v_channel.shape
-        cx1, cx2 = int(w * 0.3), int(w * 0.7)
-        cy1, cy2 = int(h * 0.3), int(h * 0.7)
-        center_roi = v_channel[cy1:cy2, cx1:cx2]
-        
-        center_mean = float(np.mean(center_roi))
+        center_roi = v_channel[int(h * 0.25):int(h * 0.75), int(w * 0.25):int(w * 0.75)]
+        if center_roi.size == 0:
+            center_roi = v_channel
+
+        # Isolate illuminated egg aperture from dark chamber background when at least 5% is lit.
+        fg_mask = center_roi >= 25
+        subject = center_roi[fg_mask] if np.mean(fg_mask) >= 0.05 else center_roi.ravel()
+
+        center_mean = float(np.mean(subject))
         ambient_mean = float(np.mean(v_channel))
+        p50_lum = float(np.percentile(subject, 50))
+        p95_lum = float(np.percentile(subject, 95))
+        p98_lum = float(np.percentile(subject, 98))
+        clipped_pct = float(np.mean(subject >= 250)) * 100.0
+        shadow_pct = float(np.mean(subject <= 20)) * 100.0
         contrast_ratio = round(center_mean / max(1.0, ambient_mean), 2)
 
-        if center_mean < 45.0:
+        # Noise-suppressed Sobel gradient magnitude + histogram entropy in center ROI.
+        blurred = cv2.GaussianBlur(center_roi, (3, 3), 0)
+        gx = cv2.Sobel(blurred, cv2.CV_32F, 1, 0, ksize=3)
+        gy = cv2.Sobel(blurred, cv2.CV_32F, 0, 1, ksize=3)
+        grad_mag = cv2.magnitude(gx, gy)
+        gradient_score = float(np.mean(grad_mag[fg_mask])) if np.mean(fg_mask) >= 0.05 else float(np.mean(grad_mag))
+
+        hist = np.bincount(subject.ravel(), minlength=256).astype(np.float64)
+        probs = hist / max(1.0, float(subject.size))
+        nonzero = probs[probs > 0]
+        entropy = float(-np.sum(nonzero * np.log2(nonzero)))
+
+        quality_score = (gradient_score * 1.5) + (entropy * 8.0) - (clipped_pct * 6.0) - (shadow_pct * 0.5)
+
+        if center_mean < 45.0 or p98_lum < 145.0:
             status = "LOW_ILLUMINATION"
-            message = "Candling LED intensity is low. Verify 10W high-power candler power supply."
-        elif center_mean > 240.0:
+            message = (f"Image is dim ({center_mean:.0f} mean, P98 {p98_lum:.0f}). "
+                       "Verify candler power or raise exposure / gain.")
+        elif center_mean > 240.0 or clipped_pct >= 5.0 or p98_lum >= 250.0:
             status = "OVEREXPOSED"
-            message = "Aperture saturation detected. Lower exposure or increase optical diffuser distance."
+            message = (f"Highlight clipping ({clipped_pct:.1f}% saturated, P98 {p98_lum:.0f}). "
+                       "Lower exposure or gain to avoid blowing out infertile eggs.")
         else:
             status = "OPTIMAL"
-            message = f"Optical candling tunnel calibrated ({center_mean:.1f} lux center luminance, {contrast_ratio}x contrast ratio)."
+            message = (f"Balanced lighting (P98 {p98_lum:.0f}, {clipped_pct:.1f}% clipped, "
+                       f"detail {gradient_score:.1f}).")
 
         return {
             "status": status,
             "message": message,
             "mean_luminance": round(center_mean, 1),
             "ambient_luminance": round(ambient_mean, 1),
+            "p50_luminance": round(p50_lum, 1),
+            "p95_luminance": round(p95_lum, 1),
+            "p98_luminance": round(p98_lum, 1),
+            "clipped_pct": round(clipped_pct, 1),
+            "shadow_pct": round(shadow_pct, 1),
+            "gradient_score": round(gradient_score, 2),
+            "entropy": round(entropy, 2),
+            "quality_score": round(quality_score, 2),
             "contrast_ratio": contrast_ratio,
+        }
+
+    def calibrate_optical_tunnel(self) -> dict:
+        """
+        Pre-shift optical diagnostic routine.
+        Analyzes candling aperture illumination, highlight clipping, and gradient quality.
+        """
+        return self.analyze_exposure()
+
+    def measure_focus(self) -> dict:
+        """Measure center-ROI edge/vein sharpness using noise-suppressed Laplacian + Tenengrad."""
+        frame = self.get_latest_frame(copy=True)
+        if frame is None:
+            return {"status": "UNAVAILABLE", "score": 0.0, "laplacian_var": 0.0, "tenengrad": 0.0}
+        h, w = frame.shape[:2]
+        roi = frame[int(h * 0.3):int(h * 0.7), int(w * 0.3):int(w * 0.7)]
+        if roi.size == 0:
+            roi = frame
+        gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+        blurred = cv2.GaussianBlur(gray, (3, 3), 0)
+        lap_var = float(np.var(cv2.Laplacian(blurred, cv2.CV_64F)))
+        gx = cv2.Sobel(blurred, cv2.CV_64F, 1, 0, ksize=3)
+        gy = cv2.Sobel(blurred, cv2.CV_64F, 0, 1, ksize=3)
+        tenengrad = float(np.mean(gx * gx + gy * gy))
+        score = lap_var + 0.25 * tenengrad
+        return {
+            "status": "OK",
+            "score": round(score, 2),
+            "laplacian_var": round(lap_var, 2),
+            "tenengrad": round(tenengrad, 2),
         }
 
     def request_stop(self):

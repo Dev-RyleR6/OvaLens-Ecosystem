@@ -91,6 +91,8 @@ class InferenceEngine:
         self.load_error = None
         self.model_contract_verified = False
         self.model_identity = {}
+        self._input_name: Optional[str] = None
+        self._input_dtype: Any = np.float32
 
         self._load_engine()
         self._warmup()
@@ -156,6 +158,8 @@ class InferenceEngine:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         self.model_identity = {"path": os.path.abspath(self.onnx_path), "sha256": digest,
                                "input_type": inputs[0].type, "classes": names}
+        self._input_name = getattr(inputs[0], "name", None)
+        self._input_dtype = np.float16 if inputs[0].type == "tensor(float16)" else np.float32
         self.model_contract_verified = True
 
     def _warmup(self, passes: int = 3):
@@ -266,15 +270,21 @@ class InferenceEngine:
         conf_th = getattr(self, "conf_threshold", 0.85)
         iou_th = getattr(self, "iou_threshold", 0.85)
 
-        # Preprocessing: Resize & Normalize with contiguous memory buffer
-        img = cv2.resize(frame, (self.imgsz, self.imgsz), interpolation=cv2.INTER_LINEAR)
-        img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-        dtype = np.float16 if self.onnx_session.get_inputs()[0].type == "tensor(float16)" else np.float32
-        img = np.ascontiguousarray(img, dtype=dtype) / dtype(255.0)
-        img = np.transpose(img, (2, 0, 1))  # HWC -> CHW
-        img = np.expand_dims(img, axis=0)   # BCHW
+        # Preprocessing: single-pass C++ resize + BGR->RGB + normalize + NCHW contiguous buffer
+        input_name = getattr(self, "_input_name", None)
+        dtype = getattr(self, "_input_dtype", None)
+        if input_name is None or dtype is None:
+            input_meta = self.onnx_session.get_inputs()[0]
+            input_name = input_meta.name
+            dtype = np.float16 if input_meta.type == "tensor(float16)" else np.float32
+            self._input_name = input_name
+            self._input_dtype = dtype
 
-        input_name = self.onnx_session.get_inputs()[0].name
+        img = cv2.dnn.blobFromImage(frame, scalefactor=1.0 / 255.0, size=(self.imgsz, self.imgsz),
+                                    swapRB=True, crop=False)
+        if dtype == np.float16:
+            img = img.astype(np.float16)
+
         outputs = self.onnx_session.run(None, {input_name: img})
 
         # Parse YOLOv8 output: shape (1, num_classes + 4, num_boxes) -> (1, 6, 8400)
