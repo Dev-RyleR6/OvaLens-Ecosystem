@@ -125,13 +125,13 @@ test('pending review badges follow recorded routing rather than model confidence
       [{ confidence: 0.5 }, false],
     ]) assert.equal(pendingReview(scan), expected);
   }
-  assert.equal((sources.ScanExplorerPage.match(/>Low confidence<\/span>/g) ?? []).length, 2);
+  assert.equal((sources.ScanExplorerPage.match(/\{hasLowConfidence\(scan\) &&/g) ?? []).length, 2);
 });
 
 test('scan corrections announce success and preserve server search semantics', () => {
   const source = sources.ScanExplorerPage;
-  assert.match(source, /role="status" className="p-3\.5 bg-emerald-50/);
-  assert.equal((source.match(/Badge value="OVERRIDDEN"/g) ?? []).length, 2);
+  assert.match(source, /correctionNotice = overrideToast && \([\s\S]*?role="status"[\s\S]*?\{overrideToast\}/);
+  assert.equal((source.match(/\{scan\.is_overridden && <Badge value="OVERRIDDEN"/g) ?? []).length, 2);
   assert.match(source, /apiClient\.searchScans\(/);
   assert.match(source, /requestRef\.current\?\.abort\(\)/);
   assert.match(source, /offset: \(currentPage - 1\) \* rowsPerPage/);
@@ -143,16 +143,26 @@ test('scan diagnostics render only recorded values and explicit unavailable stat
   assert.match(source, /Detection telemetry unavailable\. No raw detections were recorded for this scan\./);
   assert.doesNotMatch(source, /bbox:\s*\[/);
   assert.doesNotMatch(source, /24\.6|0\.95|0\.78/);
-  assert.doesNotMatch(source, /(?:sequence_number|inference_ms|confidence|aspect_ratio)\s*\?\?/);
-  assert.match(source, /Number\.isFinite\(scan\.inference_ms\) \? `\$\{scan\.inference_ms\.toFixed\(1\)\} ms` : '—'/);
-  assert.match(source, /Number\.isFinite\(scan\.sequence_number\).*: '—'/);
-  assert.match(source, /inferenceMs=\{Number\.isFinite\(selectedScan\.inference_ms\) \? selectedScan\.inference_ms : undefined\}/);
-  assert.match(source, /confidence=\{Number\.isFinite\(selectedScan\.confidence\) \? selectedScan\.confidence : undefined\}/);
-  assert.match(source, /sequenceNumber=\{selectedScan\.sequence_number\}/);
-  assert.match(source, /aspectRatio=\{selectedScan\.aspect_ratio\}/);
-  assert.match(source, /: `Scan \$\{scan\.scan_id\}`/);
+  assert.match(source, /formatInference = \(value: number\) => Number\.isFinite\(value\) \? `\$\{value\.toFixed\(1\)\} ms` : '—'/);
+  assert.match(source, /formatConfidence = \(value: number\) => Number\.isFinite\(value\) \? `\$\{\(value \* 100\)\.toFixed\(1\)\}%` : '—'/);
+  assert.match(source, /scanNumber\(scan\) \?\? '—'/);
+  assert.match(source, /scanNumber\(scan\) \?\? scan\.scan_id/);
+  for (const scan of ['scan', 'selectedScan']) {
+    assert.match(source, new RegExp(`formatInference\\(${scan}\\.inference_ms\\)`));
+    assert.match(source, new RegExp(`formatConfidence\\(${scan}\\.confidence\\)`));
+  }
   assert.match(source, /No conveyor routing action was recorded for this scan/);
   assert.doesNotMatch(source, /routing_action === 'ACCEPT' \|\| selectedScan\.final_class/);
+});
+
+test('scan cards offer native keyboard inspection and keep confidence separate from review', () => {
+  const source = sources.ScanExplorerPage;
+  const card = openingTags(source).find(tag => attribute(tag, 'className')?.initializer?.text === 'scan-card');
+  assert.equal(card.tagName.getText(), 'button');
+  assert.match(attribute(card, 'aria-label')?.initializer?.getText() ?? '', /Inspect .*scan\.batch_id/);
+  assert.doesNotMatch(card.getText(), /onKeyDown|role="button"/);
+  assert.match(source, /<option value="LOW">Low \(under 75%\)<\/option>/);
+  assert.match(source, /<option value="REVIEW">Needs manual review<\/option>/);
 });
 
 test('device sliders are disabled and explained for read-only operators', () => {

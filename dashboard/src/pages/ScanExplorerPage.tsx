@@ -1,6 +1,5 @@
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { usePreferences } from '../hooks/usePreferences';
-import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Search,
   ChevronRight,
@@ -10,41 +9,71 @@ import {
   List,
   LayoutGrid,
   ArrowUpDown,
+  Radio,
   RefreshCw,
+  SearchX,
 } from 'lucide-react';
 import { apiClient } from '../api/client';
-import { EggScan, FertilityClass, BatchSummary, ScanSearchParams } from '../types';
+import { usePreferences } from '../hooks/usePreferences';
+import type { EggScan, FertilityClass, BatchSummary, ScanPage, ScanSearchParams } from '../types';
 import { Badge } from '../components/Badge';
 import { CandlingAperture } from '../components/CandlingAperture';
 import { Sheet } from '../components/ui/sheet';
 import { HumanInTheLoopOverrideModal } from '../components/HumanInTheLoopOverrideModal';
 import { DataUnavailableState } from '../components/ui/DataUnavailableState';
-import { EmptyState } from '../components/ui/EmptyState';
+import './ScanExplorerPage.css';
 
 type ViewMode = 'TABLE' | 'GRID';
 type SortField = 'sequence_number' | 'confidence' | 'inference_ms' | 'scanned_at';
 type SortOrder = 'asc' | 'desc';
+type ConfidenceFilter = NonNullable<ScanSearchParams['confidence']>;
 
-const scanLabel = (scan: EggScan) => Number.isFinite(scan.sequence_number)
-  ? `Scan #${scan.sequence_number}`
-  : `Scan ${scan.scan_id}`;
+const scanNumber = (scan: EggScan) => Number.isFinite(scan.sequence_number)
+  ? `#${String(scan.sequence_number).padStart(3, '0')}`
+  : null;
+const scanLabel = (scan: EggScan) => `Scan ${scanNumber(scan) ?? scan.scan_id}`;
 
-export const ScanExplorerPage: React.FC = () => {
+const formatConfidence = (value: number) => Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : '—';
+const formatInference = (value: number) => Number.isFinite(value) ? `${value.toFixed(1)} ms` : '—';
+const hasLowConfidence = (scan: EggScan) => Number.isFinite(scan.confidence) && scan.confidence < 0.75;
+
+function normalizeScanSearch(input: string) {
+  return input.trim().replace(/^(?:scan\s+)?#0*(\d+)$/i, '$1');
+}
+
+const scanDateFormatter = new Intl.DateTimeFormat('en-PH', {
+  month: 'short', day: 'numeric', year: 'numeric',
+  hour: '2-digit', minute: '2-digit', second: '2-digit',
+});
+
+function formatScannedAt(value: string) {
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? scanDateFormatter.format(timestamp) : null;
+}
+
+const routingDetails = {
+  MANUAL_REVIEW: { label: 'Operator inspection', tone: 'text-amber-900' },
+  ACCEPT: { label: 'Accept to incubation tray', tone: 'text-emerald-800' },
+  REJECT: { label: 'Divert to Penoy salvage tray', tone: 'text-red-800' },
+};
+
+export function ScanExplorerPage() {
   const [searchParams] = useSearchParams();
   const { pollingInterval } = usePreferences();
   const requestRef = useRef<AbortController | null>(null);
-  const [totalScans, setTotalScans] = useState(0);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const resultsHeadingRef = useRef<HTMLHeadingElement>(null);
+  const [page, setPage] = useState<ScanPage | null>(null);
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [scans, setScans] = useState<EggScan[]>([]);
   const [batches, setBatches] = useState<BatchSummary[]>([]);
   const [viewMode, setViewMode] = useState<ViewMode>('TABLE');
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [isError, setIsError] = useState(false);
   
   // Filters
-  const [classFilter, setClassFilter] = useState<string>('ALL');
+  const [classFilter, setClassFilter] = useState<FertilityClass | 'ALL'>('ALL');
   const [batchFilter, setBatchFilter] = useState<string>('ALL');
-  const [confidenceFilter, setConfidenceFilter] = useState<NonNullable<ScanSearchParams['confidence']>>(() => searchParams.get('review') === '1' ? 'REVIEW' : 'ALL');
+  const [confidenceFilter, setConfidenceFilter] = useState<ConfidenceFilter>(() => searchParams.get('review') === '1' ? 'REVIEW' : 'ALL');
   const [searchQuery, setSearchQuery] = useState('');
   
   // Sorting & Pagination
@@ -62,16 +91,16 @@ export const ScanExplorerPage: React.FC = () => {
   const [isOverrideModalOpen, setIsOverrideModalOpen] = useState(false);
   const [pendingOverrideClass, setPendingOverrideClass] = useState<FertilityClass | null>(null);
   const [overrideToast, setOverrideToast] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>();
 
-  const fetchScans = useCallback(async () => {
+  const fetchScans = useCallback(async (background = false) => {
     requestRef.current?.abort();
     const controller = new AbortController();
     requestRef.current = controller;
-    setIsLoading(true);
-    setIsError(false);
+    if (!background) setIsLoading(true);
     try {
       const page = await apiClient.searchScans({
-        final_class: classFilter === 'ALL' ? undefined : classFilter as FertilityClass,
+        final_class: classFilter === 'ALL' ? undefined : classFilter,
         batch_id: batchFilter === 'ALL' ? undefined : batchFilter,
         confidence: confidenceFilter,
         q: debouncedSearch,
@@ -81,21 +110,32 @@ export const ScanExplorerPage: React.FC = () => {
         offset: (currentPage - 1) * rowsPerPage,
       }, controller.signal);
       if (controller.signal.aborted) return;
-      setScans(page.items);
-      setTotalScans(page.total);
+      setIsError(false);
       const lastPage = Math.max(1, Math.ceil(page.total / rowsPerPage));
-      if (currentPage > lastPage) setCurrentPage(lastPage);
+      if (currentPage > lastPage) {
+        setCurrentPage(lastPage);
+      } else {
+        setPage(page);
+      }
     } catch {
       if (!controller.signal.aborted) setIsError(true);
     } finally {
-      if (!controller.signal.aborted) setIsLoading(false);
+      if (requestRef.current === controller) {
+        requestRef.current = null;
+        if (!controller.signal.aborted && !background) setIsLoading(false);
+      }
     }
   }, [classFilter, batchFilter, confidenceFilter, debouncedSearch, sortField, sortOrder, rowsPerPage, currentPage]);
 
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(searchQuery), 250);
+    const query = normalizeScanSearch(searchQuery);
+    if (query === debouncedSearch) return;
+    const timer = setTimeout(() => {
+      setDebouncedSearch(query);
+      setCurrentPage(1);
+    }, 250);
     return () => clearTimeout(timer);
-  }, [searchQuery]);
+  }, [searchQuery, debouncedSearch]);
 
   const fetchBatches = async () => {
     try {
@@ -114,10 +154,34 @@ export const ScanExplorerPage: React.FC = () => {
 
   useEffect(() => {
     void fetchScans();
-    if (!isLiveAutoRefresh || pollingInterval === 0) return () => requestRef.current?.abort();
-    const timer = setInterval(() => { void fetchScans(); }, pollingInterval * 1000);
-    return () => { clearInterval(timer); requestRef.current?.abort(); };
-  }, [fetchScans, isLiveAutoRefresh, pollingInterval]);
+    return () => requestRef.current?.abort();
+  }, [fetchScans]);
+
+  const autoRefreshEnabled = isLiveAutoRefresh && pollingInterval > 0;
+  useEffect(() => {
+    if (!autoRefreshEnabled) return;
+    const timer = setInterval(() => {
+      if (!requestRef.current) void fetchScans(true);
+    }, pollingInterval * 1000);
+    return () => clearInterval(timer);
+  }, [fetchScans, autoRefreshEnabled, pollingInterval]);
+
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
+
+  const clearFilters = () => {
+    setSearchQuery('');
+    setDebouncedSearch('');
+    setClassFilter('ALL');
+    setBatchFilter('ALL');
+    setConfidenceFilter('ALL');
+    setCurrentPage(1);
+    searchRef.current?.focus();
+  };
+
+  const inspectScan = (scan: EggScan) => {
+    setSelectedScan(scan);
+    setIsSheetOpen(true);
+  };
 
   const handlePromptOverride = (targetClass: FertilityClass) => {
     if (!selectedScan) return;
@@ -127,21 +191,44 @@ export const ScanExplorerPage: React.FC = () => {
 
   const handleConfirmOverride = async (targetClass: FertilityClass, reason: string) => {
     if (!selectedScan) return;
-    try {
-      const updated = await apiClient.overrideScanClassification(selectedScan.scan_id, targetClass, reason);
-      setSelectedScan({ ...updated });
-      fetchScans();
-      setOverrideToast(`${scanLabel(selectedScan)} reclassified to ${targetClass}. Logged in Audit Trail.`);
-      setTimeout(() => setOverrideToast(null), 4000);
-    } catch (err) {
-      console.error('Error overriding scan:', err);
-      throw err;
-    }
+    const updated = await apiClient.overrideScanClassification(selectedScan.scan_id, targetClass, reason);
+    setSelectedScan(updated);
+    void fetchScans();
+    setOverrideToast(`Classification saved for ${scanLabel(updated)}.`);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setOverrideToast(null), 4000);
   };
 
-  const processedScans = scans;
-  const paginatedScans = scans;
-  const totalPages = Math.max(1, Math.ceil(totalScans / rowsPerPage));
+  const scans = page?.items ?? [];
+  const totalScans = page?.total ?? 0;
+  const displayedPage = page ? Math.floor(page.offset / page.limit) + 1 : 1;
+  const displayedTotalPages = page ? Math.max(1, Math.ceil(page.total / page.limit)) : 1;
+  const hasFilters = Boolean(searchQuery.trim()) || classFilter !== 'ALL' || batchFilter !== 'ALL' || confidenceFilter !== 'ALL';
+  const searchPending = normalizeScanSearch(searchQuery) !== debouncedSearch;
+  const resultSummary = scans.length && page
+    ? `${(page.offset + 1).toLocaleString()}–${(page.offset + scans.length).toLocaleString()} of ${totalScans.toLocaleString()} ${totalScans === 1 ? 'scan' : 'scans'}`
+    : '0 scans';
+  const routing = selectedScan && routingDetails[selectedScan.routing_action];
+  const selectedTimestamp = selectedScan && formatScannedAt(selectedScan.scanned_at);
+  const correctionNotice = overrideToast && (
+    <div role="status" className="flex items-center gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+      <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0" />
+      <span>{overrideToast}</span>
+    </div>
+  );
+
+  const changePage = (nextPage: number) => {
+    setCurrentPage(nextPage);
+    resultsHeadingRef.current?.focus();
+  };
+
+  const closeInspector = () => {
+    setIsSheetOpen(false);
+    if (selectedScan && !scans.some(scan => scan.scan_id === selectedScan.scan_id)) {
+      // A correction can remove the originating card from the active filter.
+      requestAnimationFrame(() => resultsHeadingRef.current?.focus());
+    }
+  };
 
   const toggleSort = (field: SortField) => {
     setCurrentPage(1);
@@ -154,468 +241,422 @@ export const ScanExplorerPage: React.FC = () => {
   };
 
   return (
-    <div className="min-w-0 space-y-6 pb-8" aria-busy={isLoading}>
-      {/* Page Header */}
-      <div className="page-header">
+    <div className="scan-explorer min-w-0 space-y-5 pb-8">
+      <header className="page-header">
         <div>
-          <h1>
-            Candling Scan Explorer
-          </h1>
+          <h1>Candling Scan Explorer</h1>
           <p className="page-description">
             Find Day 10 egg scans, inspect confidence, and record classification corrections.
           </p>
         </div>
-
         <div className="page-actions">
-          <button onClick={() => { void fetchScans(); }} disabled={isLoading} className="secondary-action">
-            <RefreshCw aria-hidden="true" className="w-4 h-4" /> {isLoading ? 'Refreshing…' : 'Refresh'}
+          <button type="button" onClick={() => { void fetchScans(); }} className="secondary-action" disabled={isLoading}>
+            <RefreshCw aria-hidden="true" /> Refresh
           </button>
-          {/* Live Auto-Refresh Button */}
           <button
-            onClick={() => setIsLiveAutoRefresh(prev => !prev)}
-            className={`secondary-action ${
-              isLiveAutoRefresh
-                ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                : 'bg-card border-slate-200 text-slate-700 hover:bg-slate-50'
-            }`}
-            aria-pressed={isLiveAutoRefresh}
+            type="button"
+            onClick={() => setIsLiveAutoRefresh(previous => !previous)}
+            className="secondary-action"
+            aria-label="Auto-refresh"
+            aria-pressed={autoRefreshEnabled}
             disabled={pollingInterval === 0}
-            aria-label="Refresh using the interval selected in Settings" title="Refresh using the interval selected in Settings"
+            title={pollingInterval === 0 ? 'Auto-refresh is disabled in Settings' : 'Uses the refresh interval selected in Settings'}
           >
-            <RefreshCw aria-hidden="true" className="w-4 h-4" />
-            <span>{pollingInterval === 0 ? 'Manual refresh' : isLiveAutoRefresh ? `Auto-refresh: ${pollingInterval}s` : 'Auto-refresh: off'}</span>
+            <Radio aria-hidden="true" />
+            <span>{autoRefreshEnabled ? 'Auto-refresh on' : 'Auto-refresh off'}</span>
           </button>
-
-          <span className="text-sm text-slate-600 tabular-nums">
-            {totalScans.toLocaleString()} scans
-          </span>
         </div>
-      </div>
+      </header>
 
-      {overrideToast && (
-        <div role="status" className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-sm text-emerald-800 flex items-center gap-2.5">
-          <CheckCircle2 aria-hidden="true" className="w-4 h-4 shrink-0" />
-          <span>{overrideToast}</span>
-        </div>
-      )}
+      {!isSheetOpen && correctionNotice}
 
-      {/* Enterprise Filter Toolbar */}
-      <div className="filter-panel space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-100">
-          <div className="relative w-full sm:w-80">
-            <Search aria-hidden="true" className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              aria-label="Search scan number, batch, or scan ID"
-              placeholder="Search scan number, batch, or ID"
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
+      <div className="filter-panel">
+        <div className="scan-filter-fields">
+          <div>
+            <label htmlFor="scan-search">Search scans</label>
+            <div className="relative">
+              <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <input
+                ref={searchRef}
+                id="scan-search"
+                type="search"
+                maxLength={200}
+                placeholder="Scan number, batch, or ID"
+                value={searchQuery}
+                onChange={event => setSearchQuery(event.target.value)}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="scan-class">Classification</label>
+            <select
+              id="scan-class"
+              value={classFilter}
+              onChange={event => {
+                setClassFilter(event.target.value as FertilityClass | 'ALL');
                 setCurrentPage(1);
               }}
-              className="w-full min-w-0 h-11 pl-9 pr-3 text-xs bg-card border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:border-[#800000] focus:ring-2 focus:ring-[#800000]/10  transition-all"
-            />
+            >
+              <option value="ALL">All classes</option>
+              <option value="FERTILE">Fertile</option>
+              <option value="INFERTILE">Infertile</option>
+            </select>
           </div>
 
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200 self-end sm:self-auto">
-            <button
-              onClick={() => setViewMode('TABLE')}
-              className={`secondary-action ${
-                viewMode === 'TABLE' ? 'bg-card text-brand ' : 'text-slate-600 hover:text-slate-900'
-              }`}
-              aria-pressed={viewMode === 'TABLE'} aria-label="Table View" title="Table View"
+          <div>
+            <label htmlFor="scan-batch">Batch</label>
+            <select
+              id="scan-batch"
+              value={batchFilter}
+              onChange={event => {
+                setBatchFilter(event.target.value);
+                setCurrentPage(1);
+              }}
             >
-              <List aria-hidden="true" className="w-3.5 h-3.5" />
-              <span>Table</span>
-            </button>
-            <button
-              onClick={() => setViewMode('GRID')}
-              className={`secondary-action ${
-                viewMode === 'GRID' ? 'bg-card text-brand ' : 'text-slate-600 hover:text-slate-900'
-              }`}
-              aria-pressed={viewMode === 'GRID'} aria-label="Aperture Grid Cards View" title="Aperture Grid Cards View"
-            >
-              <LayoutGrid aria-hidden="true" className="w-3.5 h-3.5" />
-              <span>Grid</span>
-            </button>
+              <option value="ALL">All batches</option>
+              {batches.map(batch => (
+                <option key={batch.batch_id} value={batch.batch_id}>{batch.batch_code}</option>
+              ))}
+            </select>
           </div>
-        </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-          <select
-            aria-label="Classification"
-            value={classFilter}
-            onChange={(e) => {
-              setClassFilter(e.target.value);
-              setCurrentPage(1);
-            }}
-            className="min-w-0 w-full h-11 pl-3 pr-9 bg-card border border-border rounded-lg text-foreground font-medium focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 cursor-pointer hover:border-slate-400 dark:hover:border-slate-500 transition-colors"
-          >
-            <option value="ALL">All Classes</option>
-            <option value="FERTILE">Fertile (Accept)</option>
-            <option value="INFERTILE">Infertile (Penoy)</option>
-          </select>
-
-          <select
-            aria-label="Batch"
-            value={batchFilter}
-            onChange={(e) => {
-              setBatchFilter(e.target.value);
-              setCurrentPage(1);
-            }}
-            className="min-w-0 w-full h-11 pl-3 pr-9 bg-card border border-border rounded-lg text-foreground font-medium focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 cursor-pointer hover:border-slate-400 dark:hover:border-slate-500 transition-colors"
-          >
-            <option value="ALL">All Batches</option>
-            {batches.map((batch) => (
-              <option key={batch.batch_id} value={batch.batch_id}>
-                {batch.batch_code}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Confidence or review threshold"
-            value={confidenceFilter}
-            onChange={(e) => {
-              setConfidenceFilter(e.target.value as NonNullable<ScanSearchParams['confidence']>);
-              setCurrentPage(1);
-            }}
-            className="min-w-0 w-full h-11 pl-3 pr-9 bg-card border border-border rounded-lg text-foreground font-medium focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 cursor-pointer hover:border-slate-400 dark:hover:border-slate-500 transition-colors"
-          >
-            <option value="ALL">All Confidence Levels</option>
-            <option value="HIGH">High Confidence (≥ 90%)</option>
-            <option value="MID">Medium confidence (75% to under 90%)</option>
-            <option value="REVIEW">Needs manual review</option>
-          </select>
+          <div>
+            <label htmlFor="scan-confidence">Confidence &amp; review</label>
+            <select
+              id="scan-confidence"
+              value={confidenceFilter}
+              onChange={event => {
+                setConfidenceFilter(event.target.value as ConfidenceFilter);
+                setCurrentPage(1);
+              }}
+            >
+              <option value="ALL">All levels</option>
+              <option value="HIGH">High (90% or above)</option>
+              <option value="MID">Medium (75% to under 90%)</option>
+              <option value="LOW">Low (under 75%)</option>
+              <option value="REVIEW">Needs manual review</option>
+            </select>
+          </div>
         </div>
       </div>
 
-      {/* Main View Container (Table vs. Cards Grid) */}
-      {isError && scans.length > 0 && (
-        <div role="alert" className="p-4 border border-amber-300 bg-amber-50 rounded-xl text-sm text-amber-900">Refresh failed. Previously loaded records are shown. Use Refresh to retry.</div>
-      )}
-      {isError && scans.length === 0 ? (
-        <DataUnavailableState
-          title="Scan Telemetry Offline"
-          description="Unable to load real-time candling scans from the PostgreSQL database. Ensure the backend REST service is reachable."
-          onRetry={fetchScans}
-          isRetrying={isLoading}
-        />
-      ) : isLoading && scans.length === 0 ? (
-        <div role="status" className="py-12 text-center text-slate-600">Loading scan records…</div>
-      ) : !isLoading && processedScans.length === 0 ? (
-        <EmptyState
-          title="No Egg Scans Found"
-          description="No individual egg candling records match your filter criteria or have been synced from edge sorter stations."
-        />
-      ) : viewMode === 'TABLE' ? (
-        <div className="bg-card border border-border rounded-xl  overflow-hidden  ">
-          <div className="table-scroll" tabIndex={0} role="region" aria-label="Candling scans, scroll horizontally on smaller screens">
-            <table className="w-full text-left text-xs min-w-[1080px]">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
-                  <th scope="col" className="py-3 px-4" aria-sort={sortField === 'sequence_number' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}>
-                    <button className="action-link" onClick={() => toggleSort('sequence_number')}
-                      aria-label={`Sort sequence ${sortField === 'sequence_number' && sortOrder === 'desc' ? 'ascending' : 'descending'}`}>
-                      <span># Seq</span><ArrowUpDown aria-hidden="true" className="w-4 h-4" />
-                    </button>
-                  </th>
-                  <th scope="col" className="py-3 px-4">Batch ID</th>
-                  <th scope="col" className="py-3 px-4">Classification</th>
-                  <th scope="col" className="py-3 px-4" aria-sort={sortField === 'confidence' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}>
-                    <button className="action-link" onClick={() => toggleSort('confidence')}
-                      aria-label={`Sort confidence ${sortField === 'confidence' && sortOrder === 'desc' ? 'ascending' : 'descending'}`}>
-                      <span>Confidence</span><ArrowUpDown aria-hidden="true" className="w-4 h-4" />
-                    </button>
-                  </th>
-                  <th scope="col" className="py-3 px-4" aria-sort={sortField === 'inference_ms' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}>
-                    <button className="action-link" onClick={() => toggleSort('inference_ms')}
-                      aria-label={`Sort inference ${sortField === 'inference_ms' && sortOrder === 'desc' ? 'ascending' : 'descending'}`}>
-                      <span>Inference</span><ArrowUpDown aria-hidden="true" className="w-4 h-4" />
-                    </button>
-                  </th>
-                  <th scope="col" className="py-3 px-4">Routing</th>
-                  <th scope="col" className="py-3 px-4" aria-sort={sortField === 'scanned_at' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}>
-                    <button className="action-link" onClick={() => toggleSort('scanned_at')}
-                      aria-label={`Sort timestamp ${sortField === 'scanned_at' && sortOrder === 'desc' ? 'ascending' : 'descending'}`}>
-                      <span>Timestamp</span><ArrowUpDown aria-hidden="true" className="w-4 h-4" />
-                    </button>
-                  </th>
-                  <th scope="col" className="py-3 px-4 text-right">Inspect</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {paginatedScans.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="py-8 text-center text-slate-400">
-                      No matching candling scans found.
-                    </td>
-                  </tr>
-                ) : (
-                  paginatedScans.map((scan) => (
-                    <tr
-                      key={scan.scan_id}
-                      className="table-row-hover cursor-pointer group"
-                      onClick={() => {
-                        setSelectedScan(scan);
-                        setIsSheetOpen(true);
-                      }}
-                    >
-                      <td className="py-3 px-4 font-mono font-bold text-slate-700 group-hover:text-brand transition-colors">
-                        {Number.isFinite(scan.sequence_number) ? `#${scan.sequence_number!.toString().padStart(3, '0')}` : '—'}
-                      </td>
-                      <td className="py-3 px-4 font-semibold text-slate-900">{scan.batch_id || 'N/A'}</td>
-                      <td className="py-3 px-4">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge type="fertility" value={scan.final_class} />
-                          {scan.routing_action === 'MANUAL_REVIEW' && <Badge value="MANUAL_REVIEW" size="sm" />}
-                          {Number.isFinite(scan.confidence) && scan.confidence < 0.75 && <span className="status-badge status-neutral">Low confidence</span>}
-                          {scan.is_overridden && <Badge value="OVERRIDDEN" size="sm" />}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 font-semibold text-slate-900">
-                        {Number.isFinite(scan.confidence) ? `${(scan.confidence * 100).toFixed(1)}%` : '—'}
-                      </td>
-                      <td className="py-3 px-4 text-slate-700 font-mono">
-                        {Number.isFinite(scan.inference_ms) ? `${scan.inference_ms.toFixed(1)} ms` : '—'}
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className={`status-badge ${scan.routing_action === 'MANUAL_REVIEW' ? 'status-warning' : scan.routing_action === 'ACCEPT' ? 'status-success' : scan.routing_action === 'REJECT' ? 'status-danger' : 'status-neutral'}`}>
-                          {scan.routing_action === 'MANUAL_REVIEW' ? 'REVIEW' : scan.routing_action || 'Unavailable'}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-slate-500 font-medium">
-                        {scan.scanned_at
-                          ? new Date(scan.scanned_at).toLocaleString('en-PH', {
-                              month: 'short', day: 'numeric', year: 'numeric',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                              second: '2-digit',
-                            })
-                          : 'N/A'}
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <button
-                          aria-label={`Inspect ${scanLabel(scan)}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedScan(scan);
-                            setIsSheetOpen(true);
-                          }}
-                          className="secondary-action"
-                        >
-                          <ChevronRight aria-hidden="true" className="w-4 h-4" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+      <section aria-labelledby="scan-results-heading" className="space-y-3">
+        <div className="section-header">
+          <div>
+            <h2 id="scan-results-heading" ref={resultsHeadingRef} tabIndex={-1} className="section-heading">Scan results</h2>
+            <p role="status" className="text-sm text-slate-600 tabular-nums">
+              {isLoading || searchPending ? (page ? 'Updating scans…' : 'Loading scans…')
+                : isError ? (scans.length > 0 ? 'Showing previous results' : 'Results unavailable') : resultSummary}
+            </p>
+          </div>
+          <div className="scan-result-actions">
+            {hasFilters && (
+              <button type="button" className="action-link" onClick={clearFilters}>Clear filters</button>
+            )}
+            <div className="scan-view-switch" role="group" aria-label="Results view">
+              <button type="button" className="secondary-action" aria-pressed={viewMode === 'TABLE'} onClick={() => setViewMode('TABLE')}>
+                <List aria-hidden="true" /> Table
+              </button>
+              <button type="button" className="secondary-action" aria-pressed={viewMode === 'GRID'} onClick={() => setViewMode('GRID')}>
+                <LayoutGrid aria-hidden="true" /> Grid
+              </button>
+            </div>
           </div>
         </div>
-      ) : (
-        /* Grid / Aperture Cards View */
-        <div className="scan-grid">
-          {paginatedScans.length === 0 ? (
-            <div className="col-span-full py-12 text-center text-slate-400 bg-card rounded-xl border border-slate-200">
-              No matching candling scans found.
+
+        {isError && scans.length > 0 && (
+          <p role="alert" className="feedback-warning">Scan results could not be refreshed. Use Refresh to try again.</p>
+        )}
+
+        <div aria-busy={isLoading || searchPending}>
+          {isError && scans.length === 0 ? (
+            <DataUnavailableState
+              title="Scan records unavailable"
+              description="The dashboard could not load scan records. Check the connection and try again."
+              onRetry={fetchScans}
+              isRetrying={isLoading}
+            />
+          ) : (isLoading || searchPending) && scans.length === 0 ? (
+            <div className="fu-card scan-loading" aria-hidden="true">
+              <span /><span /><span />
+            </div>
+          ) : scans.length === 0 ? (
+            <div className="fu-card scan-empty">
+              <SearchX aria-hidden="true" className="h-6 w-6 text-slate-500" />
+              <h3 className="text-base font-semibold">{hasFilters ? 'No scans match your filters' : 'No scans have synced yet'}</h3>
+              <p className="text-sm text-slate-600">
+                {hasFilters ? 'Try a different search or clear the filters to see all scans.' : 'Day 10 candling scans appear here after a sorter station syncs them.'}
+              </p>
+              {hasFilters && <button type="button" className="secondary-action mt-2" onClick={clearFilters}>Clear filters</button>}
+            </div>
+          ) : viewMode === 'TABLE' ? (
+            <div className="bordered-table overflow-hidden">
+              <div className="table-scroll" tabIndex={0} role="region" aria-label="Candling scans, scroll horizontally on smaller screens">
+                <table className="scan-table min-w-[1000px]">
+                  <thead>
+                    <tr>
+                      <th scope="col" aria-sort={sortField === 'sequence_number' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : undefined}>
+                        <button className="action-link" onClick={() => toggleSort('sequence_number')}
+                          aria-label={`Sort scan number ${sortField === 'sequence_number' && sortOrder === 'desc' ? 'ascending' : 'descending'}`}>
+                          Scan <ArrowUpDown aria-hidden="true" />
+                        </button>
+                      </th>
+                      <th scope="col">Batch</th>
+                      <th scope="col">Classification</th>
+                      <th scope="col" aria-sort={sortField === 'confidence' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : undefined}>
+                        <button className="action-link" onClick={() => toggleSort('confidence')}
+                          aria-label={`Sort confidence ${sortField === 'confidence' && sortOrder === 'desc' ? 'ascending' : 'descending'}`}>
+                          Confidence <ArrowUpDown aria-hidden="true" />
+                        </button>
+                      </th>
+                      <th scope="col" aria-sort={sortField === 'inference_ms' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : undefined}>
+                        <button className="action-link" onClick={() => toggleSort('inference_ms')}
+                          aria-label={`Sort inference ${sortField === 'inference_ms' && sortOrder === 'desc' ? 'ascending' : 'descending'}`}>
+                          Inference <ArrowUpDown aria-hidden="true" />
+                        </button>
+                      </th>
+                      <th scope="col">Routing</th>
+                      <th scope="col" aria-sort={sortField === 'scanned_at' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : undefined}>
+                        <button className="action-link" onClick={() => toggleSort('scanned_at')}
+                          aria-label={`Sort timestamp ${sortField === 'scanned_at' && sortOrder === 'desc' ? 'ascending' : 'descending'}`}>
+                          Captured <ArrowUpDown aria-hidden="true" />
+                        </button>
+                      </th>
+                      <th scope="col" className="text-right"><span className="sr-only">Inspect</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {scans.map(scan => {
+                      const scannedAt = formatScannedAt(scan.scanned_at);
+                      return (
+                        <tr
+                          key={scan.scan_id}
+                          className="table-row-hover cursor-pointer"
+                          onClick={event => {
+                            event.currentTarget.querySelector('button')?.focus();
+                            inspectScan(scan);
+                          }}
+                        >
+                          <td className="whitespace-nowrap font-semibold">
+                            {scanNumber(scan) ?? '—'}
+                          </td>
+                          <td className="scan-table-batch font-medium">{scan.batch_id || '—'}</td>
+                          <td>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge type="fertility" value={scan.final_class} />
+                              {scan.is_overridden && <Badge value="OVERRIDDEN" size="sm" />}
+                            </div>
+                          </td>
+                          <td>
+                            <span className="font-semibold">{formatConfidence(scan.confidence)}</span>
+                            {hasLowConfidence(scan) && <span className="block whitespace-nowrap text-xs text-slate-600">Low confidence</span>}
+                          </td>
+                          <td className="whitespace-nowrap">{formatInference(scan.inference_ms)}</td>
+                          <td>
+                            {scan.routing_action === 'MANUAL_REVIEW' && <Badge value="MANUAL_REVIEW" size="sm" />}
+                            {scan.routing_action === 'ACCEPT' && <span className="status-badge status-small status-success">Accept</span>}
+                            {scan.routing_action === 'REJECT' && <span className="status-badge status-small status-danger">Reject</span>}
+                            {!routingDetails[scan.routing_action] && <span className="text-slate-600">Unavailable</span>}
+                          </td>
+                          <td className="whitespace-nowrap text-sm text-slate-600">
+                            {scannedAt ? <time dateTime={scan.scanned_at}>{scannedAt}</time> : '—'}
+                          </td>
+                          <td className="text-right">
+                            <button
+                              type="button"
+                              aria-label={`Inspect ${[scanLabel(scan), scan.batch_id, scannedAt].filter(Boolean).join(', ')}`}
+                              onClick={event => {
+                                event.stopPropagation();
+                                inspectScan(scan);
+                              }}
+                              className="secondary-action scan-table-inspect"
+                            >
+                              Inspect <ChevronRight aria-hidden="true" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           ) : (
-            paginatedScans.map((scan) => (
-              <div
-                key={scan.scan_id}
-                role="button"
-                tabIndex={0}
-                aria-label={`Inspect ${scanLabel(scan)}`}
-                onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); event.currentTarget.click(); } }}
-                onClick={() => {
-                  setSelectedScan(scan);
-                  setIsSheetOpen(true);
-                }}
-                className="min-w-0 bg-card border border-border rounded-xl p-4 hover:border-[#800000] transition-colors cursor-pointer space-y-3 flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                    <span className="font-mono font-bold text-xs text-slate-700">
-                      {Number.isFinite(scan.sequence_number) ? `#${scan.sequence_number!.toString().padStart(3, '0')}` : '—'}
+            <div className="scan-grid">
+              {scans.map(scan => {
+                const label = scanLabel(scan);
+                const scannedAt = formatScannedAt(scan.scanned_at);
+                const statusId = `scan-status-${scan.scan_id}`;
+                return (
+                  <button
+                    key={scan.scan_id}
+                    type="button"
+                    className="scan-card"
+                    aria-label={`Inspect ${[label, scan.batch_id, scannedAt].filter(Boolean).join(', ')}`}
+                    aria-describedby={statusId}
+                    onClick={() => inspectScan(scan)}
+                  >
+                    <CandlingAperture imageUrl={scan.thumbnail_url || scan.image_url} alt="" />
+                    <span className="scan-card-body">
+                      <span className="scan-card-heading">
+                        <span className="min-w-0">
+                          <span className="block text-base font-semibold tabular-nums [overflow-wrap:anywhere]">{label}</span>
+                          <span className="block text-xs text-slate-600 [overflow-wrap:anywhere]">{scan.batch_id || 'Batch unavailable'}</span>
+                        </span>
+                            <span className="scan-card-inspect" aria-hidden="true">Inspect <ChevronRight aria-hidden="true" className="h-4 w-4" /></span>
+                      </span>
+                      <span id={statusId} className="scan-card-status">
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <Badge type="fertility" value={scan.final_class} size="sm" />
+                          {scan.routing_action === 'MANUAL_REVIEW' && <Badge value="MANUAL_REVIEW" size="sm" />}
+                          {scan.is_overridden && <Badge value="OVERRIDDEN" size="sm" />}
+                        </span>
+                        <span className="scan-card-metrics">
+                          <span>
+                            <span className="scan-metric-label">Confidence</span>
+                            <span className="block font-semibold">{formatConfidence(scan.confidence)}</span>
+                            {hasLowConfidence(scan) && <span className="scan-metric-label">Low confidence</span>}
+                          </span>
+                          <span>
+                            <span className="scan-metric-label">Inference</span>
+                            <span className="block font-semibold">{formatInference(scan.inference_ms)}</span>
+                          </span>
+                        </span>
+                      </span>
                     </span>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge type="fertility" value={scan.final_class} />
-                      {scan.routing_action === 'MANUAL_REVIEW' && <Badge value="MANUAL_REVIEW" size="sm" />}
-                      {Number.isFinite(scan.confidence) && scan.confidence < 0.75 && <span className="status-badge status-neutral">Low confidence</span>}
-                      {scan.is_overridden && <Badge value="OVERRIDDEN" size="sm" />}
-                    </div>
-                  </div>
-
-                  <div className="mt-2">
-                    <CandlingAperture
-                      imageUrl={scan.thumbnail_url || scan.image_url}
-                      finalClass={scan.final_class}
-                      confidence={Number.isFinite(scan.confidence) ? scan.confidence : undefined}
-                      inferenceMs={Number.isFinite(scan.inference_ms) ? scan.inference_ms : undefined}
-                    />
-                  </div>
-                </div>
-
-                <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-                  <span className="min-w-0 break-all">{scan.batch_id || 'N/A'}</span>
-                  <span className="font-bold text-slate-700">Confidence: {Number.isFinite(scan.confidence) ? `${(scan.confidence * 100).toFixed(0)}%` : '—'}</span>
-                </div>
-              </div>
-            ))
+                  </button>
+                );
+              })}
+            </div>
           )}
         </div>
-      )}
 
-      {/* Pagination Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-600 bg-card p-4 rounded-xl border border-border ">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span>Showing {totalScans === 0 ? 0 : (currentPage - 1) * rowsPerPage + 1}–{Math.min(currentPage * rowsPerPage, totalScans)} of {totalScans.toLocaleString()} scans</span>
-          <span>•</span>
-          <span>Rows per page:</span>
-          <select
-            aria-label="Rows per page"
-            value={rowsPerPage}
-            onChange={(e) => {
-              setRowsPerPage(Number(e.target.value));
-              setCurrentPage(1);
-            }}
-            className="select-compact bg-card border border-border rounded-md text-foreground hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/20 transition-colors cursor-pointer"
-          >
-            <option value={8}>8</option>
-            <option value={10}>10</option>
-            <option value={20}>20</option>
-            <option value={50}>50</option>
-          </select>
-        </div>
+        {scans.length > 0 && (
+          <nav aria-label="Scan results pages" className="scan-pagination">
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="scan-page-size" className="text-sm text-slate-600">Scans per page</label>
+              <select
+                id="scan-page-size"
+                value={rowsPerPage}
+                onChange={event => {
+                  setRowsPerPage(Number(event.target.value));
+                  setCurrentPage(1);
+                }}
+                className="scan-page-size"
+              >
+                <option value={8}>8</option>
+                <option value={10}>10</option>
+                <option value={20}>20</option>
+                <option value={50}>50</option>
+              </select>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => changePage(displayedPage - 1)}
+                aria-label="Previous page"
+                disabled={isLoading || isError || searchPending || displayedPage === 1}
+                className="secondary-action scan-page-button"
+              >
+                <ChevronLeft aria-hidden="true" />
+              </button>
+              <span className="text-sm font-medium tabular-nums">Page {displayedPage} of {displayedTotalPages}</span>
+              <button
+                type="button"
+                onClick={() => changePage(displayedPage + 1)}
+                aria-label="Next page"
+                disabled={isLoading || isError || searchPending || displayedPage === displayedTotalPages}
+                className="secondary-action scan-page-button"
+              >
+                <ChevronRight aria-hidden="true" />
+              </button>
+            </div>
+          </nav>
+        )}
+      </section>
 
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-            aria-label="Previous page"
-            disabled={isLoading || currentPage === 1}
-            className="secondary-action"
-          >
-            <ChevronLeft aria-hidden="true" className="w-4 h-4" />
-          </button>
-          <span className="px-2 font-bold text-slate-800">
-            Page {currentPage} of {totalPages}
-          </span>
-          <button
-            onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-            aria-label="Next page"
-            disabled={isLoading || currentPage === totalPages}
-            className="secondary-action"
-          >
-            <ChevronRight aria-hidden="true" className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Scan Details & Human-in-the-Loop Override Drawer (Sheet) */}
       <Sheet
         isOpen={isSheetOpen}
-        onClose={() => setIsSheetOpen(false)}
-        title={selectedScan ? `Candling ${scanLabel(selectedScan)}` : ''}
-        description={selectedScan ? `Batch: ${selectedScan.batch_id || 'N/A'} • UUID: ${selectedScan.scan_id}` : ''}
+        onClose={closeInspector}
+        title={selectedScan ? scanLabel(selectedScan) : 'Scan details'}
+        description={selectedScan ? selectedScan.batch_id || 'Batch unavailable' : undefined}
       >
         {selectedScan && (
-          <div className="min-w-0 space-y-4 text-sm break-words">
-            {/* Visual Candling Aperture */}
+          <div className="scan-details min-w-0 space-y-5 text-sm">
             <CandlingAperture
               imageUrl={selectedScan.image_url || selectedScan.thumbnail_url}
-              finalClass={selectedScan.final_class}
-              confidence={Number.isFinite(selectedScan.confidence) ? selectedScan.confidence : undefined}
-              inferenceMs={Number.isFinite(selectedScan.inference_ms) ? selectedScan.inference_ms : undefined}
-              sequenceNumber={selectedScan.sequence_number}
-              batchId={selectedScan.batch_id}
-              aspectRatio={selectedScan.aspect_ratio}
+              alt="Candling capture for this scan"
+              loading="eager"
             />
-
-            {/* Decision card */}
-            <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-bold text-slate-800">Conveyor Routing Action:</span>
-                <span
-                  className={`font-bold ${
-                    selectedScan.routing_action === 'MANUAL_REVIEW' ? 'text-amber-800' : selectedScan.routing_action === 'ACCEPT' ? 'text-emerald-800' : selectedScan.routing_action === 'REJECT' ? 'text-rose-800' : 'text-slate-600'
-                  }`}
-                >
-                  {selectedScan.routing_action === 'MANUAL_REVIEW' ? 'MANUAL REVIEW (Operator Inspection)' : selectedScan.routing_action === 'ACCEPT' ? 'ACCEPT (Incubation Tray)' : selectedScan.routing_action === 'REJECT' ? 'REJECT (Diverter Eject)' : 'Routing unavailable'}
-                </span>
+            <dl className="scan-detail-metrics">
+              <div>
+                <dt className="scan-metric-label">Classification</dt>
+                <dd className="mt-1"><Badge type="fertility" value={selectedScan.final_class} size="sm" /></dd>
               </div>
-              <p className="text-slate-600 text-[11px]">
-                {selectedScan.routing_action === 'MANUAL_REVIEW'
-                  ? 'The saved routing action requests operator inspection.'
-                  : selectedScan.routing_action === 'ACCEPT'
-                  ? 'The saved routing action requests retention for incubation.'
-                  : selectedScan.routing_action === 'REJECT'
-                  ? 'The saved routing action requests diversion to the Penoy salvage tray.'
-                  : 'No conveyor routing action was recorded for this scan.'}
-              </p>
+              <div>
+                <dt className="scan-metric-label">Confidence</dt>
+                <dd className="mt-1 font-semibold">{formatConfidence(selectedScan.confidence)}</dd>
+                {hasLowConfidence(selectedScan) && <dd className="scan-metric-label">Low confidence</dd>}
+              </div>
+              <div>
+                <dt className="scan-metric-label">Inference</dt>
+                <dd className="mt-1 font-semibold">{formatInference(selectedScan.inference_ms)}</dd>
+              </div>
+            </dl>
+
+            <section className="space-y-2 border-t border-border pt-4" aria-labelledby="scan-routing-heading">
+              <h4 id="scan-routing-heading" className="font-semibold">Recorded routing</h4>
+              {routing
+                ? <p className={routing.tone}>{routing.label}</p>
+                : <p className="text-slate-600">No conveyor routing action was recorded for this scan.</p>}
               {selectedScan.is_overridden && (
-                <div className="mt-2 pt-2 border-t border-slate-200 text-[11px] text-purple-900 font-medium">
-                  <span className="font-bold">Human Override:</span> {selectedScan.override_reason || 'Override reason unavailable'}
+                <div className="space-y-1">
+                  <Badge value="OVERRIDDEN" size="sm" />
+                  <p className="text-slate-600">{selectedScan.override_reason || 'Correction reason unavailable'}</p>
                 </div>
               )}
-            </div>
+            </section>
 
-            {/* Human-in-the-Loop Override Section */}
-            <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-lg space-y-2.5">
-              <div className="flex items-center gap-1.5 font-bold text-amber-950">
-                <Edit3 aria-hidden="true" className="w-4 h-4 text-amber-800" />
-                <span>Human-in-the-Loop Override:</span>
+            <section className="space-y-2.5 border-t border-border pt-4" aria-labelledby="scan-correction-heading">
+              <h4 id="scan-correction-heading" className="flex items-center gap-2 font-semibold">
+                <Edit3 aria-hidden="true" className="h-4 w-4" /> Correct classification
+              </h4>
+              <p className="text-slate-600">A correction updates batch yield and records your reason in the audit trail.</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="secondary-action" onClick={() => handlePromptOverride('FERTILE')}>Set fertile</button>
+                <button type="button" className="secondary-action" onClick={() => handlePromptOverride('INFERTILE')}>Set infertile</button>
               </div>
+              {correctionNotice}
+            </section>
 
-              <p className="text-[11px] text-amber-900 font-medium">
-                If the automated YOLOv8 model made a false classification, re-annotate below. This updates the batch yield and logs an immutable audit event.
-              </p>
-
-              <div className="flex flex-wrap gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => handlePromptOverride('FERTILE')}
-                  className={`secondary-action ${
-                    selectedScan.final_class === 'FERTILE'
-                      ? 'bg-emerald-700 text-white border-emerald-800'
-                      : 'bg-card text-emerald-800 border-emerald-300 hover:bg-emerald-50'
-                  }`}
-                >
-                  Override to FERTILE
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handlePromptOverride('INFERTILE')}
-                  className={`secondary-action ${
-                    selectedScan.final_class === 'INFERTILE'
-                      ? 'bg-amber-700 text-white border-amber-800'
-                      : 'bg-card text-amber-900 border-amber-300 hover:bg-amber-50'
-                  }`}
-                >
-                  Override to PENOY
-                </button>
-
-              </div>
-            </div>
-
-            {/* Raw Detections Metadata */}
-            <div className="space-y-1.5">
-              <span className="font-bold text-slate-800 block">YOLOv8 Detection Telemetry</span>
+            <details className="border-t border-border pt-1">
+              <summary tabIndex={0} className="flex min-h-11 cursor-pointer items-center gap-2 font-medium text-brand">
+                <ChevronRight aria-hidden="true" className="h-4 w-4" /> Scan metadata
+              </summary>
+              <dl className="space-y-2 pb-3">
+                <div>
+                  <dt className="scan-metric-label">Captured</dt>
+                  <dd>{selectedTimestamp ? <time dateTime={selectedScan.scanned_at}>{selectedTimestamp}</time> : '—'}</dd>
+                </div>
+                <div>
+                  <dt className="scan-metric-label">Scan ID</dt>
+                  <dd className="[overflow-wrap:anywhere]">{selectedScan.scan_id}</dd>
+                </div>
+              </dl>
+              <h4 className="mb-1 font-semibold">Detection telemetry</h4>
               {Array.isArray(selectedScan.detections) && selectedScan.detections.length > 0 ? (
-                <pre className="p-3 rounded-lg bg-slate-900 text-emerald-400 font-mono text-[11px] overflow-x-auto max-h-32">
+                <pre className="max-h-40 overflow-auto rounded-lg bg-slate-50 p-3 text-xs text-slate-700" tabIndex={0}>
                   {JSON.stringify(selectedScan.detections, null, 2)}
                 </pre>
               ) : (
-                <p className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-slate-600">Detection telemetry unavailable. No raw detections were recorded for this scan.</p>
+                <p className="text-slate-600">Detection telemetry unavailable. No raw detections were recorded for this scan.</p>
               )}
-            </div>
+            </details>
           </div>
         )}
       </Sheet>
 
-      {/* Human-in-the-Loop Override Confirmation Modal */}
       <HumanInTheLoopOverrideModal
         isOpen={isOverrideModalOpen}
         scan={selectedScan}
@@ -628,4 +669,4 @@ export const ScanExplorerPage: React.FC = () => {
       />
     </div>
   );
-};
+}

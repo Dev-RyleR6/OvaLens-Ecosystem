@@ -1,0 +1,141 @@
+.scan-filter-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: end;
+  gap: .75rem;
+}
+
+.scan-filter-fields label {
+  display: block;
+  margin-bottom: .375rem;
+  color: rgb(var(--slate-600));
+  font-weight: 500;
+}
+
+.scan-filter-fields :is(input, select), .scan-page-size {
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid var(--input);
+  border-radius: .5rem;
+  padding: .625rem 2.25rem .625rem .75rem;
+  background-color: var(--card);
+  color: var(--foreground);
+}
+
+.scan-filter-fields :is(input, select) { width: 100%; }
+.scan-filter-fields input { padding-inline: 2.25rem .75rem; }
+.scan-filter-fields :is(input, select):hover, .scan-page-size:hover { border-color: rgb(var(--slate-400)); }
+
+@container dashboard (min-width: 20rem) {
+  .scan-filter-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container dashboard (max-width: 31.99rem) {
+  .scan-filter-fields > :first-child, .scan-filter-fields > :last-child { grid-column: 1 / -1; }
+}
+
+@container dashboard (min-width: 62rem) {
+  .scan-filter-fields { grid-template-columns: minmax(16rem, 1.5fr) minmax(0, .9fr) minmax(0, 1fr) minmax(0, 1.15fr); }
+}
+
+@media (max-width: 639px) {
+  .scan-filter-fields :is(input, select), .scan-page-size { font-size: 1rem; }
+}
+
+.scan-result-actions, .scan-view-switch, .scan-pagination {
+  display: flex;
+  align-items: center;
+}
+
+.scan-result-actions { flex-wrap: wrap; gap: .75rem; }
+.scan-view-switch > :first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
+.scan-view-switch > :last-child { margin-inline-start: -1px; border-start-start-radius: 0; border-end-start-radius: 0; }
+.scan-view-switch > [aria-pressed='true'], .scan-view-switch > :focus-visible { position: relative; }
+.scan-view-switch > :focus-visible { z-index: 1; }
+
+.scan-table th { padding-block: .25rem; font-size: .8125rem; }
+.scan-table-batch { min-width: 10rem; max-width: 16rem; overflow-wrap: anywhere; }
+.scan-table-inspect { padding-inline: .625rem; font-size: .8125rem; }
+
+.scan-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  text-align: start;
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  background: var(--card);
+  color: var(--foreground);
+  transition: border-color 150ms ease;
+}
+
+.scan-card:hover, .scan-card:focus-visible { border-color: var(--brand-ink); }
+.scan-card:hover .scan-card-inspect { text-decoration: underline; text-underline-offset: .2em; }
+
+.candling-capture {
+  position: relative;
+  display: flex;
+  flex: none;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+}
+
+.candling-capture img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.scan-card-body, .scan-card-status { display: flex; flex: 1; flex-direction: column; gap: .75rem; width: 100%; }
+.scan-card-body { padding: .875rem; }
+
+.scan-card-heading, .scan-card-inspect { display: flex; align-items: flex-start; gap: .5rem; }
+.scan-card-heading { justify-content: space-between; }
+.scan-card-inspect { align-items: center; flex: none; padding-block: .125rem; color: var(--brand-ink); font-size: .8125rem; font-weight: 500; }
+
+.scan-card-metrics, .scan-detail-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.scan-card-metrics { min-block-size: 4.25rem; margin-top: auto; padding-top: .625rem; border-top: 1px solid var(--border); }
+.scan-metric-label { display: block; color: rgb(var(--slate-600)); font-size: .75rem; }
+
+.scan-pagination {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .75rem 1rem;
+  padding-block: .75rem;
+  border-top: 1px solid var(--border);
+}
+
+.scan-page-button { padding-inline: .75rem; }
+
+.scan-details .candling-capture { border-radius: .5rem; }
+.scan-detail-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr)); }
+.scan-details summary { list-style: none; }
+.scan-details summary::-webkit-details-marker { display: none; }
+.scan-details details[open] summary svg { transform: rotate(90deg); }
+
+.scan-loading { display: grid; gap: .75rem; padding: 1.25rem; }
+.scan-loading span { display: block; height: 2.5rem; border-radius: .375rem; background: rgb(var(--slate-100)); }
+
+.scan-empty {
+  display: grid;
+  justify-items: center;
+  gap: .375rem;
+  padding: 2.25rem 1rem;
+  text-align: center;
+}
+
+.scan-empty > svg { margin-bottom: .375rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  .scan-card { transition: none; }
+}
