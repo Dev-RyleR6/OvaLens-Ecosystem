@@ -423,3 +423,12 @@ def test_prepare_camera_alignment_releases_manual_light():
     mock_release.assert_called_once()
 
 
+def test_board_link_malformed_correlated_reply_includes_line_preview():
+    failures = []
+    link = BoardLink("UNIFIED", "COM5", failures.append, protocol=3)
+    link._receive("ID:12POSITION:100", time.monotonic())
+    assert failures == ["UNIFIED: Malformed correlated reply ('ID:12POSITION:100')"]
+    assert "ID:12POSITION:100" in link.snapshot().error
+
+
+

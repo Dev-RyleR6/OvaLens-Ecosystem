@@ -104,7 +104,7 @@ class BoardLink:
         if line.startswith("ID:"):
             parts = line.split(":", 2)
             if len(parts) != 3 or not parts[1].isdigit():
-                self._fail("Malformed correlated reply")
+                self._fail(f"Malformed correlated reply ({line[:60]!r})")
                 return
             ident, payload = int(parts[1]), parts[2]
         with self._lock:

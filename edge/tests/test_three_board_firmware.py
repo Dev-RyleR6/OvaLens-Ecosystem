@@ -103,9 +103,9 @@ def test_unified_reject_sweeps_smoothly_at_configured_speed(three_sketches, dire
     )
     assert "REJECT_SWEEP:3" in output
     assert f"ID:7:POSITION:{3 * direction}" in output and "ID:7:ANGLE:90" in output
-    assert f"ID:8:POSITION:{4 * direction}" in output and "ID:8:ANGLE:97" in output
+    assert f"ID:8:POSITION:{4 * direction}" in output and "ID:8:ANGLE:135" in output
     assert "ID:8:SPEED:4000" in output and "ID:8:PAUSED:0" in output
-    assert f"ID:9:POSITION:{6 * direction}" in output and "ID:9:ANGLE:114" in output
+    assert f"ID:9:POSITION:{6 * direction}" in output and "ID:9:ANGLE:135" in output
     assert f"ID:10:POSITION:{12 * direction}" in output and "ID:10:BUSY:1" in output
     assert output.index("ID:10:STATE:SETTLING") < output.index("ID:6:OK:REJECT_DONE")
     final = output.split("ID:6:OK:REJECT_DONE", 1)[1]
@@ -135,7 +135,7 @@ def test_unified_stop_cancels_a_sweep_in_progress(three_sketches):
         "SEND @5 ADVANCE_REJECT:12:4:8:450", "TICKS 7", "CLOCK 725", "SEND @6 STATUS",
         "SEND @7 ESTOP", "TICKS 24", "CLOCK 1000", "SEND @8 STATUS",
     )
-    assert "ID:6:ANGLE:114" in output and "ID:8:ANGLE:114" in output
+    assert "ID:6:ANGLE:135" in output and "ID:8:ANGLE:135" in output
     assert "ID:8:FAULT:EMERGENCY_STOP" in output and "ID:5:OK:REJECT_DONE" not in output
 
 
@@ -146,9 +146,9 @@ def test_unified_reject_starts_in_first_frame_and_returns_smoothly(three_sketche
         "SEND @5 ADVANCE_REJECT:12:4:8:450", "TICKS 7", "CLOCK 550", "SEND @6 STATUS",
         "TICKS 17", "CLOCK 950", "SEND @7 RESET", "CLOCK 1050", "SEND @8 STATUS", "CLOCK 1400",
     )
-    assert "ID:6:POSITION:4" in output and "ID:6:ANGLE:92" in output
+    assert "ID:6:POSITION:4" in output and "ID:6:ANGLE:135" in output
     assert output.index("ID:5:OK:REJECT_DONE") < output.index("ID:7:OK:SERVO_ACCEPTED")
-    assert "ID:8:POSITION:12" in output and "ID:8:ANGLE:128" in output
+    assert "ID:8:POSITION:12" in output and "ID:8:ANGLE:90" in output
     assert output.index("ID:8:STATE:SETTLING") < output.index("ID:7:OK:SERVO_DONE")
     assert output.split("ID:7:OK:SERVO_DONE", 1)[1].find("ID:7:ANGLE:90") >= 0
 

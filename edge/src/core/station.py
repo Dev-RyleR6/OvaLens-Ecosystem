@@ -329,7 +329,7 @@ class EdgeStation:
                 check()
                 progress("Checking the empty conveyor and positioning the gate")
                 # Applying camera controls discards transient frames on the camera worker.
-                deadline = time.monotonic() + 3
+                deadline = time.monotonic() + 8
                 while self.camera.snapshot() is None:
                     check()
                     if self.camera.last_error or time.monotonic() >= deadline:
