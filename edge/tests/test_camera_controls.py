@@ -12,7 +12,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.core.camera import CameraGrabber
-from src.core.camera_controls import camera_values, exposure_modes, mode_label, NUMERIC_CONTROLS, AUTO_CONTROLS
+from src.core.camera_controls import (auto_balance_candling_exposure, auto_calibrate_focus,
+                                      camera_values, exposure_modes, mode_label,
+                                      NUMERIC_CONTROLS, AUTO_CONTROLS)
 from src.core.settings import CameraSettings, EdgeSettings, SettingsStore
 from src.core.station import EdgeStation
 
@@ -175,3 +177,178 @@ def test_camera_service_rejects_operation_conflicts_before_hardware(tmp_path, bl
     with pytest.raises((RuntimeError, ValueError)):
         station.apply_camera_controls(CameraSettings(index=1 if blocked == "device" else 0))
     camera.apply_settings.assert_not_called()
+
+
+def test_open_camera_requests_mjpg_and_live_preview_skips_unchanged_controls(monkeypatch):
+    class Capture:
+        def __init__(self):
+            self.values = {}
+            self.set_calls = []
+            self.get_calls = []
+        def isOpened(self):
+            return True
+        def getBackendName(self):
+            return "DSHOW"
+        def set(self, prop, value):
+            self.set_calls.append((prop, value))
+            self.values[prop] = value
+            return True
+        def get(self, prop):
+            self.get_calls.append(prop)
+            return self.values.get(prop, 0)
+        def read(self):
+            time.sleep(.005)
+            return True, np.zeros((120, 160, 3), dtype=np.uint8)
+        def release(self):
+            pass
+
+    capture = Capture()
+    monkeypatch.setattr("src.core.camera.cv2.VideoCapture", lambda *args: capture)
+    camera = CameraGrabber()
+    try:
+        camera.apply_settings(CameraSettings(brightness=10))
+        # MJPG FOURCC is requested before width/height/fps on open.
+        set_props = [p for p, _ in capture.set_calls]
+        assert cv2.CAP_PROP_FOURCC in set_props
+        assert set_props.index(cv2.CAP_PROP_FOURCC) < set_props.index(cv2.CAP_PROP_FRAME_WIDTH)
+        # Re-applying unchanged stream settings should not re-trigger WIDTH/HEIGHT/FPS set().
+        capture.set_calls.clear()
+        camera.apply_settings(CameraSettings(brightness=12))
+        assert cv2.CAP_PROP_FRAME_WIDTH not in [p for p, _ in capture.set_calls]
+        # Live preview with only brightness changing only sets/gets brightness.
+        capture.set_calls.clear()
+        capture.get_calls.clear()
+        camera.apply_settings(CameraSettings(brightness=15), controls_only=True, live_preview=True)
+        assert [p for p, _ in capture.set_calls] == [cv2.CAP_PROP_BRIGHTNESS]
+        assert capture.get_calls == [cv2.CAP_PROP_BRIGHTNESS]
+    finally:
+        camera.stop()
+
+
+def test_optical_tunnel_clipping_and_auto_balance_exposure():
+    # Bright clipped infertile egg in center inside a dark cradle still flags OVEREXPOSED.
+    frame = np.zeros((100, 100, 3), dtype=np.uint8)
+    frame[35:65, 35:65] = 255  # 900/1600 = 56.25% clipped in center 40% ROI even though mean < 240.
+    camera = CameraGrabber()
+    camera._is_running = True
+    camera.identity = "opencv:0:DSHOW"
+    camera._publish(frame)
+    diag = camera.calibrate_optical_tunnel()
+    assert diag["status"] == "OVEREXPOSED"
+    assert diag["clipped_pct"] > 12.0
+
+    # Auto-balance steps exposure/gain down when overexposed until clipping clears.
+    steps = []
+    def fake_apply(settings):
+        steps.append((settings.auto_exposure, settings.exposure, settings.gain, settings.brightness))
+        level = 255 if (settings.exposure > -6.0 or settings.gain > 0.0) else 195
+        synthetic = np.full((100, 100, 3), 20, dtype=np.uint8)
+        synthetic[35:65, 35:65] = level
+        rev = camera.settings_revision + 1
+        camera.settings_revision = rev
+        camera._publish(synthetic)
+        return {"revision": rev, "properties": {}}
+
+    start = CameraSettings(identity="opencv:0:DSHOW", auto_exposure=1.0, exposure=-2.0, gain=23.0, brightness=1.0)
+    balanced, result, _ = auto_balance_candling_exposure(camera, fake_apply, start, {"On": 1.0, "Off": 0.0})
+    assert balanced.auto_exposure == 0.0
+    assert balanced.gain == 0.0 and balanced.brightness == 1.0
+    assert balanced.exposure <= -6.0
+    assert result["status"] == "OPTIMAL" and result["clipped_pct"] < 5.0
+    assert len(steps) >= 2
+
+    # Auto-balance also lifts dim settings by preferring fast shutter (-5.0) + gain.
+    def fake_apply_dim(settings):
+        level = 90 if settings.exposure < -5.0 else min(255, 140 + int(settings.gain * 5))
+        synthetic = np.full((100, 100, 3), 20, dtype=np.uint8)
+        synthetic[35:65, 35:65] = level
+        rev = camera.settings_revision + 1
+        camera.settings_revision = rev
+        camera._publish(synthetic)
+        return {"revision": rev, "properties": {}}
+
+    dim_start = CameraSettings(identity="opencv:0:DSHOW", auto_exposure=0.0, exposure=-9.0, gain=0.0)
+    lifted, dim_result, _ = auto_balance_candling_exposure(camera, fake_apply_dim, dim_start, {"On": 1.0, "Off": 0.0})
+    camera._is_running = False
+    assert lifted.exposure == -5.0 and lifted.gain > 0.0
+    assert dim_result["status"] == "OPTIMAL" and 190.0 <= dim_result["p98_luminance"] <= 232.0
+    assert "gradient_score" in dim_result and "entropy" in dim_result and "quality_score" in dim_result
+
+
+def test_dshow_auto_exposure_falls_back_to_025_when_zero_is_rejected(monkeypatch):
+    class Driver025:
+        def __init__(self):
+            self.values = {cv2.CAP_PROP_AUTO_EXPOSURE: 0.75}
+        def isOpened(self):
+            return True
+        def getBackendName(self):
+            return "DSHOW"
+        def set(self, prop, value):
+            if prop == cv2.CAP_PROP_AUTO_EXPOSURE and value in (0.0, 1.0):
+                return False
+            self.values[prop] = value
+            return True
+        def get(self, prop):
+            return self.values.get(prop, 0.0)
+        def read(self):
+            time.sleep(.005)
+            return True, np.zeros((64, 64, 3), dtype=np.uint8)
+        def release(self):
+            pass
+
+    driver = Driver025()
+    monkeypatch.setattr("src.core.camera.cv2.VideoCapture", lambda *args: driver)
+    camera = CameraGrabber()
+    try:
+        camera.apply_settings(CameraSettings())
+        report = camera.apply_settings(CameraSettings(auto_exposure=0.0, exposure=-5.0), controls_only=True)
+        assert report["properties"]["auto_exposure"]["actual"] == 0.25
+        assert report["properties"]["auto_exposure"]["status"] == "verified readback"
+        assert driver.values[cv2.CAP_PROP_EXPOSURE] == -5.0
+    finally:
+        camera.stop()
+
+
+def test_measure_focus_and_one_shot_autofocus_sweep():
+    # Sharp edge pattern scores much higher than blurred frame.
+    sharp = np.zeros((100, 100, 3), dtype=np.uint8)
+    sharp[35:65, 45:55] = 220
+    sharp[45:55, 35:65] = 220
+    blurry = np.full((100, 100, 3), 100, dtype=np.uint8)
+
+    camera = CameraGrabber()
+    camera._is_running = True
+    camera.identity = "opencv:0:DSHOW"
+    camera._publish(blurry)
+    blur_score = camera.measure_focus()["score"]
+    camera._publish(sharp)
+    sharp_score = camera.measure_focus()["score"]
+    assert sharp_score > blur_score
+
+    # One-shot autofocus peaks around focus=110 and locks manual focus.
+    target_focus = 110.0
+    def fake_apply(settings):
+        dist = abs((settings.focus or 0.0) - target_focus)
+        frame = np.zeros((100, 100, 3), dtype=np.uint8)
+        frame[35:65, 45:55] = 220
+        if dist > 0:
+            k = max(3, int(dist // 5) * 2 + 1)
+            frame = cv2.GaussianBlur(frame, (k, k), 0)
+        rev = camera.settings_revision + 1
+        camera.settings_revision = rev
+        camera._publish(frame)
+        return {"revision": rev, "properties": {"focus": {"status": "verified readback"}}}
+
+    start = CameraSettings(identity="opencv:0:DSHOW", autofocus=1.0, focus=None)
+    locked, metrics, _ = auto_calibrate_focus(camera, fake_apply, start, lens_settle_s=0)
+    assert locked.autofocus == 0.0
+    assert abs(locked.focus - target_focus) <= 10.0
+    assert metrics["status"] == "OK" and metrics["score"] > 0
+
+    # Unsupported manual focus restores previous autofocus setting.
+    def fake_unsupported(settings):
+        return {"revision": camera.settings_revision, "properties": {"focus": {"status": "rejected / unsupported"}}}
+    restored, bad_metrics, _ = auto_calibrate_focus(camera, fake_unsupported, start, lens_settle_s=0)
+    camera._is_running = False
+    assert restored == start
+    assert bad_metrics["status"] == "UNSUPPORTED"

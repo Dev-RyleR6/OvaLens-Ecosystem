@@ -6,6 +6,7 @@ import customtkinter as ctk
 from .select_field import SelectField
 
 from ..core.camera_controls import (AUTO_CONTROLS, NUMERIC_CONTROLS, MANUAL_PAIRS,
+                                    auto_balance_candling_exposure, auto_calibrate_focus,
                                     camera_values, exposure_modes, mode_label, slider_span,
                                     validate_slider_ranges)
 from .theme import FUTheme
@@ -73,6 +74,34 @@ class CameraControlsPanel(ctk.CTkFrame):
         self.controls.append(self.section)
         body = self.camera_body = ctk.CTkScrollableFrame(self, fg_color="transparent", corner_radius=0)
         body.pack(fill="both", expand=True, padx=12, pady=4)
+        lighting_box = ctk.CTkFrame(body, fg_color=FUTheme.PANEL_LIGHT_ALT, corner_radius=8)
+        lighting_box.pack(fill="x", padx=6, pady=(6, 4))
+        ctk.CTkLabel(lighting_box, text="Candling lighting & focus", font=(FUTheme.FONT_FAMILY, 13, "bold"),
+                     text_color=FUTheme.TEXT_PRIMARY, anchor="w").pack(fill="x", padx=10, pady=(8, 2))
+        self.lighting_status = ctk.CTkLabel(
+            lighting_box, text="Place an egg with the lamp on, then balance exposure or auto focus.",
+            wraplength=310, justify="left", anchor="w", font=(FUTheme.FONT_FAMILY, 12),
+            text_color=FUTheme.TEXT_SECONDARY)
+        self.lighting_status.pack(fill="x", padx=10, pady=(0, 6))
+        lighting_btns = ctk.CTkFrame(lighting_box, fg_color="transparent")
+        lighting_btns.pack(fill="x", padx=10, pady=(0, 8))
+        lighting_btns.grid_columnconfigure((0, 1, 2), weight=1)
+        self.check_lighting_btn = ctk.CTkButton(lighting_btns, text="Check", height=30,
+            font=(FUTheme.FONT_FAMILY, 12), fg_color=FUTheme.PANEL_LIGHT, text_color=FUTheme.TEXT_PRIMARY,
+            hover_color=FUTheme.PANEL_ACCENT, border_width=1, border_color=FUTheme.BORDER_CONTROL,
+            text_color_disabled=FUTheme.TEXT_MUTED, command=self.check_lighting)
+        self.check_lighting_btn.grid(row=0, column=0, padx=(0, 3), sticky="ew")
+        self.balance_exposure_btn = ctk.CTkButton(lighting_btns, text="Auto exposure", height=30,
+            font=(FUTheme.FONT_FAMILY, 12, "bold"), fg_color=FUTheme.PANEL_LIGHT, text_color=FUTheme.TEXT_PRIMARY,
+            hover_color=FUTheme.PANEL_ACCENT, border_width=1, border_color=FUTheme.BORDER_CONTROL,
+            text_color_disabled=FUTheme.TEXT_MUTED, command=self.balance_exposure)
+        self.balance_exposure_btn.grid(row=0, column=1, padx=3, sticky="ew")
+        self.auto_focus_btn = ctk.CTkButton(lighting_btns, text="Auto focus", height=30,
+            font=(FUTheme.FONT_FAMILY, 12, "bold"), fg_color=FUTheme.PANEL_LIGHT, text_color=FUTheme.TEXT_PRIMARY,
+            hover_color=FUTheme.PANEL_ACCENT, border_width=1, border_color=FUTheme.BORDER_CONTROL,
+            text_color_disabled=FUTheme.TEXT_MUTED, command=self.auto_focus)
+        self.auto_focus_btn.grid(row=0, column=2, padx=(3, 0), sticky="ew")
+        self.controls.extend((self.check_lighting_btn, self.balance_exposure_btn, self.auto_focus_btn))
         order = ("autofocus", "focus", "auto_exposure", "exposure", "gain",
                  "auto_white_balance", "white_balance", "brightness", "contrast",
                  "saturation", "sharpness")
@@ -433,6 +462,77 @@ class CameraControlsPanel(ctk.CTkFrame):
     def restore(self):
         self._job(self.app.station.store.load, lambda settings: (
             self.fill(settings.camera), self.notice.configure(text="Saved values loaded. Apply to preview to use them.")))
+
+    def _show_lighting_result(self, diag):
+        status = diag.get("status", "UNAVAILABLE")
+        color = (FUTheme.FERTILE_GREEN_TEXT if status == "OPTIMAL"
+                 else FUTheme.INFERTILE_AMBER_TEXT if status in {"OVEREXPOSED", "LOW_ILLUMINATION"}
+                 else FUTheme.TEXT_SECONDARY)
+        self.lighting_status.configure(text=diag.get("message", "No lighting data."), text_color=color)
+
+    def check_lighting(self):
+        if self.pending or not self.app._camera_tuning_allowed():
+            return
+        self._job(self.app.camera.calibrate_optical_tunnel, self._show_lighting_result,
+                  "Measuring candling aperture luminance...")
+
+    def balance_exposure(self):
+        if self.pending or not self.app._camera_tuning_allowed():
+            return
+        try:
+            current = self._values()
+        except ValueError as exc:
+            self.notice.configure(text=str(exc))
+            return
+        modes = self._exposure_modes()
+        self.app._diagnostic_view = None
+        self.app.setup_inspected.set(False)
+        def work():
+            return auto_balance_candling_exposure(
+                self.app.camera,
+                lambda cam: self.app.station.apply_camera_controls(cam, live_preview=True),
+                current, modes)
+        def done(outcome):
+            candidate, diag, report = outcome
+            self._live_last = candidate
+            self.fill(self.app.station.settings.camera)
+            if isinstance(report, dict) and "properties" in report:
+                self.show_report(report["properties"])
+            self._show_lighting_result(diag)
+            self.notice.configure(text="Exposure balanced for preview. Click Save as default to remember.")
+            self.app._log(f"[CAMERA] Auto-balanced exposure ({diag.get('status', 'UNKNOWN')}).")
+        self._job(work, done, "Balancing exposure to prevent highlight clipping...")
+
+    def auto_focus(self):
+        if self.pending or not self.app._camera_tuning_allowed():
+            return
+        try:
+            current = self._values()
+        except ValueError as exc:
+            self.notice.configure(text=str(exc))
+            return
+        self.app._diagnostic_view = None
+        self.app.setup_inspected.set(False)
+        def work():
+            return auto_calibrate_focus(
+                self.app.camera,
+                lambda cam: self.app.station.apply_camera_controls(cam, live_preview=True),
+                current)
+        def done(outcome):
+            candidate, metrics, report = outcome
+            self._live_last = candidate
+            self.fill(self.app.station.settings.camera)
+            if isinstance(report, dict) and "properties" in report:
+                self.show_report(report["properties"])
+            ok = metrics.get("status") == "OK"
+            self.lighting_status.configure(
+                text=metrics.get("message", "Focus check complete."),
+                text_color=FUTheme.FERTILE_GREEN_TEXT if ok else FUTheme.INFERTILE_AMBER_TEXT)
+            self.notice.configure(
+                text="Sharp focus locked for preview. Click Save as default to remember." if ok
+                else metrics.get("message", "Could not lock manual focus."))
+            self.app._log(f"[CAMERA] {metrics.get('message', 'Focus calibration complete.')}")
+        self._job(work, done, "Sweeping focus positions to lock sharpest egg detail...")
 
     def close(self):
         if self.pending:

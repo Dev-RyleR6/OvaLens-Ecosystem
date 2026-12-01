@@ -104,3 +104,52 @@ def test_review_choices_follow_cycle_state_and_hide_after_resolution():
     app.review_row.pack_forget.assert_called_once()
     for button in app.review_buttons:
         assert button.configure.call_args.kwargs['state'] == 'disabled'
+
+
+def test_video_frame_reuses_photoimage_via_paste_when_size_matches(monkeypatch):
+    import numpy as np
+    from types import MethodType
+    import time
+    from src.core.camera import CameraFrame
+
+    created = []
+    class FakePhotoImage:
+        def __init__(self, image):
+            self.pasted = 0
+            self.last = np.asarray(image)
+            created.append(self)
+        def paste(self, image):
+            self.pasted += 1
+            self.last = np.asarray(image)
+
+    seq = [1]
+    def snap(**kwargs):
+        return CameraFrame(seq[0], time.monotonic(), 0, np.full((120, 160, 3), seq[0] * 10, dtype=np.uint8))
+
+    app = SimpleNamespace(
+        _closing=False, _stopping=False, _current_photo=None, _current_photo_size=None,
+        camera=SimpleNamespace(is_running=True, snapshot=snap),
+        station=None, is_auto_cycle_running=False,
+        _cached_container_w=320, _cached_container_h=240, show_crosshairs=False,
+        video_label=Mock(), _log=Mock(), after=Mock(),
+    )
+    app._get_display_capture = MethodType(OvaLensOperatorApp._get_display_capture, app)
+    app._update_video_frame = MethodType(OvaLensOperatorApp._update_video_frame, app)
+    monkeypatch.setattr("src.ui.app.ImageTk.PhotoImage", FakePhotoImage)
+
+    app._update_video_frame()
+    assert len(created) == 1
+    assert app.video_label.configure.call_count == 1
+
+    seq[0] = 2
+    app._update_video_frame()
+    assert len(created) == 1  # Same PhotoImage instance reused.
+    assert created[0].pasted == 1
+    assert app.video_label.configure.call_count == 1  # No redundant widget configure.
+
+    # Resize creates a fresh PhotoImage of the new dimensions.
+    app._cached_container_w, app._cached_container_h = 400, 300
+    seq[0] = 3
+    app._update_video_frame()
+    assert len(created) == 2
+    assert app.video_label.configure.call_count == 2

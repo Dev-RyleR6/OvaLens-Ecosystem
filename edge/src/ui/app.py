@@ -493,8 +493,10 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         self.cycle_detail_label.pack(fill="x", pady=(3, 0))
         def wrap_cue(event):
             width = max(160, event.width - 4)
-            self.cycle_status_label.configure(wraplength=width)
-            self.cycle_detail_label.configure(wraplength=width)
+            if width != getattr(self, "_cue_wrap_width", None):
+                self._cue_wrap_width = width
+                self.cycle_status_label.configure(wraplength=width)
+                self.cycle_detail_label.configure(wraplength=width)
         cue_body.bind("<Configure>", wrap_cue)
 
         self.video_container = ctk.CTkFrame(self.left_panel, fg_color=FUTheme.DARKROOM_VIEWPORT,
@@ -509,6 +511,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
                                     bd=0, highlightthickness=0)
         self.video_label.place(relx=.5, rely=.5, anchor="center")
         self._current_photo = None
+        self._current_photo_size = None
         self.standby_frame = ctk.CTkFrame(self.video_container, fg_color="transparent")
         self.standby_frame.place(relx=.5, rely=.5, anchor="center")
         camera_actions = ctk.CTkFrame(self.left_panel, fg_color="transparent")
@@ -843,7 +846,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             except Exception as exc:
                 self._set_operation_state(OperatorState.ERROR, str(exc))
                 return
-        deadline = time.monotonic() + 6
+        deadline = time.monotonic() + 10
         def ready():
             if self._closing or self._stopping:
                 return
@@ -1275,30 +1278,32 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         now = time.monotonic()
         self._ui_tick_ms = (now - getattr(self, "_last_station_poll", now)) * 1000
         self._last_station_poll = now
-        boards = station.boards
-        parts = []
-        if boards:
-            for link in getattr(boards, "links", (boards.conveyor, boards.servo)):
-                state = link.snapshot()
-                status = state.error or state.telemetry.get("FAULT", "identifying")
-                parts.append(f"{link.role}: {status if state.connected else 'disconnected'}")
-            if hasattr(boards, "egg"):
-                parts.append("IR: " + boards.egg.snapshot().telemetry.get("SENSOR", "unknown"))
-                parts.append("Lamp: " + boards.light.snapshot().telemetry.get("LIGHT", "unknown"))
-            else:
-                parts.append("IR: " + boards.conveyor.snapshot().telemetry.get("IR_ACTIVE", "unknown"))
-        else:
-            parts.append("Boards disconnected")
-            lamp = getattr(station, "light_link", None)
-            if lamp is not None:
-                state = lamp.snapshot()
-                value = state.telemetry.get("LIGHT") if state.connected and not state.error else None
-                parts.append("Candling light: " + ("ON" if value == "1" else "OFF" if value == "0" else "unknown"))
         recovery = getattr(station, "recovery", None)
-        if recovery and recovery.get("state") not in {"COMPLETE", "CLEARED"}:
-            parts.append("Recovery: inspect interrupted eggs before validating")
-        parts.append("Camera: " + (self.camera.last_error or ("ready" if self.camera.is_running else "idle")))
-        self._station_details = " | ".join(parts)
+        if now - getattr(self, "_last_station_details_at", 0) >= 0.5:
+            self._last_station_details_at = now
+            boards = station.boards
+            parts = []
+            if boards:
+                for link in getattr(boards, "links", (boards.conveyor, boards.servo)):
+                    state = link.snapshot()
+                    status = state.error or state.telemetry.get("FAULT", "identifying")
+                    parts.append(f"{link.role}: {status if state.connected else 'disconnected'}")
+                if hasattr(boards, "egg"):
+                    parts.append("IR: " + boards.egg.snapshot().telemetry.get("SENSOR", "unknown"))
+                    parts.append("Lamp: " + boards.light.snapshot().telemetry.get("LIGHT", "unknown"))
+                else:
+                    parts.append("IR: " + boards.conveyor.snapshot().telemetry.get("IR_ACTIVE", "unknown"))
+            else:
+                parts.append("Boards disconnected")
+                lamp = getattr(station, "light_link", None)
+                if lamp is not None:
+                    state = lamp.snapshot()
+                    value = state.telemetry.get("LIGHT") if state.connected and not state.error else None
+                    parts.append("Candling light: " + ("ON" if value == "1" else "OFF" if value == "0" else "unknown"))
+            if recovery and recovery.get("state") not in {"COMPLETE", "CLEARED"}:
+                parts.append("Recovery: inspect interrupted eggs before validating")
+            parts.append("Camera: " + (self.camera.last_error or ("ready" if self.camera.is_running else "idle")))
+            self._station_details = " | ".join(parts)
         label = ("Inspect interrupted eggs" if recovery and recovery.get("state") not in {"COMPLETE", "CLEARED"}
                  else "Camera unavailable" if self.camera.last_error else
                  "Camera connected" if self.camera.is_running else "Camera idle")
@@ -1958,24 +1963,33 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
                             cv2.putText(disp_frame, label_str, (x1 + 4, badge_y2 - 3),
                                         cv2.FONT_HERSHEY_SIMPLEX, 0.48, (255, 255, 255), 1, cv2.LINE_AA)
 
-                    # 5. Fast color conversion on downscaled frame
+                    # 5. Fast color conversion on downscaled frame & PhotoImage reuse
                     rgb_frame = cv2.cvtColor(disp_frame, cv2.COLOR_BGR2RGB)
                     pil_img = Image.fromarray(rgb_frame)
-                    photo = ImageTk.PhotoImage(image=pil_img)
-                    self.video_label.configure(image=photo)
-                    self._current_photo = photo
+                    target_size = (target_w, target_h)
+                    current_photo = getattr(self, "_current_photo", None)
+                    if (current_photo is not None and hasattr(current_photo, "paste")
+                            and getattr(self, "_current_photo_size", None) == target_size):
+                        current_photo.paste(pil_img)
+                    else:
+                        photo = ImageTk.PhotoImage(image=pil_img)
+                        self.video_label.configure(image=photo)
+                        self._current_photo = photo
+                        self._current_photo_size = target_size
                     if getattr(self, "_operator_state", None) == OperatorState.ERROR and "camera 0" in getattr(self, "_operator_state_msg", ""):
                         self._set_operation_state(OperatorState.READY, "Choose an operator and batch. Then inspect and prepare the empty station")
                 else:
                     self._last_render_key = None
                     if self._current_photo is not None:
                         self._current_photo = None
+                        self._current_photo_size = None
                         self.video_label.configure(image="")
             else:
                 # Camera turned off or session ending / on standby: clear viewport completely
                 self._last_render_key = None
                 if self._current_photo is not None:
                     self._current_photo = None
+                    self._current_photo_size = None
                     try:
                         self.video_label.configure(image="")
                     except Exception:
@@ -1985,14 +1999,18 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             self._log("[PREVIEW ERROR] " + str(exc))
         finally:
             if not self._closing:
-                self.after(16, self._update_video_frame)
+                active_stream = getattr(self.camera, "is_running", False) and not getattr(self, "_stopping", False)
+                self.after(16 if active_stream else 100, self._update_video_frame)
 
     def _update_status_loop(self):
         if self._closing:
             return
         self.sync_worker.device_status = "SCANNING" if self._scan_busy or self.is_auto_cycle_running else "ONLINE"
         self._set_session_active_state(self.is_session_active or self._scan_busy or self._stopping)
-        self.fps_label.configure(text=f"{self.camera.current_fps:.0f} fps")
+        fps_text = f"{self.camera.current_fps:.0f} fps"
+        if fps_text != getattr(self, "_last_fps_text", None):
+            self._last_fps_text = fps_text
+            self.fps_label.configure(text=fps_text)
         if not getattr(self, "_queue_count_pending", False):
             self._queue_count_pending = True
             def updated(count):
@@ -2025,13 +2043,20 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         else:
             text, color = f"Sync: offline · {count} pending", FUTheme.TEXT_MUTED
         self._last_sync_error = error
-        self.net_status_badge.configure(text=text, fg_color="transparent",
-                                        text_color=color)
+        net_sig = (text, color)
+        if net_sig != getattr(self, "_last_net_badge", None):
+            self._last_net_badge = net_sig
+            self.net_status_badge.configure(text=text, fg_color="transparent",
+                                            text_color=color)
         station = getattr(self, "station", None)
         ready = station is not None and (station.calibrated or station.active)
-        self.iot_status_badge.configure(text="Sorter: active" if station and station.active else "Sorter: ready" if ready else "Sorter: not prepared",
-                                        fg_color="transparent",
-                                        text_color=FUTheme.FERTILE_GREEN_TEXT if ready else FUTheme.INFERTILE_AMBER_TEXT)
+        iot_text = "Sorter: active" if station and station.active else "Sorter: ready" if ready else "Sorter: not prepared"
+        iot_color = FUTheme.FERTILE_GREEN_TEXT if ready else FUTheme.INFERTILE_AMBER_TEXT
+        iot_sig = (iot_text, iot_color)
+        if iot_sig != getattr(self, "_last_iot_badge", None):
+            self._last_iot_badge = iot_sig
+            self.iot_status_badge.configure(text=iot_text, fg_color="transparent",
+                                            text_color=iot_color)
         if self.camera.last_error and self.camera.last_error != getattr(self, "_last_camera_error", None):
             self._log("[CAMERA ERROR] " + self.camera.last_error)
         self._last_camera_error = self.camera.last_error

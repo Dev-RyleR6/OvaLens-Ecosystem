@@ -167,7 +167,8 @@ class EdgeTelemetryServer:
             frame = self.camera.snapshot(copy=False)
             if frame is None:
                 return None
-            success, encoded = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+            image = getattr(frame, "image", frame)
+            success, encoded = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 80])
             if success:
                 return encoded.tobytes()
         except Exception:
