@@ -290,3 +290,63 @@ def test_simple_setup_main_screen_without_hardware(hidden_ui):
         app.is_session_active = app.is_auto_cycle_running = False
         app.shutdown()
         app.mainloop()
+
+
+def test_splash_screen_and_branding_icons_initialize_without_hardware(hidden_ui):
+    from src.ui.branding import ICON_PNG_PATH, ICON_ICO_PATH
+    from src.ui.splash import OvaLensSplashScreen
+
+    assert ICON_PNG_PATH.is_file()
+    assert ICON_ICO_PATH.is_file()
+
+    startup = StartupConfigWindow(device_id="STATION-TEST")
+    try:
+        startup.update_idletasks()
+        assert getattr(startup, "_brand_logo", None) is not None
+        assert getattr(startup, "_app_icon_photo", None) is not None
+    finally:
+        startup.destroy()
+
+    with OvaLensSplashScreen(device_id="STATION-TEST", initial_status="Booting...") as splash:
+        assert getattr(splash, "_logo_image", None) is not None
+        assert getattr(splash, "_app_icon_photo", None) is not None
+        splash.set_progress(0.5, "Loading ONNX model...")
+        assert splash.percent_label.cget("text") == "50%"
+        assert splash.status_label.cget("text") == "Loading ONNX model..."
+    assert splash._closed is True
+
+
+def test_escape_hotkey_guards_and_modal_close_release_grab(hidden_ui):
+    import customtkinter as ctk
+    camera = SimpleNamespace(is_running=True, current_fps=30.0, last_error=None,
+                             is_mock_mode=False, stop=Mock(), snapshot=Mock(return_value=None))
+    sync = SimpleNamespace(last_error=None, heartbeat_error=None, is_online=False, stop=Mock())
+    db = Mock()
+    db.get_unsynced_count.return_value = 0
+    db.get_distinct_batches.return_value = []
+    app = OvaLensOperatorApp(camera, Mock(), None, db, sync, fullscreen=False)
+    app.open_end_session_modal = Mock()
+    app.open_batch_setup_dialog = Mock()
+    try:
+        # Idle Escape (even with camera.is_running=True) must NOT open End Session modal
+        app._escape_shortcut(SimpleNamespace(widget=app))
+        app.open_end_session_modal.assert_not_called()
+
+        # Hotkey in editable Entry must be ignored
+        entry = tk.Entry(app)
+        app._hotkey_action(SimpleNamespace(widget=entry), app.open_batch_setup_dialog)
+        app.open_batch_setup_dialog.assert_not_called()
+
+        # _animate_modal_close must destroy modal and release grab BEFORE running on_close
+        modal = ctk.CTkToplevel(app)
+        modal.grab_set()
+        grab_state_inside_cb = []
+        app._animate_modal_close(modal, on_close=lambda: grab_state_inside_cb.append(app.grab_current()))
+        for _ in range(25):
+            app.update()
+            if grab_state_inside_cb:
+                break
+        assert grab_state_inside_cb == [None]
+    finally:
+        app.shutdown()
+        app.mainloop()

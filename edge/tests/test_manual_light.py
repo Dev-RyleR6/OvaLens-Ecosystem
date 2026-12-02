@@ -237,3 +237,31 @@ def test_native_light_control_camera_tuning_feedback_and_cancel(hidden_ui, tmp_p
         app.shutdown()
         if app.winfo_exists():
             app.destroy()
+
+
+def test_unified_v4_manual_light_connects_unified_port(tmp_path, monkeypatch):
+    station, rig = light_station(tmp_path)
+    station.settings.rig_profile = "unified_v4"
+    station.settings.conveyor_port = "COM5"
+    station.settings.light_port = ""
+    station.boards = None
+    factory = Mock(return_value=rig.light)
+    monkeypatch.setattr("src.core.station.BoardLink", factory)
+    try:
+        assert station.set_manual_light(True) == "Candling light on."
+        assert factory.call_args.args[:2] == ("UNIFIED", "COM5")
+        assert factory.call_args.kwargs["protocol"] == 3
+    finally:
+        station.stop()
+
+
+def test_unified_v4_manual_light_ui_allows_it(hidden_ui, tmp_path):
+    app, _, _ = preview_app(tmp_path / "ui")
+    try:
+        app.station.settings.rig_profile = "unified_v4"
+        assert app._manual_light_allowed() is True
+    finally:
+        app.station.stop()
+        app.shutdown()
+        if app.winfo_exists():
+            app.destroy()

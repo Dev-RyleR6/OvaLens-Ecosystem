@@ -1143,3 +1143,104 @@ def test_real_edge_device_telemetry_and_live_probe():
         with SessionLocal() as db:
             db.query(DeviceModel).filter(DeviceModel.device_id == device_id).delete()
             db.commit()
+
+
+def test_admin_can_update_user_details_and_enforces_safeguards():
+    from uuid import uuid4, UUID
+    from app.core.database import SessionLocal
+    from app.models.audit import AuditLogModel
+    from app.models.user import UserModel
+
+    admin_login = client.post("/api/v1/auth/login", json={"email": "admin@ovalens.fu.edu.ph", "password": "Admin@123"})
+    assert admin_login.status_code == 200
+    admin_data = admin_login.json()
+    admin_id = admin_data["user"]["user_id"]
+    admin_headers = {"Authorization": f"Bearer {admin_data['access_token']}"}
+
+    mgr_login = client.post("/api/v1/auth/login", json={"email": "manager@ovalens.fu.edu.ph", "password": "Manager@123"})
+    assert mgr_login.status_code == 200
+    mgr_headers = {"Authorization": f"Bearer {mgr_login.json()['access_token']}"}
+
+    tag = uuid4().hex[:8]
+    initial_email = f"edit_target_{tag}@ovalens.fu.edu.ph"
+    updated_email = f"edit_updated_{tag}@ovalens.fu.edu.ph"
+    created_uid = None
+
+    try:
+        create_res = client.post(
+            "/api/v1/users",
+            headers=admin_headers,
+            json={
+                "email": initial_email,
+                "password": "InitialPass@123",
+                "full_name": "Original Sample Name",
+                "role": "OPERATOR",
+            },
+        )
+        assert create_res.status_code == 200
+        created_uid = create_res.json()["user_id"]
+
+        # 1. Non-admin (Manager) cannot edit users
+        forbidden = client.patch(
+            f"/api/v1/users/{created_uid}",
+            headers=mgr_headers,
+            json={"full_name": "Unauthorized Edit"},
+        )
+        assert forbidden.status_code == 403
+
+        # 2. Admin cannot demote their own ADMIN role
+        self_demote = client.patch(
+            f"/api/v1/users/{admin_id}",
+            headers=admin_headers,
+            json={"role": "OPERATOR"},
+        )
+        assert self_demote.status_code == 400
+        assert "own administrator role" in self_demote.json()["detail"]
+
+        # 3. Duplicate email is rejected with 409
+        dup = client.patch(
+            f"/api/v1/users/{created_uid}",
+            headers=admin_headers,
+            json={"email": "manager@ovalens.fu.edu.ph"},
+        )
+        assert dup.status_code == 409
+
+        # 4. Admin updates name, email, role, and resets password
+        update_res = client.patch(
+            f"/api/v1/users/{created_uid}",
+            headers=admin_headers,
+            json={
+                "full_name": "Updated Lead Name",
+                "email": updated_email,
+                "role": "MANAGER",
+                "password": "ResetPass@456",
+            },
+        )
+        assert update_res.status_code == 200
+        body = update_res.json()
+        assert body["full_name"] == "Updated Lead Name"
+        assert body["email"] == updated_email
+        assert body["role"] == "MANAGER"
+
+        # 5. Old password/email rejected; updated credentials work
+        assert client.post("/api/v1/auth/login", json={"email": initial_email, "password": "InitialPass@123"}).status_code == 401
+        login_new = client.post("/api/v1/auth/login", json={"email": updated_email, "password": "ResetPass@456"})
+        assert login_new.status_code == 200
+        assert login_new.json()["user"]["role"] == "MANAGER"
+        assert login_new.json()["user"]["full_name"] == "Updated Lead Name"
+
+        # 6. Unknown user returns 404
+        missing = client.patch(
+            f"/api/v1/users/{uuid4()}",
+            headers=admin_headers,
+            json={"full_name": "Nobody"},
+        )
+        assert missing.status_code == 404
+    finally:
+        with SessionLocal() as db:
+            if created_uid:
+                uid_obj = UUID(created_uid)
+                db.query(AuditLogModel).filter(AuditLogModel.entity_id == created_uid).delete(synchronize_session=False)
+                db.query(AuditLogModel).filter(AuditLogModel.user_id == uid_obj).delete(synchronize_session=False)
+                db.query(UserModel).filter(UserModel.user_id == uid_obj).delete(synchronize_session=False)
+            db.commit()

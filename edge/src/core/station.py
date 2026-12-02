@@ -68,8 +68,14 @@ class EdgeStation:
                         link.stop()
                         self._manual_light_link = link = None
                 if link is None:
-                    link = self._manual_light_link = BoardLink("LIGHT_CONTROLLER",
-                        self.settings.light_port or "COM9", lambda reason: self._manual_light_cancel.set(), protocol=3)
+                    if self.settings.rig_profile == "unified_v4":
+                        link_role = "UNIFIED"
+                        link_port = self.settings.conveyor_port or "COM5"
+                    else:
+                        link_role = "LIGHT_CONTROLLER"
+                        link_port = self.settings.light_port or "COM9"
+                    link = self._manual_light_link = BoardLink(
+                        link_role, link_port, lambda reason: self._manual_light_cancel.set(), protocol=3)
                     link.start()
                     deadline = time.monotonic() + 5
                     while not link._status_complete:
@@ -375,7 +381,7 @@ class EdgeStation:
                 for link, command in commands:
                     self._check_setup_cancel(cancel)
                     self._check_setup_cancel(self._setup_cancel)
-                    link.command(command).result(3.5)
+                    link.command(command, timeout=4.0).result(4.5)
                 self.validate_calibration(True, cancel=self._setup_cancel, other_cancel=cancel)
                 self._check_setup_cancel(cancel)
                 self._check_setup_cancel(self._setup_cancel)

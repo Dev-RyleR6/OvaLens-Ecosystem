@@ -12,6 +12,7 @@ import {
   BreedMetricItem,
   BatchStage,
   User,
+  UserRole,
   AuditLog,
   HatcherySettings,
   ModelCheckpoint,
@@ -223,6 +224,14 @@ export const apiClient = {
 
   createUser: async (user: Partial<User> & { password?: string }): Promise<User> => {
     const res = await api.post<User>('/users', user);
+    return res.data;
+  },
+
+  updateUser: async (
+    userId: string,
+    data: { full_name?: string; email?: string; role?: UserRole; password?: string }
+  ): Promise<User> => {
+    const res = await api.patch<User>(`/users/${userId}`, data);
     return res.data;
   },
 

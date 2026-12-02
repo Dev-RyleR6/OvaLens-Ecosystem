@@ -22,6 +22,7 @@ from PIL import Image, ImageTk
 import customtkinter as ctk
 from .select_field import SelectField
 
+from .branding import apply_app_icon, load_brand_image
 from .theme import FUTheme, fit_caption
 from .desktop_style import configure_desktop, install_entry_focus, fit_dialog_content, add_dialog_stop, finish_dialog_layout
 from ..core.camera import CameraGrabber
@@ -76,6 +77,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         configure_desktop()
         super().__init__()
         install_entry_focus(self)
+        apply_app_icon(self)
 
         if station is None and isinstance(iot, EdgeStation):
             station, iot = iot, None
@@ -198,17 +200,17 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         self.bind("<space>", self._scan_shortcut)
         self.bind("r", self._stop_shortcut)
         self.bind("R", self._stop_shortcut)
-        self.bind("b", lambda event: self.open_batch_setup_dialog())
-        self.bind("B", lambda event: self.open_batch_setup_dialog())
-        self.bind("<F1>", lambda event: self.open_onboarding_guide())
-        self.bind("h", lambda event: self.open_onboarding_guide())
-        self.bind("H", lambda event: self.open_onboarding_guide())
-        self.bind("<F11>", self.toggle_fullscreen)
-        self.bind("c", self.toggle_crosshairs)
-        self.bind("C", self.toggle_crosshairs)
-        self.bind("s", lambda event: self.open_scan_history_modal())
-        self.bind("S", lambda event: self.open_scan_history_modal())
-        self.bind("<Escape>", lambda event: self.open_end_session_modal() if (self.is_session_active or self.camera.is_running) else (self.finish_current_batch() if (getattr(self, "_batch_complete", False) or getattr(self, "_diagnostics_complete", False)) else None))
+        self.bind("b", lambda event: self._hotkey_action(event, self.open_batch_setup_dialog))
+        self.bind("B", lambda event: self._hotkey_action(event, self.open_batch_setup_dialog))
+        self.bind("<F1>", lambda event: self._hotkey_action(event, self.open_onboarding_guide))
+        self.bind("h", lambda event: self._hotkey_action(event, self.open_onboarding_guide))
+        self.bind("H", lambda event: self._hotkey_action(event, self.open_onboarding_guide))
+        self.bind("<F11>", lambda event: self._hotkey_action(event, self.toggle_fullscreen, allow_during_cycle=True))
+        self.bind("c", lambda event: self._hotkey_action(event, self.toggle_crosshairs, allow_during_cycle=True))
+        self.bind("C", lambda event: self._hotkey_action(event, self.toggle_crosshairs, allow_during_cycle=True))
+        self.bind("s", lambda event: self._hotkey_action(event, self.open_scan_history_modal))
+        self.bind("S", lambda event: self._hotkey_action(event, self.open_scan_history_modal))
+        self.bind("<Escape>", self._escape_shortcut)
 
         # Start Standby Display & Status Loop
         self._render_standby_hud()
@@ -305,17 +307,46 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         except (queue.Full, RuntimeError) as exc:
             failed(str(exc))
 
+    @staticmethod
+    def _is_editable_widget(widget) -> bool:
+        return isinstance(widget, (tk.Entry, tk.Text, tk.Spinbox, ttk.Combobox))
+
+    def _hotkey_action(self, event, callback, *, allow_during_cycle: bool = False):
+        if event.widget.winfo_toplevel() is not self or self.grab_current() is not None:
+            return
+        if OvaLensOperatorApp._is_editable_widget(event.widget):
+            return
+        if not allow_during_cycle and self.is_auto_cycle_running:
+            return
+        callback()
+        return "break"
+
+    def _escape_shortcut(self, event):
+        if event.widget.winfo_toplevel() is not self or self.grab_current() is not None:
+            return
+        panel = getattr(self, "_camera_panel", None)
+        if panel is not None and not self.is_session_active and not self.is_auto_cycle_running:
+            panel.close()
+            return "break"
+        if (self.is_session_active or self.is_auto_cycle_running or self.current_session_id is not None
+                or self._pending_finalization_id is not None or self._finalization_failed):
+            self.open_end_session_modal()
+            return "break"
+        if getattr(self, "_batch_complete", False) or getattr(self, "_diagnostics_complete", False):
+            self.finish_current_batch()
+            return "break"
+
     def _scan_shortcut(self, event):
         # Typing in a dialog or editable field must never start a scan.
         if event.widget.winfo_toplevel() is not self or self.grab_current() is not None:
             return
-        if isinstance(event.widget, (tk.Entry, tk.Text, tk.Spinbox, ttk.Combobox)):
+        if OvaLensOperatorApp._is_editable_widget(event.widget):
             return
         self.trigger_candling_scan()
         return "break"
 
     def _stop_shortcut(self, event):
-        if event.widget.winfo_toplevel() is not self or isinstance(event.widget, (tk.Entry, tk.Text, tk.Spinbox, ttk.Combobox)):
+        if event.widget.winfo_toplevel() is not self or OvaLensOperatorApp._is_editable_widget(event.widget):
             return
         self.trigger_manual_eject()
         return "break"
@@ -391,9 +422,14 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         navigation.grid_columnconfigure(1, weight=1)
         brand = ctk.CTkFrame(navigation, fg_color="transparent")
         brand.grid(row=0, column=0, sticky="w", padx=(0, 16))
-        ctk.CTkLabel(brand, text="OvaLens", font=(FUTheme.FONT_FAMILY, 24, "bold"),
+        self._header_logo = load_brand_image(size=(36, 36))
+        if self._header_logo is not None:
+            ctk.CTkLabel(brand, text="", image=self._header_logo).pack(side="left", padx=(0, 10))
+        brand_text = ctk.CTkFrame(brand, fg_color="transparent")
+        brand_text.pack(side="left")
+        ctk.CTkLabel(brand_text, text="OvaLens", font=(FUTheme.FONT_FAMILY, 24, "bold"),
                      text_color=FUTheme.BRAND_TEXT, anchor="w").pack(anchor="w")
-        ctk.CTkLabel(brand, text="Foundation University · Day 10 candling",
+        ctk.CTkLabel(brand_text, text="Foundation University · Day 10 candling",
                      font=(FUTheme.FONT_FAMILY, 13), text_color=FUTheme.TEXT_MUTED).pack(anchor="w")
         batch = ctk.CTkFrame(navigation, fg_color="transparent")
         batch.grid(row=0, column=1, sticky="w")
@@ -457,14 +493,21 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         return
 
     def _animate_modal_close(self, dialog, on_close=None, duration_ms=0):
-        """Defer close callbacks until Tk finishes the current UI event."""
+        """Destroy the modal before scheduling any follow-up action so its grab is released."""
         def finalize():
             try:
-                if on_close:
-                    on_close()
-            finally:
                 if dialog.winfo_exists():
+                    try:
+                        dialog.grab_release()
+                    except tk.TclError:
+                        pass
                     dialog.destroy()
+            finally:
+                if on_close and not self._closing:
+                    try:
+                        self.after(0, on_close)
+                    except tk.TclError:
+                        pass
         dialog.after_idle(finalize)
 
     def _build_main_layout(self):
@@ -753,7 +796,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         station = getattr(self, "station", None)
         panel = getattr(self, "_camera_panel", None)
         profile = getattr(getattr(station, "settings", None), "rig_profile", None)
-        return (station is not None and profile == "three_v3"
+        return (station is not None and profile in {"three_v3", "unified_v4"}
                 and not self._closing and not self._stopping
                 and not self._scan_busy and not self.is_auto_cycle_running and not station.active
                 and not getattr(self, "_setup_busy", False) and not getattr(self, "_light_busy", False)
@@ -1545,7 +1588,21 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         btn_row.pack(fill="x", padx=16, pady=(0, 12))
 
         def resume():
-            self._animate_modal_close(dialog, on_close=self.toggle_auto_session)
+            def _resume_after_jam():
+                cycle = getattr(getattr(self, "station", None), "cycle", None)
+                if cycle is not None and getattr(cycle, "active", False):
+                    if cycle.status.get("state") == "PAUSED":
+                        cycle.resume()
+                        self._refresh_pause_control()
+                    return
+                if self.is_auto_cycle_running:
+                    return
+                # Clear halted legacy session flags before launching sorting again.
+                self.is_session_active = False
+                self.toggle_auto_session()
+            self._animate_modal_close(dialog, on_close=_resume_after_jam)
+
+        dialog.protocol("WM_DELETE_WINDOW", lambda: self._animate_modal_close(dialog))
 
         ctk.CTkButton(btn_row, text="Resume sorting", fg_color=FUTheme.PRIMARY_MAROON,
                       hover_color=FUTheme.HOVER_MAROON, text_color=FUTheme.TEXT_WHITE,

@@ -8,7 +8,7 @@ from test_desktop_layout import contained, check_readable, luminance, color
 from test_live_camera_ui import pump
 from operator_helpers import select_staff
 from src.core.batches import new_batch_record
-from src.ui.theme import FUTheme as T
+from src.ui.theme import FUTheme as T, set_palette
 
 
 def descendants(parent):
@@ -64,16 +64,21 @@ def test_dim_palette_has_readable_text_controls_and_focus():
     def ratio(first, second):
         high, low = sorted([luminance(rgb(first)), luminance(rgb(second))], reverse=True)
         return (high+.05)/(low+.05)
-    assert luminance(rgb(T.PANEL_LIGHT)) < .08
-    assert T.PRIMARY_MAROON == "#800000" and T.FERTILE_GREEN == "#357a38" and T.REJECT_RED == "#DC2626"
-    for surface in (T.BG_LIGHT, T.PANEL_LIGHT, T.PANEL_LIGHT_ALT, T.INPUT_BG, T.SELECTION_BG, T.PANEL_ACCENT):
-        for ink in (T.TEXT_PRIMARY, T.TEXT_SECONDARY, T.TEXT_MUTED):
-            assert ratio(ink, surface) >= 4.5, (ink, surface)
-    for surface in (T.PANEL_LIGHT, T.INPUT_BG, T.PANEL_LIGHT_ALT):
-        assert ratio(T.BORDER_CONTROL, surface) >= 3
-        assert ratio(T.FOCUS, surface) >= 3
-    for ink, surface in ((T.FERTILE_GREEN_TEXT, T.FERTILE_GREEN_CARD), (T.INFERTILE_AMBER_TEXT, T.INFERTILE_AMBER_CARD), (T.REJECT_RED_TEXT, T.REJECT_RED_CARD)):
-        assert ratio(ink, surface) >= 4.5
+    previous = T.appearance
+    set_palette("dim")
+    try:
+        assert luminance(rgb(T.PANEL_LIGHT)) < .08
+        assert T.PRIMARY_MAROON == "#800000" and T.FERTILE_GREEN == "#357a38" and T.REJECT_RED == "#DC2626"
+        for surface in (T.BG_LIGHT, T.PANEL_LIGHT, T.PANEL_LIGHT_ALT, T.INPUT_BG, T.SELECTION_BG, T.PANEL_ACCENT):
+            for ink in (T.TEXT_PRIMARY, T.TEXT_SECONDARY, T.TEXT_MUTED):
+                assert ratio(ink, surface) >= 4.5, (ink, surface)
+        for surface in (T.PANEL_LIGHT, T.INPUT_BG, T.PANEL_LIGHT_ALT):
+            assert ratio(T.BORDER_CONTROL, surface) >= 3
+            assert ratio(T.FOCUS, surface) >= 3
+        for ink, surface in ((T.FERTILE_GREEN_TEXT, T.FERTILE_GREEN_CARD), (T.INFERTILE_AMBER_TEXT, T.INFERTILE_AMBER_CARD), (T.REJECT_RED_TEXT, T.REJECT_RED_CARD)):
+            assert ratio(ink, surface) >= 4.5
+    finally:
+        set_palette(previous)
 
 
 @pytest.mark.parametrize("size", ["1024x720", "1280x860"])

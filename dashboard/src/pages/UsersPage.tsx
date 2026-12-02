@@ -11,11 +11,14 @@ import {
   ChevronLeft,
   ChevronRight,
   RefreshCw,
+  Pencil,
+  Save,
   UserRoundX,
   UserRoundCheck,
   X,
 } from 'lucide-react';
 import { apiClient } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import { User, UserRole } from '../types';
 import { Badge } from '../components/Badge';
 import { Dialog } from '../components/ui/dialog';
@@ -27,7 +30,14 @@ type ViewMode = 'TABLE' | 'GRID';
 type SortField = 'full_name' | 'role' | 'created_at';
 type SortOrder = 'asc' | 'desc';
 
+const ROLE_OPTIONS: { value: UserRole; label: string }[] = [
+  { value: 'OPERATOR', label: 'Sorting Operator (Edge Station & Candling)' },
+  { value: 'MANAGER', label: 'Hatchery Manager (Batches & Analytics)' },
+  { value: 'ADMIN', label: 'System Administrator (Full Control)' },
+];
+
 export const UsersPage: React.FC = () => {
+  const { user: currentUser, updateUser: updateAuthUser } = useAuth();
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isRegistering, setIsRegistering] = useState(false);
   const [users, setUsers] = useState<User[]>([]);
@@ -43,6 +53,13 @@ export const UsersPage: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [editFullName, setEditFullName] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editRole, setEditRole] = useState<UserRole>('OPERATOR');
+  const [editPassword, setEditPassword] = useState('');
+  const [editError, setEditError] = useState<string | null>(null);
+  const [isUpdatingUser, setIsUpdatingUser] = useState(false);
   const [userToToggle, setUserToToggle] = useState<User | null>(null);
   const [isTogglingStatus, setIsTogglingStatus] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -102,6 +119,62 @@ export const UsersPage: React.FC = () => {
     }
   };
 
+  const openEditUserModal = (u: User) => {
+    setEditingUser(u);
+    setEditFullName(u.full_name);
+    setEditEmail(u.email);
+    setEditRole(u.role);
+    setEditPassword('');
+    setEditError(null);
+  };
+
+  const handleEditUserSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser || isUpdatingUser) return;
+    const trimmedName = editFullName.trim();
+    const trimmedEmail = editEmail.trim().toLowerCase();
+    if (trimmedName.length < 2) {
+      setEditError('Full name must be at least 2 characters.');
+      return;
+    }
+    if (!trimmedEmail || !trimmedEmail.includes('@')) {
+      setEditError('Please enter a valid email address.');
+      return;
+    }
+    if (editPassword && editPassword.length < 6) {
+      setEditError('Replacement password must be at least 6 characters.');
+      return;
+    }
+    setIsUpdatingUser(true);
+    setEditError(null);
+    try {
+      const payload: { full_name?: string; email?: string; role?: UserRole; password?: string } = {
+        full_name: trimmedName,
+        email: trimmedEmail,
+      };
+      if (editingUser.user_id !== currentUser?.user_id) {
+        payload.role = editRole;
+      }
+      if (editPassword) {
+        payload.password = editPassword;
+      }
+      const updated = await apiClient.updateUser(editingUser.user_id, payload);
+      if (currentUser && updated.user_id === currentUser.user_id) {
+        updateAuthUser(updated);
+      }
+      setEditingUser(null);
+      setEditPassword('');
+      await fetchUsers();
+      setToastMessage(`Updated account details for ${updated.full_name}.`);
+      setTimeout(() => setToastMessage(null), 3500);
+    } catch (err: any) {
+      const detail = err?.response?.data?.detail;
+      setEditError(typeof detail === 'string' ? detail : 'User details could not be updated. Check the inputs and try again.');
+    } finally {
+      setIsUpdatingUser(false);
+    }
+  };
+
   const processedUsers = useMemo(() => {
     let result = [...users];
     const q = searchQuery.trim().toLowerCase();
@@ -142,10 +215,16 @@ export const UsersPage: React.FC = () => {
     );
   };
   const accessAction = (u: User) => (
-    <button type="button" onClick={() => setUserToToggle(u)} aria-label={`${u.is_active ? 'Suspend' : 'Reactivate'} access for ${u.full_name}`} className="secondary-action">
-      {u.is_active ? <UserRoundX aria-hidden="true" /> : <UserRoundCheck aria-hidden="true" />}
-      {u.is_active ? 'Suspend' : 'Reactivate'}
-    </button>
+    <div className="flex items-center justify-end gap-2">
+      <button type="button" onClick={() => openEditUserModal(u)} aria-label={`Edit details for ${u.full_name}`} className="secondary-action">
+        <Pencil aria-hidden="true" />
+        Edit
+      </button>
+      <button type="button" onClick={() => setUserToToggle(u)} aria-label={`${u.is_active ? 'Suspend' : 'Reactivate'} access for ${u.full_name}`} className="secondary-action">
+        {u.is_active ? <UserRoundX aria-hidden="true" /> : <UserRoundCheck aria-hidden="true" />}
+        {u.is_active ? 'Suspend' : 'Reactivate'}
+      </button>
+    </div>
   );
 
   return (
@@ -272,10 +351,29 @@ export const UsersPage: React.FC = () => {
           <div className="space-y-1.5"><label htmlFor="userspage-field-1" className="font-medium">Full Name</label><input id="userspage-field-1" required autoComplete="name" placeholder="e.g. Maria Clara" value={fullName} onChange={e => setFullName(e.target.value)} className="w-full px-3 py-2.5 bg-card border border-slate-300 rounded-lg" /></div>
           <div className="space-y-1.5"><label htmlFor="userspage-field-2" className="font-medium">Institutional Email</label><input id="userspage-field-2" type="email" required autoComplete="email" placeholder="e.g. maria.clara@foundationu.com" value={email} onChange={e => setEmail(e.target.value)} className="w-full px-3 py-2.5 bg-card border border-slate-300 rounded-lg" /></div>
           <div className="space-y-1.5"><label htmlFor="userspage-field-3" className="font-medium">Temporary Password</label><input id="userspage-field-3" type="password" required autoComplete="new-password" placeholder="Minimum 6 characters" value={password} onChange={e => setPassword(e.target.value)} className="w-full px-3 py-2.5 bg-card border border-slate-300 rounded-lg" /></div>
-          <div className="space-y-1.5"><label htmlFor="userspage-field-4" className="font-medium">Assigned Role</label><select id="userspage-field-4" value={role} onChange={e => setRole(e.target.value as UserRole)} className="w-full pl-3 pr-9 py-2.5 bg-card border border-border rounded-lg text-foreground font-medium hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-colors cursor-pointer"><option value="OPERATOR">Sorting Operator (Edge Station & Candling)</option><option value="MANAGER">Hatchery Manager (Batches & Analytics)</option><option value="ADMIN">System Administrator (Full Control)</option></select></div>
+          <div className="space-y-1.5"><label htmlFor="userspage-field-4" className="font-medium">Assigned Role</label><select id="userspage-field-4" value={role} onChange={e => setRole(e.target.value as UserRole)} className="w-full pl-3 pr-9 py-2.5 bg-card border border-border rounded-lg text-foreground font-medium hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-colors cursor-pointer">{ROLE_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}</select></div>
           <div className="pt-4 page-actions justify-end border-t border-border">
             <button type="button" disabled={isRegistering} onClick={() => setIsRegisterOpen(false)} className="secondary-action"><X aria-hidden="true" />Cancel</button>
             <button type="submit" disabled={isRegistering} className="primary-action"><UserPlus aria-hidden="true" />{isRegistering ? 'Creating account…' : 'Create Account'}</button>
+          </div>
+        </form>
+      </Dialog>
+      <Dialog isOpen={editingUser !== null} onClose={() => { if (!isUpdatingUser) setEditingUser(null); }} title={editingUser ? `Edit User Account: ${editingUser.full_name}` : 'Edit User Account'} description="Update account details, assigned role, or set a new password.">
+        <form onSubmit={handleEditUserSubmit} className="space-y-4">
+          {editError && <p role="alert" className="text-red-800">{editError}</p>}
+          <div className="space-y-1.5"><label htmlFor="userspage-edit-name" className="font-medium">Full Name</label><input id="userspage-edit-name" required autoComplete="name" value={editFullName} onChange={e => setEditFullName(e.target.value)} className="w-full px-3 py-2.5 bg-card border border-slate-300 rounded-lg" /></div>
+          <div className="space-y-1.5"><label htmlFor="userspage-edit-email" className="font-medium">Institutional Email</label><input id="userspage-edit-email" type="email" required autoComplete="email" value={editEmail} onChange={e => setEditEmail(e.target.value)} className="w-full px-3 py-2.5 bg-card border border-slate-300 rounded-lg" /></div>
+          <div className="space-y-1.5">
+            <label htmlFor="userspage-edit-role" className="font-medium">Assigned Role</label>
+            <select id="userspage-edit-role" value={editRole} disabled={editingUser?.user_id === currentUser?.user_id} onChange={e => setEditRole(e.target.value as UserRole)} className="w-full pl-3 pr-9 py-2.5 bg-card border border-border rounded-lg text-foreground font-medium disabled:bg-slate-50 disabled:text-slate-500 hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-colors cursor-pointer">
+              {ROLE_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+            </select>
+            {editingUser?.user_id === currentUser?.user_id && <p className="text-xs text-slate-600">You cannot change your own administrator role.</p>}
+          </div>
+          <div className="space-y-1.5"><label htmlFor="userspage-edit-password" className="font-medium">Reset Password (optional)</label><input id="userspage-edit-password" type="password" autoComplete="new-password" placeholder="Leave blank to keep current password" value={editPassword} onChange={e => setEditPassword(e.target.value)} className="w-full px-3 py-2.5 bg-card border border-slate-300 rounded-lg" /></div>
+          <div className="pt-4 page-actions justify-end border-t border-border">
+            <button type="button" disabled={isUpdatingUser} onClick={() => setEditingUser(null)} className="secondary-action"><X aria-hidden="true" />Cancel</button>
+            <button type="submit" disabled={isUpdatingUser} className="primary-action"><Save aria-hidden="true" />{isUpdatingUser ? 'Saving changes…' : 'Save Changes'}</button>
           </div>
         </form>
       </Dialog>

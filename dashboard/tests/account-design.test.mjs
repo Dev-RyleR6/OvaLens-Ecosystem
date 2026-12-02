@@ -113,3 +113,11 @@ test('sign in preserves the exact password while normalizing the email', () => {
   assert.match(pages.LoginPage, /sanitize\(email\)\.toLowerCase\(\)/);
   assert.doesNotMatch(pages.LoginPage, /password\.trim\(\)|cleanPassword|sanitize\(password\)/);
 });
+
+test('users management exposes accessible admin edit controls and protects own role', () => {
+  const source = pages.UsersPage;
+  assert.match(source, /aria-label=\{`Edit details for \$\{u\.full_name\}`\}/);
+  assert.match(source, /apiClient\.updateUser\(editingUser\.user_id/);
+  assert.match(source, /disabled=\{editingUser\?\.user_id === currentUser\?\.user_id\}/);
+  assert.match(source, /You cannot change your own administrator role\./);
+});

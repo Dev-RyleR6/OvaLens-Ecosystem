@@ -18,6 +18,7 @@ from dotenv import load_dotenv
 
 load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
 
+from src.ui.splash import OvaLensSplashScreen
 from src.ui.startup_config import show_startup_config
 from src.core.camera import CameraGrabber
 from src.core.inference import InferenceEngine
@@ -53,33 +54,43 @@ def main():
     # Register cleanup as soon as each worker exists, including UI-build failures.
     with ExitStack() as resources:
         resources.enter_context(db.operator_session())
-        camera = CameraGrabber(camera_index=camera_index)
-        resources.callback(_stop_resource, camera)
-        engine = InferenceEngine()
-        if not engine.engine_type.startswith("ONNX"):
-            print("[ERROR] ONNX model unavailable; scanning and sorting require a verified model.")
-        worker = InferenceWorker(engine)
-        resources.callback(_stop_resource, worker)
-        worker.start()
-        station = EdgeStation(camera, worker, db, device_id)
-        if not station.store.path.exists():
-            station.settings.camera.index = camera_index
-            station.settings.validate()
-        camera.initial_settings = station.settings.camera
-        camera.camera_index = station.settings.camera.index
-        camera.width, camera.height, camera.fps = (station.settings.camera.width,
-            station.settings.camera.height, station.settings.camera.fps)
-        engine.conf_threshold = station.settings.detection.confidence
-        engine.iou_threshold = station.settings.detection.iou
-        resources.callback(_stop_resource, station)
-        sync = BackgroundSyncWorker(db, os.getenv("API_BASE_URL", "http://localhost:8000"),
-                                    os.getenv("API_KEY", ""), device_id=device_id,
-                                    device_name=os.getenv("DEVICE_NAME", device_id),
-                                    hardware_platform=f"{platform.system()} {platform.machine()}",
-                                    model_version=engine.engine_type,
-                                    telemetry_provider=getattr(station, "telemetry_server", None).get_telemetry if hasattr(station, "telemetry_server") else None)
-        resources.callback(_stop_resource, sync)
-        sync.start()
+        with OvaLensSplashScreen(device_id=device_id, initial_status="Opening camera pipeline...") as splash:
+            splash.set_progress(0.22, "Opening camera pipeline...")
+            camera = CameraGrabber(camera_index=camera_index)
+            resources.callback(_stop_resource, camera)
+
+            splash.set_progress(0.50, "Loading ONNX FP16 vision model...")
+            engine = InferenceEngine()
+            if not engine.engine_type.startswith("ONNX"):
+                print("[ERROR] ONNX model unavailable; scanning and sorting require a verified model.")
+            worker = InferenceWorker(engine)
+            resources.callback(_stop_resource, worker)
+            worker.start()
+
+            splash.set_progress(0.75, "Configuring station & controller settings...")
+            station = EdgeStation(camera, worker, db, device_id)
+            if not station.store.path.exists():
+                station.settings.camera.index = camera_index
+                station.settings.validate()
+            camera.initial_settings = station.settings.camera
+            camera.camera_index = station.settings.camera.index
+            camera.width, camera.height, camera.fps = (station.settings.camera.width,
+                station.settings.camera.height, station.settings.camera.fps)
+            engine.conf_threshold = station.settings.detection.confidence
+            engine.iou_threshold = station.settings.detection.iou
+            resources.callback(_stop_resource, station)
+
+            splash.set_progress(0.92, "Starting telemetry & background sync...")
+            sync = BackgroundSyncWorker(db, os.getenv("API_BASE_URL", "http://localhost:8000"),
+                                        os.getenv("API_KEY", ""), device_id=device_id,
+                                        device_name=os.getenv("DEVICE_NAME", device_id),
+                                        hardware_platform=f"{platform.system()} {platform.machine()}",
+                                        model_version=engine.engine_type,
+                                        telemetry_provider=getattr(station, "telemetry_server", None).get_telemetry if hasattr(station, "telemetry_server") else None)
+            resources.callback(_stop_resource, sync)
+            sync.start()
+            splash.set_progress(1.0, "Launching operator workspace...")
+
         app = OvaLensOperatorApp(camera=camera, engine=engine, station=station,
                                  db=db, sync_worker=sync,
                                  inference_worker=worker, device_id=device_id,

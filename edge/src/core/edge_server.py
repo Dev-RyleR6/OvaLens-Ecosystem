@@ -184,11 +184,10 @@ class EdgeTelemetryServer:
         db = self.db or (station.db if station else None)
 
         # 1. Determine real Station Operational State
+        cycle = getattr(station, "cycle", None) if station else None
         status = "ONLINE"
-        if station and getattr(station, "cycle", None) and station.cycle.is_running:
+        if cycle is not None and getattr(cycle, "active", False):
             status = "SCANNING"
-        elif station and getattr(station, "calibrated", False):
-            status = "READY"
         elif station and getattr(station, "settings_error", ""):
             status = "ERROR"
 
@@ -207,8 +206,9 @@ class EdgeTelemetryServer:
         model_version = "YOLOv8n-ONNX"
         if engine:
             model_version = getattr(engine, "engine_type", "YOLOv8n-ONNX")
-            if getattr(engine, "model_path", None):
-                model_version = f"{os.path.basename(engine.model_path)} ({engine.engine_type})"
+            model_file = getattr(engine, "onnx_path", None) or getattr(engine, "pt_path", None) or getattr(engine, "model_path", None)
+            if model_file:
+                model_version = f"{os.path.basename(str(model_file))} ({engine.engine_type})"
 
         ai_model_info = {
             "engine_type": getattr(engine, "engine_type", "ONNX Runtime FP16") if engine else "ONNX Runtime FP16",
@@ -228,15 +228,20 @@ class EdgeTelemetryServer:
         if boards and hasattr(boards, "conveyor"):
             try:
                 c_snap = boards.conveyor.snapshot()
+                e_snap = (getattr(boards, "egg", None) or boards.conveyor).snapshot()
+                l_snap = (getattr(boards, "light", None) or boards.conveyor).snapshot()
                 ports_status["conveyor"] = "CONNECTED" if c_snap.connected else "DISCONNECTED"
-                if c_snap.telemetry:
+                c_tel = c_snap.telemetry or {}
+                e_tel = e_snap.telemetry or {}
+                l_tel = l_snap.telemetry or {}
+                if c_tel or e_tel or l_tel:
                     board_state = {
-                        "fault": str(c_snap.telemetry.get("FAULT", "NONE")),
-                        "busy": str(c_snap.telemetry.get("BUSY", "0")),
-                        "sensor": str(c_snap.telemetry.get("SENSOR", "0")),
-                        "light": str(c_snap.telemetry.get("LIGHT", "0")),
-                        "position": str(c_snap.telemetry.get("POSITION", "0")),
-                        "reference_valid": str(c_snap.telemetry.get("REFERENCE_VALID", "0")),
+                        "fault": str(c_tel.get("FAULT", "NONE")),
+                        "busy": str(c_tel.get("BUSY", "0")),
+                        "sensor": str(e_tel.get("SENSOR", c_tel.get("SENSOR", "0"))),
+                        "light": str(l_tel.get("LIGHT", c_tel.get("LIGHT", "0"))),
+                        "position": str(c_tel.get("POSITION", "0")),
+                        "reference_valid": str(c_tel.get("REFERENCE_VALID", "0")),
                     }
             except Exception:
                 ports_status["conveyor"] = "DISCONNECTED"
@@ -271,6 +276,7 @@ class EdgeTelemetryServer:
             "servo_port": servo_port,
             "light_port": light_port,
             "is_connected": boards is not None,
+            "is_prepared": bool(getattr(station, "calibrated", False)) if station else False,
             "ports_status": ports_status,
             "holder_steps": getattr(settings.calibration, "holder_steps", 1000),
             "sorter_steps": getattr(settings.calibration, "sorter_steps", 367),
@@ -300,17 +306,32 @@ class EdgeTelemetryServer:
         }
 
         # 6. Active Operator / Batch info
-        operator_info = {}
+        active_operator = None
         if db and hasattr(db, "get_operator_state"):
             try:
                 operator_info = db.get_operator_state() or {}
+                selected_id = operator_info.get("selected_id")
+                operators = operator_info.get("operators") or []
+                match = next((op for op in operators if op.get("user_id") == selected_id), None)
+                if match:
+                    active_operator = match.get("full_name") or match.get("name")
+                elif operator_info.get("full_name") or operator_info.get("name"):
+                    active_operator = operator_info.get("full_name") or operator_info.get("name")
             except Exception:
                 pass
 
-        batch_prefs = {}
+        active_batch_code = None
         if db and hasattr(db, "get_batch_preferences"):
             try:
                 batch_prefs = db.get_batch_preferences() or {}
+                active_batch_code = batch_prefs.get("batch_code")
+                batch_id = batch_prefs.get("batch_id")
+                if not active_batch_code and batch_id:
+                    if hasattr(db, "list_available_batches"):
+                        found = next((b for b in db.list_available_batches() if b.get("batch_id") == batch_id), None)
+                        active_batch_code = found.get("batch_code") if found else batch_id
+                    else:
+                        active_batch_code = batch_id
             except Exception:
                 pass
 
@@ -329,8 +350,8 @@ class EdgeTelemetryServer:
             "ai_model": ai_model_info,
             "iot_rig": iot_rig_info,
             "storage": storage_info,
-            "active_batch_code": batch_prefs.get("batch_code"),
-            "active_operator": operator_info.get("full_name") or operator_info.get("name"),
+            "active_batch_code": active_batch_code,
+            "active_operator": active_operator,
             "timestamp": time.time(),
         }
 

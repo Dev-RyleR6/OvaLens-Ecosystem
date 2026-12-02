@@ -1,6 +1,7 @@
 """Open the station; complete batch creation/selection in the operator workspace."""
 from typing import Optional, Dict, Any
 import customtkinter as ctk
+from .branding import apply_app_icon, load_brand_image
 from .theme import FUTheme as T
 from .desktop_style import configure_desktop, install_entry_focus
 
@@ -10,6 +11,7 @@ class StartupConfigWindow(ctk.CTk):
         configure_desktop()
         super().__init__()
         install_entry_focus(self)
+        apply_app_icon(self)
         self.device_id, self.result = device_id, None
         self.title("OvaLens — Open station")
         self.geometry("720x520")
@@ -19,10 +21,17 @@ class StartupConfigWindow(ctk.CTk):
         self.protocol("WM_DELETE_WINDOW", self._on_cancel)
         body = ctk.CTkFrame(self, fg_color=T.PANEL_LIGHT, corner_radius=8)
         body.pack(fill="both", expand=True, padx=24, pady=(24, 12))
-        ctk.CTkLabel(body, text="OvaLens Edge Operator", font=(T.FONT_FAMILY, 22, "bold"),
-                     text_color=T.TEXT_PRIMARY).pack(anchor="w", padx=20, pady=(20, 4))
-        ctk.CTkLabel(body, text=f"Foundation University · Station {device_id}",
-                     font=(T.FONT_FAMILY, 12), text_color=T.TEXT_MUTED).pack(anchor="w", padx=20)
+        brand_row = ctk.CTkFrame(body, fg_color="transparent")
+        brand_row.pack(fill="x", padx=20, pady=(20, 4))
+        self._brand_logo = load_brand_image(size=(44, 44))
+        if self._brand_logo is not None:
+            ctk.CTkLabel(brand_row, text="", image=self._brand_logo).pack(side="left", padx=(0, 12))
+        title_col = ctk.CTkFrame(brand_row, fg_color="transparent")
+        title_col.pack(side="left", fill="x", expand=True)
+        ctk.CTkLabel(title_col, text="OvaLens Edge Operator", font=(T.FONT_FAMILY, 22, "bold"),
+                     text_color=T.TEXT_PRIMARY, anchor="w").pack(anchor="w")
+        ctk.CTkLabel(title_col, text=f"Foundation University · Station {device_id}",
+                     font=(T.FONT_FAMILY, 12), text_color=T.TEXT_MUTED, anchor="w").pack(anchor="w")
         ctk.CTkLabel(body, text="Choose a saved batch or create one in Batch setup.\n"
                      "Batch details and scans save locally, including while offline.\n"
                      "Select registered staff in run setup, confirm inspection, then prepare.", wraplength=520,

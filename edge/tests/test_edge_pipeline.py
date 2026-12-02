@@ -320,5 +320,28 @@ def test_edge_telemetry_server_and_heartbeat_payload(tmp_path):
         assert health_req.status == 200
         health_data = json.loads(health_req.read().decode("utf-8"))
         assert health_data["status"] == "ONLINE"
+
+        # Prepared idle station must report ONLINE (backend DeviceStatus valid) and is_prepared=True
+        assert telemetry["status"] == "ONLINE"
+        assert telemetry["iot_rig"]["is_prepared"] is True
+
+        # Active cycle must use cycle.active (not cycle.is_running) without AttributeError
+        import uuid
+        from src.core.batches import new_batch_record
+        op_id = str(uuid.uuid4())
+        db.cache_operators([{"user_id": op_id, "full_name": "Pedro Penduko", "role": "OPERATOR"}])
+        db.select_operator(op_id)
+        batch = new_batch_record("KAYUMANGGI", "INC-1", 10, "2026-11-10", batch_code="BATCH-TEL-01")
+        db.save_local_batch(batch, "TEST-RIG-01", "Pedro Penduko", op_id)
+        db.remember_batch_selection(batch["batch_id"], "Pedro Penduko", 5)
+        unified_station.cycle = SimpleNamespace(active=True)
+        unified_station.inference = SimpleNamespace(
+            engine=SimpleNamespace(engine_type="ONNX Runtime FP16", onnx_path="edge/models/weights/best_v3.onnx", warmup_complete=True)
+        )
+        active_tel = server.get_telemetry()
+        assert active_tel["status"] == "SCANNING"
+        assert active_tel["ai_model"]["model_version"] == "best_v3.onnx (ONNX Runtime FP16)"
+        assert active_tel["active_operator"] == "Pedro Penduko"
+        assert active_tel["active_batch_code"] == "BATCH-TEL-01"
     finally:
         server.stop()

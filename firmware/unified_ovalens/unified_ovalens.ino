@@ -170,6 +170,11 @@ void report(uint32_t id) {
   prefix(id); Serial.printf("ACTIVE_ID:%lu\n", (unsigned long)activeMoveId);
   prefix(id); Serial.printf("ANGLE:%d\n", angle);
   prefix(id); Serial.printf("SENSOR:%d\n", digitalRead(SENSOR_PIN) == LOW);
+  if (id) {
+    // Pace correlated multi-line reports into <=200B bursts so USB-UART (CH340) RX FIFOs never drop tail lines.
+    Serial.flush();
+    delayMicroseconds(2500);
+  }
   prefix(id); Serial.printf("EGG_SEQ:%lu\n", (unsigned long)eggSequence);
   prefix(id); Serial.printf("FERTILE:%d\n", fertile);
   prefix(id); Serial.printf("INFERTILE:%d\n", infertile);
