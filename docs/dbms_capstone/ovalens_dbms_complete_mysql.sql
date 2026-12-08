@@ -2,21 +2,21 @@
 -- OVALENS ECOSYSTEM — CAPSTONE PROJECT DATABASE IMPLEMENTATION (MYSQL EDITION)
 -- Institution : Foundation University - Dumaguete City
 -- Project     : OvaLens Automated Duck Egg Candling & Hatchery Management System
--- Dialect     : MySQL 8.0+ / MariaDB 10.4+ (MySQL Workbench & XAMPP Compatible)
+-- Dialect     : MariaDB 10.4.32 (XAMPP course edition)
 -- Schema Std  : Strict Third Normal Form (3NF) — 15 Tables
 --               * 7 Independent (Parent) Tables   : 6–12 records each (Rule: 5–50)
 --               * 5 Dependent (Child) Tables      : 22–30 records each (Rule: 20–30)
 --               * 3 Associative (M:N) Tables      : Exact 1:15, 2:10, 3:20, 4:18+
---               * 6 Complex SQL Views             : 4–5 joined tables + WHERE/GROUP BY/HAVING
+--               * 7 SQL Views                     : 3–5 joined tables + WHERE/GROUP BY/HAVING
 --               * 8 Aggregate Stored Procedures   : SUM/COUNT/AVG/MIN/MAX + dynamic filters
---               * 7 BEFORE/AFTER Triggers         : Validation, auto-schedule, rollup, audit, guard
+--               * 7 BEFORE/AFTER Triggers         : Validation, schedules, routing, override audit, deletion guard
 -- ============================================================================
 
 SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 1;
-SET SQL_MODE = 'STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION';
+SET SQL_MODE = 'STRICT_TRANS_TABLES,ONLY_FULL_GROUP_BY,NO_ENGINE_SUBSTITUTION';
 
-DROP DATABASE IF EXISTS ovalens_hatchery_db;
+-- Install in an empty schema. A second import stops here and preserves existing data.
 CREATE DATABASE ovalens_hatchery_db
     CHARACTER SET utf8mb4
     COLLATE utf8mb4_unicode_ci;
@@ -114,6 +114,7 @@ CREATE TABLE edge_devices (
     conveyor_speed_cm_s  DECIMAL(5,2) NOT NULL DEFAULT 10.00,
     conveyor_dist_cm     DECIMAL(5,2) NOT NULL DEFAULT 25.00,
     servo_pulse_ms       INT UNSIGNED NOT NULL DEFAULT 250,
+    sort_confidence      DECIMAL(5,4) NOT NULL DEFAULT 0.7000 CHECK (sort_confidence BETWEEN 0.7000 AND 1.0000),
     last_heartbeat       DATETIME     NULL,
     CONSTRAINT uk_edge_devices_code   UNIQUE (device_code),
     CONSTRAINT uk_edge_devices_ip     UNIQUE (ip_address),
@@ -191,16 +192,10 @@ CREATE TABLE candling_sessions (
     candling_stage       ENUM('DAY_10') NOT NULL DEFAULT 'DAY_10',
     started_at           DATETIME     NOT NULL,
     ended_at             DATETIME     NULL,
-    total_scanned        INT UNSIGNED NOT NULL DEFAULT 0,
-    fertile_count        INT UNSIGNED NOT NULL DEFAULT 0,
-    infertile_count      INT UNSIGNED NOT NULL DEFAULT 0,
-    manual_review_count  INT UNSIGNED NOT NULL DEFAULT 0,
-    avg_inference_ms     DECIMAL(6,2) NOT NULL DEFAULT 0.00,
     CONSTRAINT uk_candling_sessions_code UNIQUE (session_code),
     CONSTRAINT fk_sessions_batch         FOREIGN KEY (batch_id)  REFERENCES batches(batch_id)         ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT fk_sessions_device        FOREIGN KEY (device_id) REFERENCES edge_devices(device_id)   ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT chk_sessions_times        CHECK (ended_at IS NULL OR ended_at >= started_at),
-    CONSTRAINT chk_sessions_latency      CHECK (avg_inference_ms >= 0.00),
     INDEX idx_sessions_batch (batch_id),
     INDEX idx_sessions_started_at (started_at)
 ) ENGINE=InnoDB;
@@ -255,7 +250,7 @@ CREATE TABLE harvest_orders (
     INDEX idx_orders_date_status (order_date, order_status)
 ) ENGINE=InnoDB;
 
--- 12. AUDIT_LOGS (Immutable Security & Classification Override Trail — 25 records)
+-- 12. AUDIT_LOGS (Security & Classification Override Trail — 25 records)
 CREATE TABLE audit_logs (
     log_id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     user_id           INT UNSIGNED NULL,
@@ -325,8 +320,8 @@ CREATE TABLE batch_order_allocations (
 
 
 -- ============================================================================
--- SECTION 2: TRIGGERS (7 BEFORE/AFTER TRIGGERS FOR INTEGRITY, ROLLUPS & AUDIT)
--- Defined BEFORE seed data so triggers actively validate & compute live rollups!
+-- SECTION 2: TRIGGERS (7 BEFORE/AFTER TRIGGERS FOR INTEGRITY, ROUTING & AUDIT)
+-- Installed before seeding so all example records pass through the same guards.
 -- ============================================================================
 
 DELIMITER $$
@@ -388,46 +383,46 @@ CREATE TRIGGER trg_egg_scans_before_insert_routing_guard
 BEFORE INSERT ON egg_scans
 FOR EACH ROW
 BEGIN
+    DECLARE v_threshold DECIMAL(5,4) DEFAULT 0.7000;
+    SELECT ed.sort_confidence INTO v_threshold
+    FROM candling_sessions cs JOIN edge_devices ed ON ed.device_id = cs.device_id
+    WHERE cs.session_id = NEW.session_id;
+
     IF NEW.confidence < 0.0000 OR NEW.confidence > 1.0000 THEN
         SIGNAL SQLSTATE '45000'
             SET MESSAGE_TEXT = 'Validation Error: Scan confidence must be between 0.0000 and 1.0000.';
     END IF;
 
-    -- OvaLens safety policy: predictions below 0.70 confidence must route to MANUAL_REVIEW
-    IF NEW.confidence < 0.7000 THEN
+    -- Keep an explicit review decision and apply the saved station threshold.
+    IF NEW.confidence < v_threshold THEN
         SET NEW.routing_action = 'MANUAL_REVIEW';
     ELSEIF NEW.routing_action <> 'MANUAL_REVIEW' THEN
         SET NEW.routing_action = IF(NEW.final_class = 'FERTILE', 'ACCEPT', 'REJECT');
     END IF;
 END$$
 
--- Trigger 4 (AFTER INSERT on egg_scans): Maintain parent candling_sessions rollup counters
-CREATE TRIGGER trg_egg_scans_after_insert_session_rollup
-AFTER INSERT ON egg_scans
+-- Trigger 4: Accept Day-10 sessions for the three Itik Pinas model breeds.
+CREATE TRIGGER trg_sessions_before_insert_checkpoint
+BEFORE INSERT ON candling_sessions
 FOR EACH ROW
 BEGIN
-    -- Note: MySQL evaluates SET left-to-right; avg_inference_ms uses pre-increment total_scanned first
-    UPDATE candling_sessions
-    SET avg_inference_ms    = ROUND(((avg_inference_ms * total_scanned) + NEW.inference_ms) / (total_scanned + 1), 2),
-        total_scanned       = total_scanned + 1,
-        fertile_count       = fertile_count + IF(NEW.final_class = 'FERTILE', 1, 0),
-        infertile_count     = infertile_count + IF(NEW.final_class = 'INFERTILE', 1, 0),
-        manual_review_count = manual_review_count + IF(NEW.routing_action = 'MANUAL_REVIEW', 1, 0)
-    WHERE session_id = NEW.session_id;
+    DECLARE v_set_date DATETIME;
+    DECLARE v_breed VARCHAR(24);
+    SELECT b.set_date, db.breed_code INTO v_set_date, v_breed
+    FROM batches b JOIN duck_breeds db ON db.breed_id = b.breed_id
+    WHERE b.batch_id = NEW.batch_id;
+
+    IF v_breed NOT IN ('ITIM', 'KHAKI', 'KAYUMANGGI') OR DATEDIFF(NEW.started_at, v_set_date) <> 10 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Candling requires an Itik Pinas batch at the Day-10 checkpoint.';
+    END IF;
 END$$
 
--- Trigger 5 (AFTER UPDATE on egg_scans): Reconcile session counts & write immutable audit log on override
+-- Trigger 5: Record changes to class or routing.
 CREATE TRIGGER trg_egg_scans_after_update_override_audit
 AFTER UPDATE ON egg_scans
 FOR EACH ROW
 BEGIN
     IF OLD.final_class <> NEW.final_class OR OLD.routing_action <> NEW.routing_action THEN
-        UPDATE candling_sessions
-        SET fertile_count       = fertile_count + IF(NEW.final_class = 'FERTILE', 1, 0) - IF(OLD.final_class = 'FERTILE', 1, 0),
-            infertile_count     = infertile_count + IF(NEW.final_class = 'INFERTILE', 1, 0) - IF(OLD.final_class = 'INFERTILE', 1, 0),
-            manual_review_count = manual_review_count + IF(NEW.routing_action = 'MANUAL_REVIEW', 1, 0) - IF(OLD.routing_action = 'MANUAL_REVIEW', 1, 0)
-        WHERE session_id = NEW.session_id;
-
         INSERT INTO audit_logs (
             user_id, action_code, target_table, target_record_id, change_summary, ip_address, logged_at
         ) VALUES (
@@ -438,7 +433,7 @@ BEGIN
             CONCAT('Scan ', NEW.scan_uuid, ': ', OLD.final_class, ' (', OLD.routing_action, ') -> ',
                    NEW.final_class, ' (', NEW.routing_action, ') | Reason: ',
                    COALESCE(NEW.override_reason, 'Operator QA visual override')),
-            '192.168.1.10',
+            NULL,
             COALESCE(NEW.overridden_at, CURRENT_TIMESTAMP)
         );
     END IF;
@@ -518,9 +513,9 @@ INSERT INTO users (employee_code, email, password_hash, full_name, role, is_acti
 
 -- 2. DUCK_BREEDS: 7 records
 INSERT INTO duck_breeds (breed_code, breed_name, incubation_days, baseline_fertility_pct, post_day10_viability_pct, penoy_unit_price_php, duckling_unit_price_php, kwh_saved_per_culled_egg) VALUES
-('KAYUMANGGI',     'Philippine Kayumanggi Mallard',  28, 88.50, 89.00, 14.00, 42.00, 0.2000),
-('ITIM',           'Itik Pateros (Itim Native)',     28, 82.00, 84.00, 14.00, 38.00, 0.2000),
-('KHAKI_CAMPBELL', 'Khaki Campbell Layer Duck',      28, 86.00, 86.50, 15.00, 45.00, 0.2100),
+('KAYUMANGGI',     'IP-Kayumanggi',  28, 88.50, 89.00, 14.00, 42.00, 0.2000),
+('ITIM',           'IP-Itim',     28, 82.00, 84.00, 14.00, 38.00, 0.2000),
+('KHAKI', 'IP-Khaki',      28, 86.00, 86.50, 14.00, 45.00, 0.2100),
 ('PEKIN',          'American White Pekin',           28, 84.50, 87.00, 16.00, 55.00, 0.2200),
 ('MUSCOVY',        'Muscovy (Bibe) Meat Duck',       35, 80.00, 85.00, 16.00, 60.00, 0.2600),
 ('TSAIYA',         'Brown Tsaiya Layer Duck',        28, 87.00, 88.00, 14.50, 44.00, 0.2000),
@@ -593,31 +588,31 @@ INSERT INTO buyers (buyer_code, business_name, buyer_type, municipality, contact
 INSERT INTO batches (batch_code, breed_id, farm_id, incubator_id, created_by, initial_egg_count, set_date, target_hatch_date, current_stage, status, hatched_count, unhatched_count, notes) VALUES
 ('BATCH-2026-06-KAY-01', 1, 1, 1, 6, 500, '2026-06-01 07:00:00', '2026-06-01 07:00:00', 'COMPLETED', 'COMPLETED',    402,  98, 'Bayawan Kayumanggi summer batch; high viability.'),
 ('BATCH-2026-06-ITM-02', 2, 2, 2, 6, 450, '2026-06-03 07:30:00', '2026-06-03 07:30:00', 'COMPLETED', 'COMPLETED',    318, 132, 'Valencia native Itim batch; strong Penoy salvage.'),
-('BATCH-2026-06-KHK-03', 3, 3, 3, 5, 600, '2026-06-05 08:00:00', '2026-06-05 08:00:00', 'COMPLETED', 'COMPLETED',    468, 132, 'Sibulan Khaki Campbell trial batch; 78.0% total hatch.'),
+('BATCH-2026-06-KHK-03', 3, 3, 3, 5, 600, '2026-06-05 08:00:00', '2026-06-05 08:00:00', 'COMPLETED', 'COMPLETED',    468, 132, 'Sibulan IP-Khaki trial batch; 78.0% total hatch.'),
 ('BATCH-2026-06-KAY-04', 1, 4, 4, 6, 550, '2026-06-08 07:00:00', '2026-06-08 07:00:00', 'COMPLETED', 'COMPLETED',    445, 105, 'Tanjay Delta breeder flock; top hatch yield.'),
-('BATCH-2026-06-PEK-05', 4, 5, 5, 10,400, '2026-06-12 07:30:00', '2026-06-12 07:30:00', 'COMPLETED', 'COMPLETED',    304,  96, 'Bais White Pekin meat ducklings.'),
-('BATCH-2026-06-TSA-06', 6, 1, 1, 6, 500, '2026-06-15 08:00:00', '2026-06-15 08:00:00', 'COMPLETED', 'COMPLETED',    395, 105, 'Brown Tsaiya high-laying strain.'),
-('BATCH-2026-07-MUS-07', 5, 6, 9, 10,350, '2026-06-25 07:00:00', '2026-06-25 07:00:00', 'COMPLETED', 'COMPLETED',    245, 105, '35-day Muscovy incubation cycle completed.'),
+('BATCH-2026-06-KHK-05', 3, 5, 5, 10,400, '2026-06-12 07:30:00', '2026-06-12 07:30:00', 'COMPLETED', 'COMPLETED',    304,  96, 'Bais IP-Khaki ducklings.'),
+('BATCH-2026-06-KAY-06', 1, 1, 1, 6, 500, '2026-06-15 08:00:00', '2026-06-15 08:00:00', 'COMPLETED', 'COMPLETED',    395, 105, 'IP-Kayumanggi flock.'),
+('BATCH-2026-07-ITM-07', 2, 6, 9, 10,350, '2026-06-25 07:00:00', '2026-06-25 07:00:00', 'COMPLETED', 'COMPLETED',    245, 105, '28-day IP-Itim incubation cycle completed.'),
 ('BATCH-2026-07-KAY-08', 1, 1, 2, 6, 520, '2026-07-02 07:00:00', '2026-07-02 07:00:00', 'COMPLETED', 'COMPLETED',    418, 102, 'Consistent Day-10 vascular detection.'),
 ('BATCH-2026-07-KHK-09', 3, 3, 3, 5, 600, '2026-07-06 08:00:00', '2026-07-06 08:00:00', 'COMPLETED', 'COMPLETED',    474, 126, 'Khaki layer replacements for Bayawan growers.'),
-('BATCH-2026-07-INR-10', 7, 7, 4, 10,380, '2026-07-10 07:30:00', '2026-07-10 07:30:00', 'COMPLETED', 'COMPLETED',    282,  98, 'Dauin organic Indian Runner flock.'),
+('BATCH-2026-07-ITM-10', 2, 7, 4, 10,380, '2026-07-10 07:30:00', '2026-07-10 07:30:00', 'COMPLETED', 'COMPLETED',    282,  98, 'Dauin IP-Itim flock.'),
 ('BATCH-2026-07-ITM-11', 2, 2, 5, 6, 480, '2026-07-14 08:00:00', '2026-07-14 08:00:00', 'COMPLETED', 'COMPLETED',    336, 144, 'Itim flock; 74 infertile Penoy culled Day 10.'),
 ('BATCH-2026-07-KAY-12', 1, 4, 1, 5, 500, '2026-07-18 07:00:00', '2026-07-18 07:00:00', 'COMPLETED', 'COMPLETED',    410,  90, 'Benchmark capstone validation batch.'),
 ('BATCH-2026-08-KAY-13', 1, 1, 2, 6, 500, '2026-08-05 07:00:00', '2026-08-05 07:00:00', 'DAY_10',    'INCUBATING',     0,   0, 'Day-10 candled; transferred fertile eggs back to setter.'),
 ('BATCH-2026-08-ITM-14', 2, 2, 3, 6, 460, '2026-08-07 07:30:00', '2026-08-07 07:30:00', 'DAY_10',    'INCUBATING',     0,   0, 'Itim batch past Day-10 candling.'),
 ('BATCH-2026-08-KHK-15', 3, 3, 4, 10,580, '2026-08-08 08:00:00', '2026-08-08 08:00:00', 'DAY_10',    'INCUBATING',     0,   0, 'Khaki batch currently at Day 15 incubation.'),
-('BATCH-2026-08-PEK-16', 4, 5, 5, 10,420, '2026-08-10 07:30:00', '2026-08-10 07:30:00', 'DAY_10',    'INCUBATING',     0,   0, 'Pekin batch candled on Line 2.'),
-('BATCH-2026-08-TSA-17', 6, 4, 1, 6, 500, '2026-08-11 08:00:00', '2026-08-11 08:00:00', 'DAY_10',    'INCUBATING',     0,   0, 'Tsaiya batch candled with ONNX v3.0.'),
+('BATCH-2026-08-KHK-16', 3, 5, 5, 10,420, '2026-08-10 07:30:00', '2026-08-10 07:30:00', 'DAY_10',    'INCUBATING',     0,   0, 'IP-Khaki batch candled on Line 2.'),
+('BATCH-2026-08-KAY-17', 1, 4, 1, 6, 500, '2026-08-11 08:00:00', '2026-08-11 08:00:00', 'DAY_10',    'INCUBATING',     0,   0, 'IP-Kayumanggi batch candled with ONNX v3.0.'),
 ('BATCH-2026-08-KAY-18', 1, 1, 2, 5, 500, '2026-08-12 07:00:00', '2026-08-12 07:00:00', 'DAY_10',    'INCUBATING',     0,   0, 'Live capstone demonstration batch.'),
-('BATCH-2026-08-MUS-19', 5, 6, 9, 10,360, '2026-08-13 07:00:00', '2026-08-13 07:00:00', 'DAY_10',    'INCUBATING',     0,   0, 'Muscovy Day-10 optical verification run.'),
-('BATCH-2026-08-INR-20', 7, 7, 3, 6, 400, '2026-08-13 08:30:00', '2026-08-13 08:30:00', 'SETTING',   'CANDLING_DUE',   0,   0, 'Elapsed 10 days; scheduled for candling today.'),
+('BATCH-2026-08-ITM-19', 2, 6, 9, 10,360, '2026-08-13 07:00:00', '2026-08-13 07:00:00', 'DAY_10',    'INCUBATING',     0,   0, 'IP-Itim Day-10 optical verification run.'),
+('BATCH-2026-08-ITM-20', 2, 7, 3, 6, 400, '2026-08-13 08:30:00', '2026-08-13 08:30:00', 'SETTING',   'CANDLING_DUE',   0,   0, 'Elapsed 10 days; scheduled for candling today.'),
 ('BATCH-2026-08-KAY-21', 1, 3, 4, 6, 500, '2026-08-18 07:00:00', '2026-08-18 07:00:00', 'SETTING',   'INCUBATING',     0,   0, 'Day 5 early embryonic development.'),
 ('BATCH-2026-08-KHK-22', 3, 5, 5, 10,550, '2026-08-20 07:30:00', '2026-08-20 07:30:00', 'SETTING',   'INCUBATING',     0,   0, 'Day 3 setter cabinet Beta-2.'),
 ('BATCH-2026-08-ITM-23', 2, 8, 9, 5, 300, '2026-08-21 08:00:00', '2026-08-21 08:00:00', 'SETTING',   'INCUBATING',     0,   0, 'Trial unaccredited lot under research observation.'),
 ('BATCH-2026-08-KAY-24', 1, 1, 1, 6, 500, '2026-08-22 07:00:00', '2026-08-22 07:00:00', 'SETTING',   'INCUBATING',     0,   0, 'Newly loaded batch; zero candling sessions yet.');
 
 -- 9. CANDLING_SESSIONS: 25 records (Covers batches 1..19, with larger batches split across 2 runs)
--- Rollup counters start at 0 and are populated live by trg_egg_scans_after_insert_session_rollup!
+-- Session totals are computed from the current scans by vw_session_scan_totals.
 INSERT INTO candling_sessions (session_code, batch_id, device_id, candling_stage, started_at, ended_at) VALUES
 ('SESS-2026-001',  1, 1, 'DAY_10', '2026-06-11 08:00:00', '2026-06-11 08:45:00'),
 ('SESS-2026-002',  2, 1, 'DAY_10', '2026-06-13 08:15:00', '2026-06-13 08:55:00'),
@@ -647,7 +642,7 @@ INSERT INTO candling_sessions (session_code, batch_id, device_id, candling_stage
 
 -- 10. EGG_SCANS: 30 records (Scans 1..20 initially FERTILE [18..20 <0.70 -> MANUAL_REVIEW]; Scans 21..30 INFERTILE [29..30 <0.70 -> MANUAL_REVIEW])
 -- Note: trg_egg_scans_before_insert_routing_guard enforces MANUAL_REVIEW for <0.70 confidence,
---       and trg_egg_scans_after_insert_session_rollup updates candling_sessions automatically!
+--       and vw_session_scan_totals counts the saved decision.
 INSERT INTO egg_scans (scan_uuid, session_id, sequence_number, cradle_index, final_class, confidence, inference_ms, routing_action, aspect_ratio, vascular_index, image_url, scanned_at) VALUES
 ('7c9e6679-7425-40de-944b-e07fc1f90001',  1, 1,  1, 'FERTILE',   0.9720, 26, 'ACCEPT',        0.76, 0.842, '/storage/7c9e6679-7425-40de-944b-e07fc1f90001.jpg', '2026-06-11 08:02:10'),
 ('7c9e6679-7425-40de-944b-e07fc1f90002',  1, 2,  2, 'FERTILE',   0.9580, 28, 'ACCEPT',        0.78, 0.815, '/storage/7c9e6679-7425-40de-944b-e07fc1f90002.jpg', '2026-06-11 08:02:18'),
@@ -713,7 +708,7 @@ INSERT INTO audit_logs (user_id, action_code, target_table, target_record_id, ch
 (6,  'FARM_ACCREDITED',           'breeder_farms',     '1',          'Accredited Bayawan Riverbank Duck Breeder Farm.',                   '192.168.1.10',  '2026-05-10 10:00:00'),
 (6,  'BATCH_CREATED',             'batches',           '1',          'Created BATCH-2026-06-KAY-01 (500 Kayumanggi eggs).',               '192.168.1.10',  '2026-06-01 07:05:00'),
 (6,  'BATCH_CREATED',             'batches',           '2',          'Created BATCH-2026-06-ITM-02 (450 Itim eggs).',                     '192.168.1.10',  '2026-06-03 07:35:00'),
-(5,  'BATCH_CREATED',             'batches',           '3',          'Created BATCH-2026-06-KHK-03 (600 Khaki Campbell eggs).',           '192.168.1.11',  '2026-06-05 08:05:00'),
+(5,  'BATCH_CREATED',             'batches',           '3',          'Created BATCH-2026-06-KHK-03 (600 IP-Khaki eggs).',           '192.168.1.11',  '2026-06-05 08:05:00'),
 (1,  'SESSION_COMPLETED',         'candling_sessions', '1',          'Completed Day-10 candling session SESS-2026-001.',                  '192.168.1.120', '2026-06-11 08:45:10'),
 (1,  'SESSION_COMPLETED',         'candling_sessions', '2',          'Completed Day-10 candling session SESS-2026-002.',                  '192.168.1.120', '2026-06-13 08:55:12'),
 (6,  'HATCH_FINALIZED',           'batches',           '1',          'Finalized BATCH-2026-06-KAY-01: 402 hatched, 98 unhatched.',        '192.168.1.10',  '2026-06-29 08:30:00'),
@@ -723,10 +718,10 @@ INSERT INTO audit_logs (user_id, action_code, target_table, target_record_id, ch
 (5,  'MODEL_WEIGHTS_UPDATED',     'edge_devices',      '4',          'Deployed yolov8s-fp16-v3.1 ONNX weights to STATION-04-JET.',        '192.168.1.130', '2026-07-16 07:45:00'),
 (7,  'USER_DEACTIVATED',          'users',             '12',         'Marked seasonal operator Diana Flores inactive after end of term.', '192.168.1.12',  '2026-07-31 17:00:00'),
 (6,  'ORDER_RELEASED',            'harvest_orders',    '11',         'Released order ORD-2026-011 after full payment confirmation.',      '192.168.1.10',  '2026-07-22 14:00:00'),
-(10, 'BATCH_CREATED',             'batches',           '15',         'Created BATCH-2026-08-KHK-15 (580 Khaki Campbell eggs).',           '192.168.1.14',  '2026-08-08 08:05:00'),
+(10, 'BATCH_CREATED',             'batches',           '15',         'Created BATCH-2026-08-KHK-15 (580 IP-Khaki eggs).',           '192.168.1.14',  '2026-08-08 08:05:00'),
 (5,  'BATCH_CREATED',             'batches',           '18',         'Created live capstone demo batch BATCH-2026-08-KAY-18.',            '192.168.1.11',  '2026-08-12 07:05:00'),
 (5,  'DEVICE_FAULT_LOGGED',       'edge_devices',      '6',          'Logged serial timeout fault on prototype bench STATION-06-PRO.',    '192.168.1.140', '2026-08-20 14:21:00'),
-(6,  'MILESTONE_ALERT_TRIGGERED', 'batches',           '20',         'Flagged BATCH-2026-08-INR-20 as CANDLING_DUE on Day 10.',           '192.168.1.10',  '2026-08-23 06:00:00'),
+(6,  'MILESTONE_ALERT_TRIGGERED', 'batches',           '20',         'Flagged BATCH-2026-08-ITM-20 as CANDLING_DUE on Day 10.',           '192.168.1.10',  '2026-08-23 06:00:00'),
 (7,  'DATABASE_BACKUP_CREATED',   'system',            'BACKUP-0823','Created compressed hatchery snapshot ovalens_backup_20260823.',     '192.168.1.12',  '2026-08-23 07:00:00'),
 (3,  'SESSION_STARTED',           'candling_sessions', '25',         'Opened active candling session SESS-2026-025 on STATION-03-WIN.',   '192.168.1.125', '2026-08-23 09:00:05');
 
@@ -917,55 +912,55 @@ INSERT INTO scan_anomaly_detections (scan_id, anomaly_type_id, detection_confide
 -- 15. BATCH_ORDER_ALLOCATIONS (75 rows)
 --     batch_id=1 -> 15 allocations | 2 -> 10 allocations | 3 -> 20 allocations | 4 -> 18 allocations
 INSERT INTO batch_order_allocations (order_id, batch_id, product_type, quantity, unit_price_php) VALUES
--- Parent 1 (batch_id = 1): 15 records (orders 1..10 ducklings + orders 1..5 penoy)
-( 1, 1, 'HATCHED_DUCKLING', 40, 42.00),
-( 2, 1, 'HATCHED_DUCKLING', 35, 42.00),
-( 3, 1, 'HATCHED_DUCKLING', 50, 42.00),
-( 4, 1, 'HATCHED_DUCKLING', 45, 42.00),
-( 5, 1, 'HATCHED_DUCKLING', 40, 42.00),
-( 6, 1, 'HATCHED_DUCKLING', 30, 42.00),
-( 7, 1, 'HATCHED_DUCKLING', 45, 42.00),
-( 8, 1, 'HATCHED_DUCKLING', 35, 42.00),
-( 9, 1, 'HATCHED_DUCKLING', 40, 42.00),
-(10, 1, 'HATCHED_DUCKLING', 30, 42.00),
+-- Parent 1 (batch_id = 1): 15 distinct orders
+( 3, 1, 'HATCHED_DUCKLING', 40, 42.00),
+( 4, 1, 'HATCHED_DUCKLING', 35, 42.00),
+( 5, 1, 'HATCHED_DUCKLING', 50, 42.00),
+( 6, 1, 'HATCHED_DUCKLING', 45, 42.00),
+( 7, 1, 'HATCHED_DUCKLING', 40, 42.00),
+( 8, 1, 'HATCHED_DUCKLING', 30, 42.00),
+( 9, 1, 'HATCHED_DUCKLING', 45, 42.00),
+(10, 1, 'HATCHED_DUCKLING', 35, 42.00),
+(11, 1, 'HATCHED_DUCKLING', 40, 42.00),
+(12, 1, 'HATCHED_DUCKLING', 30, 42.00),
 ( 1, 1, 'PENOY_SALVAGE',    15, 14.00),
 ( 2, 1, 'PENOY_SALVAGE',    18, 14.00),
-( 3, 1, 'PENOY_SALVAGE',    12, 14.00),
-( 4, 1, 'PENOY_SALVAGE',    14, 14.00),
-( 5, 1, 'PENOY_SALVAGE',    10, 14.00),
--- Parent 2 (batch_id = 2): 10 records (orders 6..12 ducklings + orders 6..8 penoy)
-( 6, 2, 'HATCHED_DUCKLING', 40, 38.00),
-( 7, 2, 'HATCHED_DUCKLING', 45, 38.00),
-( 8, 2, 'HATCHED_DUCKLING', 50, 38.00),
-( 9, 2, 'HATCHED_DUCKLING', 35, 38.00),
-(10, 2, 'HATCHED_DUCKLING', 40, 38.00),
-(11, 2, 'HATCHED_DUCKLING', 48, 38.00),
-(12, 2, 'HATCHED_DUCKLING', 50, 38.00),
-( 6, 2, 'PENOY_SALVAGE',    25, 14.00),
-( 7, 2, 'PENOY_SALVAGE',    20, 14.00),
-( 8, 2, 'PENOY_SALVAGE',    22, 14.00),
--- Parent 3 (batch_id = 3): 20 records (orders 1..12 ducklings + orders 9..16 penoy)
-( 1, 3, 'HATCHED_DUCKLING', 35, 45.00),
-( 2, 3, 'HATCHED_DUCKLING', 30, 45.00),
-( 3, 3, 'HATCHED_DUCKLING', 45, 45.00),
-( 4, 3, 'HATCHED_DUCKLING', 40, 45.00),
-( 5, 3, 'HATCHED_DUCKLING', 38, 45.00),
-( 6, 3, 'HATCHED_DUCKLING', 42, 45.00),
-( 7, 3, 'HATCHED_DUCKLING', 36, 45.00),
-( 8, 3, 'HATCHED_DUCKLING', 40, 45.00),
-( 9, 3, 'HATCHED_DUCKLING', 34, 45.00),
-(10, 3, 'HATCHED_DUCKLING', 30, 45.00),
-(11, 3, 'HATCHED_DUCKLING', 44, 45.00),
-(12, 3, 'HATCHED_DUCKLING', 46, 45.00),
-( 9, 3, 'PENOY_SALVAGE',    14, 15.00),
-(10, 3, 'PENOY_SALVAGE',    12, 15.00),
-(11, 3, 'PENOY_SALVAGE',    16, 15.00),
-(12, 3, 'PENOY_SALVAGE',    15, 15.00),
-(13, 3, 'PENOY_SALVAGE',    14, 15.00),
-(14, 3, 'PENOY_SALVAGE',    12, 15.00),
-(15, 3, 'PENOY_SALVAGE',    18, 15.00),
-(16, 3, 'PENOY_SALVAGE',    15, 15.00),
--- Parent 4 (batch_id = 4): 18 records (orders 11..20 ducklings + orders 15..22 penoy)
+(13, 1, 'PENOY_SALVAGE',    12, 14.00),
+(14, 1, 'PENOY_SALVAGE',    14, 14.00),
+(15, 1, 'PENOY_SALVAGE',    10, 14.00),
+-- Parent 2 (batch_id = 2): 10 distinct orders
+( 6, 2, 'HATCHED_DUCKLING', 38, 38.00),
+( 7, 2, 'HATCHED_DUCKLING', 43, 38.00),
+( 8, 2, 'HATCHED_DUCKLING', 48, 38.00),
+( 9, 2, 'HATCHED_DUCKLING', 33, 38.00),
+(10, 2, 'HATCHED_DUCKLING', 38, 38.00),
+(11, 2, 'HATCHED_DUCKLING', 46, 38.00),
+(12, 2, 'HATCHED_DUCKLING', 48, 38.00),
+(13, 2, 'PENOY_SALVAGE',    25, 14.00),
+(14, 2, 'PENOY_SALVAGE',    20, 14.00),
+(15, 2, 'PENOY_SALVAGE',    22, 14.00),
+-- Parent 3 (batch_id = 3): 20 distinct orders
+( 5, 3, 'HATCHED_DUCKLING', 33, 45.00),
+( 6, 3, 'HATCHED_DUCKLING', 28, 45.00),
+( 7, 3, 'HATCHED_DUCKLING', 43, 45.00),
+( 8, 3, 'HATCHED_DUCKLING', 38, 45.00),
+( 9, 3, 'HATCHED_DUCKLING', 36, 45.00),
+(10, 3, 'HATCHED_DUCKLING', 40, 45.00),
+(11, 3, 'HATCHED_DUCKLING', 34, 45.00),
+(12, 3, 'HATCHED_DUCKLING', 38, 45.00),
+(13, 3, 'HATCHED_DUCKLING', 32, 45.00),
+(14, 3, 'HATCHED_DUCKLING', 28, 45.00),
+(15, 3, 'HATCHED_DUCKLING', 42, 45.00),
+(16, 3, 'HATCHED_DUCKLING', 44, 45.00),
+( 1, 3, 'PENOY_SALVAGE',    14, 14.00),
+( 2, 3, 'PENOY_SALVAGE',    12, 14.00),
+( 3, 3, 'PENOY_SALVAGE',    16, 14.00),
+( 4, 3, 'PENOY_SALVAGE',    15, 14.00),
+(17, 3, 'PENOY_SALVAGE',    14, 14.00),
+(18, 3, 'PENOY_SALVAGE',    12, 14.00),
+(19, 3, 'PENOY_SALVAGE',    18, 14.00),
+(20, 3, 'PENOY_SALVAGE',    15, 14.00),
+-- Parent 4 (batch_id = 4): 18 distinct orders
 (11, 4, 'HATCHED_DUCKLING', 40, 42.00),
 (12, 4, 'HATCHED_DUCKLING', 45, 42.00),
 (13, 4, 'HATCHED_DUCKLING', 50, 42.00),
@@ -976,31 +971,31 @@ INSERT INTO batch_order_allocations (order_id, batch_id, product_type, quantity,
 (18, 4, 'HATCHED_DUCKLING', 48, 42.00),
 (19, 4, 'HATCHED_DUCKLING', 40, 42.00),
 (20, 4, 'HATCHED_DUCKLING', 42, 42.00),
-(15, 4, 'PENOY_SALVAGE',    12, 14.00),
-(16, 4, 'PENOY_SALVAGE',    10, 14.00),
-(17, 4, 'PENOY_SALVAGE',    12, 14.00),
-(18, 4, 'PENOY_SALVAGE',    10, 14.00),
-(19, 4, 'PENOY_SALVAGE',    11, 14.00),
-(20, 4, 'PENOY_SALVAGE',    10, 14.00),
+( 7, 4, 'PENOY_SALVAGE',    12, 14.00),
+( 8, 4, 'PENOY_SALVAGE',    10, 14.00),
+( 3, 4, 'PENOY_SALVAGE',    12, 14.00),
+( 4, 4, 'PENOY_SALVAGE',    10, 14.00),
+( 5, 4, 'PENOY_SALVAGE',    11, 14.00),
+( 6, 4, 'PENOY_SALVAGE',    10, 14.00),
 (21, 4, 'PENOY_SALVAGE',    12, 14.00),
 (22, 4, 'PENOY_SALVAGE',     8, 14.00),
 -- Additional batch allocations (batches 5..15): 12 records
-(13, 5, 'HATCHED_DUCKLING', 60, 55.00),
-(14, 6, 'HATCHED_DUCKLING', 75, 44.00),
-(15, 7, 'HATCHED_DUCKLING', 50, 60.00),
+(13, 5, 'HATCHED_DUCKLING', 60, 45.00),
+(14, 6, 'HATCHED_DUCKLING', 75, 42.00),
+(15, 7, 'HATCHED_DUCKLING', 50, 38.00),
 (16, 8, 'HATCHED_DUCKLING', 80, 42.00),
 (17, 9, 'HATCHED_DUCKLING', 90, 45.00),
-(18,10, 'HATCHED_DUCKLING', 65, 43.00),
+(18, 10, 'HATCHED_DUCKLING', 65, 38.00),
 (19,11, 'PENOY_SALVAGE',    35, 14.00),
-(20,12, 'HATCHED_DUCKLING', 85, 42.00),
+(20, 12, 'HATCHED_DUCKLING', 85, 42.00),
 (21,13, 'PENOY_SALVAGE',    28, 14.00),
 (21,14, 'PENOY_SALVAGE',    32, 14.00),
-(22,15, 'PENOY_SALVAGE',    24, 15.00),
-(22,12, 'HATCHED_DUCKLING', 40, 42.00);
+(22,15, 'PENOY_SALVAGE',    24, 14.00),
+(22, 12, 'HATCHED_DUCKLING', 40, 42.00);
 
 -- ----------------------------------------------------------------------------
 -- 3D. HUMAN-IN-THE-LOOP QA OVERRIDES (Fires trg_egg_scans_after_update_override_audit!)
--- Reconciles session counts AND appends 3 immutable rows to audit_logs (22 + 3 = 25 rows)!
+-- Appends 3 audit rows to audit_logs (22 + 3 = 25 rows)!
 -- ----------------------------------------------------------------------------
 UPDATE egg_scans
 SET final_class     = 'INFERTILE',
@@ -1031,11 +1026,26 @@ WHERE scan_id = 29;
 
 
 -- ============================================================================
--- SECTION 4: SQL VIEWS (6 COMPLEX VIEWS COMBINING 4 TO 5 RELATED TABLES)
--- Every view includes multi-table JOINs + WHERE + GROUP BY + HAVING clauses.
+-- SECTION 4: SQL VIEWS (7 VIEWS COMBINING 3 TO 5 RELATED TABLES)
+-- Each view includes a filter or grouping clause.
 -- ============================================================================
 
--- View 1 (5 Tables): Batch Candling Fertility, Breed Baseline Variance & Hatch Yield
+-- View 1 (3 Tables): Live Per-Session Scan & Latency Summary (includes 0-scan sessions; rounding after aggregation)
+CREATE OR REPLACE VIEW vw_session_scan_totals AS
+SELECT cs.session_id, cs.session_code, cs.batch_id, cs.started_at, ed.device_id, ed.device_code,
+       COUNT(es.scan_id) AS total_scanned,
+       COUNT(CASE WHEN es.final_class = 'FERTILE' THEN 1 END) AS fertile_count,
+       COUNT(CASE WHEN es.final_class = 'INFERTILE' THEN 1 END) AS infertile_count,
+       COUNT(CASE WHEN es.routing_action = 'MANUAL_REVIEW' THEN 1 END) AS manual_review_count,
+       COUNT(CASE WHEN es.routing_action = 'REJECT' THEN 1 END) AS rejected_count,
+       COALESCE(SUM(es.inference_ms), 0) AS total_inference_ms,
+       COALESCE(ROUND(AVG(es.inference_ms), 2), 0) AS avg_inference_ms
+FROM candling_sessions cs
+JOIN edge_devices ed ON ed.device_id = cs.device_id
+LEFT JOIN egg_scans es ON es.session_id = cs.session_id
+GROUP BY cs.session_id, cs.session_code, cs.batch_id, cs.started_at, ed.device_id, ed.device_code;
+
+-- View 2 (5 Tables): Batch Candling Fertility, Breed Baseline Variance & Hatch Yield
 CREATE OR REPLACE VIEW vw_batch_candling_yield_summary AS
 SELECT
     b.batch_id,
@@ -1068,7 +1078,7 @@ GROUP BY
     b.initial_egg_count, b.current_stage, b.status, db.baseline_fertility_pct, b.hatched_count
 HAVING COUNT(es.scan_id) >= 1;
 
--- View 2 (5 Tables): Human-in-the-Loop QA Manual Review & Optical Anomaly Queue
+-- View 3 (5 Tables): Human-in-the-Loop QA Manual Review & Optical Anomaly Queue
 CREATE OR REPLACE VIEW vw_manual_review_anomaly_queue AS
 SELECT
     es.scan_id,
@@ -1086,17 +1096,14 @@ SELECT
 FROM egg_scans es
 INNER JOIN candling_sessions cs         ON cs.session_id       = es.session_id
 INNER JOIN batches b                    ON b.batch_id          = cs.batch_id
-INNER JOIN scan_anomaly_detections sad  ON sad.scan_id         = es.scan_id
-INNER JOIN candling_anomaly_types cat   ON cat.anomaly_type_id = sad.anomaly_type_id
+LEFT JOIN scan_anomaly_detections sad   ON sad.scan_id         = es.scan_id
+LEFT JOIN candling_anomaly_types cat    ON cat.anomaly_type_id = sad.anomaly_type_id
 WHERE es.routing_action = 'MANUAL_REVIEW'
-   OR es.confidence < 0.9000
-   OR es.is_overridden = 1
 GROUP BY
     es.scan_id, es.scan_uuid, b.batch_code, cs.session_code,
-    es.final_class, es.confidence, es.routing_action, es.is_overridden, es.scanned_at
-HAVING COUNT(sad.anomaly_type_id) >= 1;
+    es.final_class, es.confidence, es.routing_action, es.is_overridden, es.scanned_at;
 
--- View 3 (4 Tables): Active Operator Shift Workload & Station Throughput
+-- View 4 (5 Tables): Active Operator Shift Workload & Station Throughput
 CREATE OR REPLACE VIEW vw_operator_shift_workload AS
 SELECT
     u.user_id,
@@ -1106,17 +1113,21 @@ SELECT
     COUNT(DISTINCT soa.session_id)         AS sessions_assigned,
     COUNT(DISTINCT ed.device_id)           AS distinct_stations_operated,
     SUM(soa.minutes_on_duty)               AS total_duty_minutes,
-    SUM(cs.total_scanned)                  AS cumulative_session_scans,
-    ROUND(AVG(cs.avg_inference_ms), 2)     AS mean_station_latency_ms
+    SUM(COALESCE(scans.scan_count, 0))     AS cumulative_session_scans,
+    ROUND(SUM(scans.total_ms) / NULLIF(SUM(scans.scan_count), 0), 2)     AS mean_station_latency_ms
 FROM users u
 INNER JOIN session_operator_assignments soa ON soa.user_id    = u.user_id
-INNER JOIN candling_sessions cs             ON cs.session_id  = soa.session_id
-INNER JOIN edge_devices ed                  ON ed.device_id   = cs.device_id
+INNER JOIN candling_sessions cs ON cs.session_id = soa.session_id
+INNER JOIN edge_devices ed ON ed.device_id = cs.device_id
+LEFT JOIN (
+    SELECT session_id, COUNT(*) AS scan_count, SUM(inference_ms) AS total_ms
+    FROM egg_scans GROUP BY session_id
+) scans ON scans.session_id = cs.session_id
 WHERE u.is_active = 1
 GROUP BY u.user_id, u.employee_code, u.full_name, u.role
 HAVING COUNT(DISTINCT soa.session_id) >= 3;
 
--- View 4 (4 Tables): Accredited Breeder Farm Flock Quality Benchmark
+-- View 5 (4 Tables): Accredited Breeder Farm Flock Quality Benchmark
 CREATE OR REPLACE VIEW vw_breeder_farm_quality_benchmark AS
 SELECT
     bf.farm_id,
@@ -1127,17 +1138,19 @@ SELECT
     COUNT(DISTINCT db.breed_id)            AS breeds_supplied,
     SUM(b.initial_egg_count)               AS total_eggs_set,
     SUM(b.hatched_count)                   AS total_ducklings_hatched,
-    COUNT(cs.session_id)                   AS candling_runs_logged,
+    SUM(COALESCE(cs.run_count, 0))         AS candling_runs_logged,
     ROUND(AVG(db.baseline_fertility_pct), 2) AS target_breed_fertility_pct
 FROM breeder_farms bf
 INNER JOIN batches b            ON b.farm_id   = bf.farm_id
 INNER JOIN duck_breeds db       ON db.breed_id = b.breed_id
-LEFT  JOIN candling_sessions cs ON cs.batch_id = b.batch_id
+LEFT JOIN (
+    SELECT batch_id, COUNT(*) AS run_count FROM candling_sessions GROUP BY batch_id
+) cs ON cs.batch_id = b.batch_id
 WHERE bf.is_accredited = 1
 GROUP BY bf.farm_id, bf.farm_code, bf.farm_name, bf.municipality
 HAVING COUNT(DISTINCT b.batch_id) >= 2;
 
--- View 5 (4 Tables): Monthly Commercial Penoy Salvage & Duckling Sales Ledger
+-- View 6 (4 Tables): Monthly Commercial Penoy Salvage & Duckling Sales Ledger
 CREATE OR REPLACE VIEW vw_monthly_penoy_and_duckling_sales AS
 SELECT
     DATE_FORMAT(ho.order_date, '%Y-%m')    AS sales_month,
@@ -1157,7 +1170,7 @@ WHERE ho.order_status IN ('APPROVED', 'RELEASED')
 GROUP BY DATE_FORMAT(ho.order_date, '%Y-%m'), byr.buyer_code, byr.business_name, byr.buyer_type
 HAVING SUM(boa.quantity * boa.unit_price_php) > 0.00;
 
--- View 6 (4 Tables): Edge Optical Sorting Station Inference & Hardware Efficiency
+-- View 7 (4 Tables): Edge Optical Sorting Station Inference & Hardware Efficiency
 CREATE OR REPLACE VIEW vw_station_hardware_latency_audit AS
 SELECT
     ed.device_id,
@@ -1210,7 +1223,7 @@ BEGIN
     FROM harvest_orders ho
     INNER JOIN batch_order_allocations boa ON boa.order_id = ho.order_id
     WHERE DATE(ho.order_date) BETWEEN p_start_date AND p_end_date
-      AND ho.order_status <> 'CANCELLED'
+      AND ho.order_status IN ('APPROVED', 'RELEASED')
       AND (p_product_type = 'ALL' OR boa.product_type = p_product_type)
       AND NOT (p_exclude_unpaid = 1 AND ho.payment_status = 'UNPAID')
     GROUP BY boa.product_type
@@ -1264,7 +1277,7 @@ BEGIN
         SUM(cs.total_scanned)              AS total_scans_in_assigned_runs
     FROM users u
     INNER JOIN session_operator_assignments soa ON soa.user_id   = u.user_id
-    INNER JOIN candling_sessions cs             ON cs.session_id = soa.session_id
+    INNER JOIN vw_session_scan_totals cs             ON cs.session_id = soa.session_id
     WHERE DATE(cs.started_at) BETWEEN p_start_date AND p_end_date
       AND (p_role_filter = 'ALL' OR u.role = p_role_filter)
       AND NOT (u.is_active = 0)
@@ -1290,7 +1303,7 @@ BEGIN
         MIN(b.initial_egg_count)                                  AS smallest_batch_eggs,
         MAX(b.initial_egg_count)                                  AS largest_batch_eggs,
         ROUND(AVG(
-            CASE WHEN b.hatched_count > 0
+            CASE WHEN b.status = 'COMPLETED'
                  THEN (b.hatched_count * 100.0 / b.initial_egg_count)
                  ELSE NULL END
         ), 2)                                                     AS avg_completed_hatchability_pct
@@ -1369,7 +1382,7 @@ BEGIN
     SELECT
         u.role,
         COUNT(DISTINCT u.user_id)                           AS users_registered_in_window,
-        SUM(CASE WHEN u.is_active = 1 THEN 1 ELSE 0 END)    AS active_user_records,
+        COUNT(DISTINCT CASE WHEN u.is_active = 1 THEN u.user_id END)    AS active_user_records,
         COUNT(al.log_id)                                    AS matching_audit_events,
         MIN(u.registered_at)                                AS earliest_registration,
         MAX(al.logged_at)                                   AS latest_audit_timestamp
@@ -1392,19 +1405,22 @@ BEGIN
         db.breed_code,
         db.breed_name,
         COUNT(DISTINCT b.batch_id)                                                   AS evaluated_batches,
-        SUM(cs.infertile_count)                                                      AS culled_penoy_eggs,
+        SUM(COALESCE(cs.rejected_count, 0))                                                      AS culled_penoy_eggs,
         SUM(b.hatched_count)                                                         AS hatched_ducklings,
-        ROUND(SUM(cs.infertile_count * db.penoy_unit_price_php), 2)                  AS penoy_salvage_value_php,
-        ROUND(SUM(cs.infertile_count * db.kwh_saved_per_culled_egg * p_electricity_rate_php), 2) AS electricity_saved_php,
+        ROUND(SUM(COALESCE(cs.rejected_count, 0) * db.penoy_unit_price_php), 2)                  AS penoy_salvage_value_php,
+        ROUND(SUM(COALESCE(cs.rejected_count, 0) * db.kwh_saved_per_culled_egg * p_electricity_rate_php), 2) AS electricity_saved_php,
         ROUND(SUM(b.hatched_count * db.duckling_unit_price_php), 2)                  AS duckling_gross_value_php,
         ROUND(
-            SUM(cs.infertile_count * db.penoy_unit_price_php)
-            + SUM(cs.infertile_count * db.kwh_saved_per_culled_egg * p_electricity_rate_php)
+            SUM(COALESCE(cs.rejected_count, 0) * db.penoy_unit_price_php)
+            + SUM(COALESCE(cs.rejected_count, 0) * db.kwh_saved_per_culled_egg * p_electricity_rate_php)
             + SUM(b.hatched_count * db.duckling_unit_price_php), 2
         )                                                                            AS total_economic_yield_php
     FROM duck_breeds db
     INNER JOIN batches b            ON b.breed_id = db.breed_id
-    LEFT  JOIN candling_sessions cs ON cs.batch_id = b.batch_id
+    LEFT JOIN (
+        SELECT batch_id, SUM(rejected_count) AS rejected_count
+        FROM vw_session_scan_totals GROUP BY batch_id
+    ) cs ON cs.batch_id = b.batch_id
     WHERE (p_breed_code = 'ALL' OR db.breed_code = p_breed_code)
       AND NOT (b.status = 'ARCHIVED')
     GROUP BY db.breed_id, db.breed_code, db.breed_name

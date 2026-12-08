@@ -13,22 +13,22 @@ Project ovalens_hatchery_db {
 // ----------------------------------------------------------------------------
 
 Table users {
-  user_id int [pk, increment]
+  user_id "int unsigned" [pk, increment]
   employee_code varchar(20) [not null, unique]
   email varchar(255) [not null, unique]
   password_hash varchar(255) [not null]
   full_name varchar(128) [not null]
-  role varchar(20) [not null, default: 'OPERATOR', note: 'ADMIN | MANAGER | OPERATOR | QA_INSPECTOR']
-  is_active tinyint [not null, default: 1]
-  registered_at datetime [not null]
-  updated_at datetime [not null]
+  role users_role [not null, default: 'OPERATOR', note: 'ADMIN | MANAGER | OPERATOR | QA_INSPECTOR']
+  is_active tinyint(1) [not null, default: 1]
+  registered_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at datetime [not null, default: `CURRENT_TIMESTAMP`]
 }
 
 Table duck_breeds {
-  breed_id int [pk, increment]
+  breed_id "int unsigned" [pk, increment]
   breed_code varchar(24) [not null, unique]
   breed_name varchar(80) [not null, unique]
-  incubation_days tinyint [not null, default: 28]
+  incubation_days "tinyint unsigned" [not null, default: 28]
   baseline_fertility_pct decimal(5,2) [not null]
   post_day10_viability_pct decimal(5,2) [not null]
   penoy_unit_price_php decimal(8,2) [not null, default: 14.00]
@@ -37,57 +37,58 @@ Table duck_breeds {
 }
 
 Table breeder_farms {
-  farm_id int [pk, increment]
+  farm_id "int unsigned" [pk, increment]
   farm_code varchar(24) [not null, unique]
   farm_name varchar(128) [not null, unique]
   municipality varchar(80) [not null]
   contact_person varchar(100) [not null]
   contact_phone varchar(25) [not null]
-  flock_size int [not null]
-  is_accredited tinyint [not null, default: 1]
+  flock_size "int unsigned" [not null]
+  is_accredited tinyint(1) [not null, default: 1]
 }
 
 Table incubators {
-  incubator_id int [pk, increment]
+  incubator_id "int unsigned" [pk, increment]
   incubator_code varchar(24) [not null, unique]
   incubator_name varchar(100) [not null]
-  unit_type varchar(16) [not null, default: 'SETTER', note: 'SETTER | HATCHER | COMBO']
-  egg_capacity int [not null]
-  rated_power_watts int [not null]
+  unit_type incubators_unit_type [not null, default: 'SETTER', note: 'SETTER | HATCHER | COMBO']
+  egg_capacity "int unsigned" [not null]
+  rated_power_watts "int unsigned" [not null]
   target_temp_c decimal(4,2) [not null, default: 37.50]
   target_humidity_pct decimal(5,2) [not null, default: 60.00]
-  operational_status varchar(16) [not null, default: 'ACTIVE']
+  operational_status incubators_operational_status [not null, default: 'ACTIVE']
 }
 
 Table edge_devices {
-  device_id int [pk, increment]
+  device_id "int unsigned" [pk, increment]
   device_code varchar(32) [not null, unique]
   device_name varchar(128) [not null]
   ip_address varchar(45) [unique]
-  hardware_platform varchar(64) [not null]
-  onnx_model_version varchar(64) [not null]
-  status varchar(16) [not null, default: 'OFFLINE']
+  hardware_platform varchar(64) [not null, default: 'Raspberry Pi 5 (8GB)']
+  onnx_model_version varchar(64) [not null, default: 'yolov8n-fp16-v3.0']
+  status edge_devices_status [not null, default: 'OFFLINE']
   conveyor_speed_cm_s decimal(5,2) [not null, default: 10.00]
   conveyor_dist_cm decimal(5,2) [not null, default: 25.00]
-  servo_pulse_ms int [not null, default: 250]
+  servo_pulse_ms "int unsigned" [not null, default: 250]
+  sort_confidence decimal(5,4) [not null, default: 0.7000]
   last_heartbeat datetime
 }
 
 Table candling_anomaly_types {
-  anomaly_type_id int [pk, increment]
+  anomaly_type_id "int unsigned" [pk, increment]
   anomaly_code varchar(32) [not null, unique]
   anomaly_name varchar(100) [not null, unique]
-  biological_category varchar(24) [not null]
-  severity varchar(12) [not null]
-  recommended_routing varchar(16) [not null]
+  biological_category candling_anomaly_types_biological_category [not null]
+  severity candling_anomaly_types_severity [not null]
+  recommended_routing candling_anomaly_types_recommended_routing [not null]
   description varchar(255) [not null]
 }
 
 Table buyers {
-  buyer_id int [pk, increment]
+  buyer_id "int unsigned" [pk, increment]
   buyer_code varchar(24) [not null, unique]
   business_name varchar(128) [not null, unique]
-  buyer_type varchar(24) [not null]
+  buyer_type buyers_buyer_type [not null]
   municipality varchar(80) [not null]
   contact_person varchar(100) [not null]
   contact_phone varchar(25) [not null]
@@ -98,53 +99,48 @@ Table buyers {
 // ----------------------------------------------------------------------------
 
 Table batches {
-  batch_id int [pk, increment]
+  batch_id "int unsigned" [pk, increment]
   batch_code varchar(32) [not null, unique]
-  breed_id int [not null, ref: > duck_breeds.breed_id]
-  farm_id int [not null, ref: > breeder_farms.farm_id]
-  incubator_id int [not null, ref: > incubators.incubator_id]
-  created_by int [ref: > users.user_id]
-  initial_egg_count int [not null]
+  breed_id "int unsigned" [not null, ref: > duck_breeds.breed_id]
+  farm_id "int unsigned" [not null, ref: > breeder_farms.farm_id]
+  incubator_id "int unsigned" [not null, ref: > incubators.incubator_id]
+  created_by "int unsigned" [ref: > users.user_id]
+  initial_egg_count "int unsigned" [not null]
   set_date datetime [not null]
   target_hatch_date datetime [not null]
-  current_stage varchar(16) [not null, default: 'SETTING']
-  status varchar(16) [not null, default: 'INCUBATING']
-  hatched_count int [not null, default: 0]
-  unhatched_count int [not null, default: 0]
+  current_stage batches_current_stage [not null, default: 'SETTING']
+  status batches_status [not null, default: 'INCUBATING']
+  hatched_count "int unsigned" [not null, default: 0]
+  unhatched_count "int unsigned" [not null, default: 0]
   notes varchar(255)
-  created_at datetime [not null]
+  created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
 }
 
 Table candling_sessions {
-  session_id int [pk, increment]
+  session_id "int unsigned" [pk, increment]
   session_code varchar(32) [not null, unique]
-  batch_id int [not null, ref: > batches.batch_id]
-  device_id int [not null, ref: > edge_devices.device_id]
-  candling_stage varchar(16) [not null, default: 'DAY_10']
+  batch_id "int unsigned" [not null, ref: > batches.batch_id]
+  device_id "int unsigned" [not null, ref: > edge_devices.device_id]
+  candling_stage candling_sessions_candling_stage [not null, default: 'DAY_10']
   started_at datetime [not null]
   ended_at datetime
-  total_scanned int [not null, default: 0]
-  fertile_count int [not null, default: 0]
-  infertile_count int [not null, default: 0]
-  manual_review_count int [not null, default: 0]
-  avg_inference_ms decimal(6,2) [not null, default: 0.00]
 }
 
 Table egg_scans {
-  scan_id int [pk, increment]
+  scan_id "int unsigned" [pk, increment]
   scan_uuid char(36) [not null, unique]
-  session_id int [not null, ref: > candling_sessions.session_id]
-  sequence_number int [not null]
-  cradle_index int [not null]
-  final_class varchar(12) [not null, note: 'FERTILE | INFERTILE']
+  session_id "int unsigned" [not null, ref: > candling_sessions.session_id]
+  sequence_number "int unsigned" [not null]
+  cradle_index "int unsigned" [not null]
+  final_class egg_scans_final_class [not null, note: 'FERTILE | INFERTILE']
   confidence decimal(5,4) [not null]
-  inference_ms int [not null]
-  routing_action varchar(16) [not null, note: 'ACCEPT | REJECT | MANUAL_REVIEW']
+  inference_ms "int unsigned" [not null]
+  routing_action egg_scans_routing_action [not null, note: 'ACCEPT | REJECT | MANUAL_REVIEW']
   aspect_ratio decimal(4,2)
   vascular_index decimal(5,3)
   image_url varchar(255)
-  is_overridden tinyint [not null, default: 0]
-  overridden_by int [ref: > users.user_id]
+  is_overridden tinyint(1) [not null, default: 0]
+  overridden_by "int unsigned" [ref: > users.user_id]
   override_reason varchar(255)
   overridden_at datetime
   scanned_at datetime [not null]
@@ -155,25 +151,25 @@ Table egg_scans {
 }
 
 Table harvest_orders {
-  order_id int [pk, increment]
+  order_id "int unsigned" [pk, increment]
   order_number varchar(32) [not null, unique]
-  buyer_id int [not null, ref: > buyers.buyer_id]
-  approved_by int [ref: > users.user_id]
+  buyer_id "int unsigned" [not null, ref: > buyers.buyer_id]
+  approved_by "int unsigned" [ref: > users.user_id]
   order_date datetime [not null]
-  order_status varchar(16) [not null, default: 'PENDING']
-  payment_status varchar(16) [not null, default: 'UNPAID']
+  order_status harvest_orders_order_status [not null, default: 'PENDING']
+  payment_status harvest_orders_payment_status [not null, default: 'UNPAID']
   remarks varchar(255)
 }
 
 Table audit_logs {
-  log_id bigint [pk, increment]
-  user_id int [ref: > users.user_id]
+  log_id "bigint unsigned" [pk, increment]
+  user_id "int unsigned" [ref: > users.user_id]
   action_code varchar(64) [not null]
   target_table varchar(64) [not null]
   target_record_id varchar(64) [not null]
   change_summary varchar(255) [not null]
   ip_address varchar(45)
-  logged_at datetime [not null]
+  logged_at datetime [not null, default: `CURRENT_TIMESTAMP`]
 }
 
 // ----------------------------------------------------------------------------
@@ -181,11 +177,11 @@ Table audit_logs {
 // ----------------------------------------------------------------------------
 
 Table session_operator_assignments {
-  session_id int [not null, ref: > candling_sessions.session_id]
-  user_id int [not null, ref: > users.user_id]
-  shift_role varchar(20) [not null, default: 'LEAD_OPERATOR']
-  minutes_on_duty smallint [not null, default: 45]
-  assigned_at datetime [not null]
+  session_id "int unsigned" [not null, ref: > candling_sessions.session_id]
+  user_id "int unsigned" [not null, ref: > users.user_id]
+  shift_role session_operator_assignments_shift_role [not null, default: 'LEAD_OPERATOR']
+  minutes_on_duty "smallint unsigned" [not null, default: 45]
+  assigned_at datetime [not null, default: `CURRENT_TIMESTAMP`]
 
   indexes {
     (session_id, user_id) [pk]
@@ -193,8 +189,8 @@ Table session_operator_assignments {
 }
 
 Table scan_anomaly_detections {
-  scan_id int [not null, ref: > egg_scans.scan_id]
-  anomaly_type_id int [not null, ref: > candling_anomaly_types.anomaly_type_id]
+  scan_id "int unsigned" [not null, ref: > egg_scans.scan_id]
+  anomaly_type_id "int unsigned" [not null, ref: > candling_anomaly_types.anomaly_type_id]
   detection_confidence decimal(5,4) [not null]
   bbox_x decimal(5,4) [not null]
   bbox_y decimal(5,4) [not null]
@@ -207,13 +203,120 @@ Table scan_anomaly_detections {
 }
 
 Table batch_order_allocations {
-  order_id int [not null, ref: > harvest_orders.order_id]
-  batch_id int [not null, ref: > batches.batch_id]
-  product_type varchar(24) [not null, note: 'PENOY_SALVAGE | HATCHED_DUCKLING']
-  quantity int [not null]
+  order_id "int unsigned" [not null, ref: > harvest_orders.order_id]
+  batch_id "int unsigned" [not null, ref: > batches.batch_id]
+  product_type batch_order_allocations_product_type [not null, note: 'PENOY_SALVAGE | HATCHED_DUCKLING']
+  quantity "int unsigned" [not null]
   unit_price_php decimal(8,2) [not null]
 
   indexes {
     (order_id, batch_id, product_type) [pk]
   }
+}
+
+Enum users_role {
+  ADMIN
+  MANAGER
+  OPERATOR
+  QA_INSPECTOR
+}
+
+Enum incubators_unit_type {
+  SETTER
+  HATCHER
+  COMBO
+}
+
+Enum incubators_operational_status {
+  ACTIVE
+  MAINTENANCE
+  STANDBY
+}
+
+Enum edge_devices_status {
+  ONLINE
+  OFFLINE
+  SCANNING
+  ERROR
+}
+
+Enum candling_anomaly_types_biological_category {
+  VIABLE_MARKER
+  INFERTILE_MARKER
+  EMBRYO_MORTALITY
+  SHELL_DEFECT
+  OPTICAL_AMBIGUITY
+}
+
+Enum candling_anomaly_types_severity {
+  NONE
+  LOW
+  MEDIUM
+  HIGH
+}
+
+Enum candling_anomaly_types_recommended_routing {
+  ACCEPT
+  REJECT
+  MANUAL_REVIEW
+}
+
+Enum buyers_buyer_type {
+  PENOY_WHOLESALER
+  POULTRY_RAISER
+  BALUT_PROCESSOR
+  RESEARCH_PARTNER
+}
+
+Enum batches_current_stage {
+  SETTING
+  DAY_10
+  HATCHED
+  COMPLETED
+}
+
+Enum batches_status {
+  INCUBATING
+  CANDLING_DUE
+  COMPLETED
+  ARCHIVED
+}
+
+Enum candling_sessions_candling_stage {
+  DAY_10
+}
+
+Enum egg_scans_final_class {
+  FERTILE
+  INFERTILE
+}
+
+Enum egg_scans_routing_action {
+  ACCEPT
+  REJECT
+  MANUAL_REVIEW
+}
+
+Enum harvest_orders_order_status {
+  PENDING
+  APPROVED
+  RELEASED
+  CANCELLED
+}
+
+Enum harvest_orders_payment_status {
+  UNPAID
+  PARTIAL
+  PAID
+}
+
+Enum session_operator_assignments_shift_role {
+  LEAD_OPERATOR
+  EGG_LOADER
+  QA_VERIFIER
+}
+
+Enum batch_order_allocations_product_type {
+  PENOY_SALVAGE
+  HATCHED_DUCKLING
 }

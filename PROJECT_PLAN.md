@@ -216,6 +216,8 @@ python scripts/verify_and_commit.py --task <TASK_ID> -m "<type>(<scope>): <subje
 
 ## 🔮 4. Backlog for Potential New Features & Expansions
 
+- [x] **TASK-NEW-DBMS-COURSE-01**: Verify the course database, correct reporting and junction data, and publish its ERD and submission guide.
+
 - [x] **TASK-NEW-EDGE-DIM-USABILITY-03**: Replace glaring white surfaces with a contrast-verified dim slate desktop theme; clarify daily run steps and controls, enlarge and harden dialogs, and verify keyboard, visibility and safety controls without physical hardware.
 
 - [x] **TASK-NEW-EDGE-DESKTOP-FLOW-02**: Refine the native desktop workspace, neutral color hierarchy and task-based settings navigation; separate configuration from hardware maintenance and verify minimum-size controls without hardware.

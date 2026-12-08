@@ -11,6 +11,15 @@
 
 ```
 docs/
+├── dbms_capstone/                                  # DBMS Course Capstone Database Implementation (MariaDB/MySQL)
+│   ├── README.md                                   # Course submission index & installation guide
+│   ├── DATABASE_OBJECT_DOCUMENTATION.md            # Complete data dictionary (15 tables, 7 views, 8 SPs, 7 triggers)
+│   ├── README_STUDY_GUIDE.md                       # 1NF-3NF normalization walkthrough & defense Q&A
+│   ├── DBMS_RUBRIC_AUDIT.md                        # Rubric verification matrix & reproducible results
+│   ├── ovalens_dbms_complete_mysql.sql             # Full DDL, triggers, compliant seed data, views & procedures
+│   ├── 06_verification_and_demo_queries.sql        # Live rubric audit, M:N proof, views/SP/trigger demo queries
+│   └── OVALENS_CODEBASE_DB_SCHEMA.md               # Production PostgreSQL 16 + SQLite WAL reference
+│
 ├── manuscript/                                     # Complete Capstone Research Manuscript
 │   ├── 00_Title_Page_and_Approval_Sheet.md         # Title, Approval Sheet, Abstract, Acknowledgments
 │   ├── 01_Chapter_1_Introduction.md                # Problem Statement, Objectives, Scope & Delimitation
@@ -24,7 +33,7 @@ docs/
 │   ├── architecture/                               # Monorepo Topology, REST/WebSocket Sync Diagrams
 │   ├── flowcharts/                                 # Edge CV Inference & Diverter Timing Flowcharts
 │   ├── hardware_schematics/                        # ESP32 Pinout, Relay & Optical Sensor Wiring
-│   ├── database_erds/                              # PostgreSQL 16 Relational Database ERD
+│   ├── database_erds/                              # 15-table Course ERD (PDF/DBML) & PostgreSQL 16 ERD
 │   ├── use_cases/                                  # UML Use Case Diagrams & Role Scopes (.drawio)
 │   └── README.md                                   # Master Diagram Catalog & Vector Assets
 │

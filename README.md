@@ -1,5 +1,7 @@
 # OvaLens — Automated Duck Egg Candling & Hatchery Management System
 
+> **DBMS Course Activity Branch (`main-db_schema`)**: This branch is dedicated to the **Capstone Project Database Implementation** final output. Start with the [DBMS Submission Guide](docs/dbms_capstone/README.md), [Complete Database Object Documentation](docs/dbms_capstone/DATABASE_OBJECT_DOCUMENTATION.md), [Printable ERD (PDF)](docs/diagrams/database_erds/ovalens_dbms_erd.pdf), and [Master SQL Script](docs/dbms_capstone/ovalens_dbms_complete_mysql.sql).
+
 [![Capstone Project](https://img.shields.io/badge/Capstone-Foundation%20University-800000.svg)](https://foundationu.com)
 [![Architecture](https://img.shields.io/badge/Repository-Central%20Monorepo-357a38.svg)]()
 [![Model](https://img.shields.io/badge/YOLOv8-ONNX%20FP16-blue.svg)]()
@@ -16,6 +18,7 @@ The system automates the inspection of duck eggs on a motorized conveyor belt, u
 
 ## 📚 Key Project Documentation
 
+* 🗄️ **[DBMS Course Submission (`ovalens_hatchery_db`)](docs/dbms_capstone/README.md)**: Complete 15-table 3NF MariaDB/MySQL implementation ([SQL](docs/dbms_capstone/ovalens_dbms_complete_mysql.sql)), [Object Documentation](docs/dbms_capstone/DATABASE_OBJECT_DOCUMENTATION.md), [ERD (PDF)](docs/diagrams/database_erds/ovalens_dbms_erd.pdf), and [Rubric Audit](docs/dbms_capstone/DBMS_RUBRIC_AUDIT.md).
 * **[Edge Station Control](docs/OVALENS_EDGE_STATION_CONTROL.md)**: Dual-ESP32 setup, camera defaults, confidence/IoU controls, holder calibration, recovery and hardware validation.
 * 📖 **[Setup & Operations Manual](SETUP_AND_OPERATIONS.md)**: Full guide on prerequisites, installation, operating procedures, and troubleshooting.
 * 🚀 **[Complete Feature & Technical Specification](FEATURES.md)**: Exhaustive documentation of all Backend REST API services, mathematical models, and React Dashboard modules.
