@@ -311,6 +311,19 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
     def _is_editable_widget(widget) -> bool:
         return isinstance(widget, (tk.Entry, tk.Text, tk.Spinbox, ttk.Combobox))
 
+    def grab_current(self):
+        """Resolve pure-Tcl internal grabs (e.g. Combobox popdown) without KeyError."""
+        name = self.tk.call("grab", "current", self._w)
+        if not name:
+            return None
+        path = str(name)
+        while path:
+            try:
+                return self._nametowidget(path)
+            except KeyError:
+                path = path.rpartition(".")[0]
+        return self
+
     def _hotkey_action(self, event, callback, *, allow_during_cycle: bool = False):
         if event.widget.winfo_toplevel() is not self or self.grab_current() is not None:
             return

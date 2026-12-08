@@ -153,3 +153,28 @@ def test_video_frame_reuses_photoimage_via_paste_when_size_matches(monkeypatch):
     app._update_video_frame()
     assert len(created) == 2
     assert app.video_label.configure.call_count == 2
+
+
+def test_grab_current_resolves_combobox_popdown_without_keyerror():
+    from types import MethodType
+    import customtkinter as ctk
+    from src.ui.select_field import SelectField
+
+    root = ctk.CTk()
+    try:
+        root.withdraw()
+        picker = SelectField(root, values=["Operator A", "Batch B"])
+        picker.pack()
+        root.update()
+        picker._combo.tk.call("ttk::combobox::Post", picker._combo)
+        root.update()
+
+        grab = MethodType(OvaLensOperatorApp.grab_current, root)
+        current = grab()
+        assert current is picker._combo
+    finally:
+        try:
+            picker._combo.tk.call("ttk::combobox::Unpost", picker._combo)
+        except Exception:
+            pass
+        root.destroy()

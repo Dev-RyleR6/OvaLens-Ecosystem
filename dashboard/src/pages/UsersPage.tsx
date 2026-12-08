@@ -244,7 +244,7 @@ export const UsersPage: React.FC = () => {
         </div>
       </div>
       {saveError && !isRegisterOpen && <p role="alert" className="p-4 bg-red-50 text-red-800 border border-red-300 rounded-xl">{saveError}</p>}
-      {toastMessage && <div role="status" className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 flex items-center gap-2"><CheckCircle2 aria-hidden="true" className="w-4 h-4 shrink-0" /><span>{toastMessage}</span></div>}
+      {toastMessage && <div role="status" className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 flex items-center gap-2.5"><CheckCircle2 aria-hidden="true" className="w-4 h-4 shrink-0" /><span>{toastMessage}</span></div>}
 
       <div className="filter-panel space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-4">
@@ -282,7 +282,7 @@ export const UsersPage: React.FC = () => {
       {isError && !hasLoaded ? (
         <DataUnavailableState title="User Service Offline" description="Unable to load user accounts from PostgreSQL. Ensure the backend REST service is reachable." onRetry={fetchUsers} isRetrying={isLoading} />
       ) : !hasLoaded ? (
-        <div role="status" aria-busy="true" className="fu-card p-6 space-y-4">
+        <div role="status" aria-busy="true" className="fu-card p-5 sm:p-6 space-y-4">
           <p className="text-slate-600">Loading user accounts…</p>
           <div aria-hidden="true" className="space-y-3 animate-pulse">{[1, 2, 3].map(row => <div key={row} className="h-11 bg-slate-100 rounded" />)}</div>
         </div>
@@ -332,18 +332,18 @@ export const UsersPage: React.FC = () => {
         </div>
       )}
 
-      {hasLoaded && processedUsers.length > 0 && <div className="flex flex-wrap items-center justify-between gap-4 text-slate-600">
-        <div className="flex items-center gap-3 flex-wrap">
+      {hasLoaded && processedUsers.length > 0 && <nav aria-label="Users pagination" className="table-pagination">
+        <div className="table-pagination-meta">
           <span>Showing {paginatedUsers.length} of {processedUsers.length} users</span>
           <label htmlFor="users-per-page" className="text-xs">Rows per page:</label>
           <select id="users-per-page" aria-label="Rows per page" value={rowsPerPage} onChange={e => { setRowsPerPage(Number(e.target.value)); setCurrentPage(1); }} className="select-compact bg-card border border-border rounded-md text-foreground hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/20 transition-colors cursor-pointer"><option value={5}>5</option><option value={10}>10</option><option value={25}>25</option></select>
         </div>
-        <div className="page-actions">
+        <div className="table-pagination-controls">
           <button type="button" onClick={() => setCurrentPage(p => Math.max(1, p - 1))} aria-label="Previous page" disabled={currentPage === 1} className="secondary-action"><ChevronLeft aria-hidden="true" /></button>
-          <span className="px-2 font-medium text-foreground" aria-live="polite">Page {currentPage} of {totalPages}</span>
+          <span className="table-pagination-page" aria-live="polite">Page {currentPage} of {totalPages}</span>
           <button type="button" onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))} aria-label="Next page" disabled={currentPage >= totalPages} className="secondary-action"><ChevronRight aria-hidden="true" /></button>
         </div>
-      </div>}
+      </nav>}
 
       <Dialog isOpen={isRegisterOpen} onClose={() => { if (!isRegistering) setIsRegisterOpen(false); }} title="Register New Hatchery Operator" description="Create an authorized user credential for candling station shifts.">
         <form onSubmit={handleRegisterSubmit} className="space-y-4">

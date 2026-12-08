@@ -1,6 +1,6 @@
 .sorter-devices {
   display: grid;
-  gap: 1.25rem;
+  gap: 1.5rem;
   min-width: 0;
   padding-bottom: 2rem;
 }

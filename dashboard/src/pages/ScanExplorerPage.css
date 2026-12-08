@@ -2,7 +2,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: end;
-  gap: .75rem;
+  gap: 1rem;
 }
 
 .scan-filter-fields label {
@@ -12,7 +12,7 @@
   font-weight: 500;
 }
 
-.scan-filter-fields :is(input, select), .scan-page-size {
+.scan-filter-fields :is(input, select) {
   max-width: 100%;
   min-width: 0;
   border: 1px solid var(--input);
@@ -24,7 +24,7 @@
 
 .scan-filter-fields :is(input, select) { width: 100%; }
 .scan-filter-fields input { padding-inline: 2.25rem .75rem; }
-.scan-filter-fields :is(input, select):hover, .scan-page-size:hover { border-color: rgb(var(--slate-400)); }
+.scan-filter-fields :is(input, select):hover { border-color: rgb(var(--slate-400)); }
 
 @container dashboard (min-width: 20rem) {
   .scan-filter-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -39,10 +39,10 @@
 }
 
 @media (max-width: 639px) {
-  .scan-filter-fields :is(input, select), .scan-page-size { font-size: 1rem; }
+  .scan-filter-fields :is(input, select) { font-size: 1rem; }
 }
 
-.scan-result-actions, .scan-view-switch, .scan-pagination {
+.scan-result-actions, .scan-view-switch {
   display: flex;
   align-items: center;
 }
@@ -106,16 +106,6 @@
 
 .scan-card-metrics { min-block-size: 4.25rem; margin-top: auto; padding-top: .625rem; border-top: 1px solid var(--border); }
 .scan-metric-label { display: block; color: rgb(var(--slate-600)); font-size: .75rem; }
-
-.scan-pagination {
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: .75rem 1rem;
-  padding-block: .75rem;
-  border-top: 1px solid var(--border);
-}
-
-.scan-page-button { padding-inline: .75rem; }
 
 .scan-details .candling-capture { border-radius: .5rem; }
 .scan-detail-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr)); }

@@ -188,3 +188,18 @@ test('finalizing hatch results preserves counts and scrolls within the viewport'
   assert.match(hatch, /max-h-\[calc\(100dvh-1\.5rem\)\]/);
   assert.match(hatch, /if \(isSubmitting\) return/);
 });
+
+test('dashboard routes share a unified page shell width and vertical spacing rhythm', async () => {
+  const appSource = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.match(appSource, /<div key=\{location\.pathname\} className="batch-page-shell mx-auto min-w-0">/);
+  for (const name of ['OverviewPage', 'BatchesPage', 'ScanExplorerPage', 'AnalyticsPage', 'UsersPage', 'SettingsPage']) {
+    const pageSource = await readFile(new URL(`../src/pages/${name}.tsx`, import.meta.url), 'utf8');
+    assert.match(pageSource, /className="[^"]*space-y-6[^"]*pb-8|className="[^"]*pb-8[^"]*space-y-6/, name);
+  }
+  const devicesCss = await readFile(new URL('../src/pages/DevicesPage.css', import.meta.url), 'utf8');
+  assert.match(devicesCss, /\.sorter-devices\s*\{[^}]*gap:\s*1\.5rem;[^}]*padding-bottom:\s*2rem;/s);
+  for (const name of ['BatchesPage', 'ScanExplorerPage', 'UsersPage']) {
+    const pageSource = await readFile(new URL(`../src/pages/${name}.tsx`, import.meta.url), 'utf8');
+    assert.match(pageSource, /className="table-pagination"/, name);
+  }
+});

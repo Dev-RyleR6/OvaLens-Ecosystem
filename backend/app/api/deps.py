@@ -11,7 +11,7 @@ from app.models.user import UserModel, UserRole
 # Edge Station Header Auth
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
-# Web Dashboard Bearer Token Auth
+# Web Dashboard Bearer Token Auth 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_STR}/auth/login", auto_error=False)
 
 

@@ -428,3 +428,25 @@ export interface HistoricalRecordSummary {
   avg_historical_fertility_rate: number;
   avg_historical_hatchability_rate: number;
 }
+
+export type NotificationCategory = 'MILESTONE' | 'REVIEW' | 'DEVICE';
+export type NotificationSeverity = 'info' | 'warning' | 'error';
+
+export interface NotificationItem {
+  notification_id: string;
+  category: NotificationCategory;
+  severity: NotificationSeverity;
+  title: string;
+  message: string;
+  href: string;
+  entity_id?: string | null;
+  created_at: string;
+  is_read: boolean;
+}
+
+export interface NotificationFeedResponse {
+  items: NotificationItem[];
+  unread_count: number;
+  total_count: number;
+  generated_at: string;
+}

@@ -1244,3 +1244,116 @@ def test_admin_can_update_user_details_and_enforces_safeguards():
                 db.query(AuditLogModel).filter(AuditLogModel.user_id == uid_obj).delete(synchronize_session=False)
                 db.query(UserModel).filter(UserModel.user_id == uid_obj).delete(synchronize_session=False)
             db.commit()
+
+
+def test_notifications_derive_real_alerts_and_persist_per_user_read_state():
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+    from app.core.database import SessionLocal
+    from app.models.batch import BatchModel, BatchStage, BatchStatus, DuckBreed
+    from app.models.device import DeviceModel, DeviceStatus
+    from app.models.notification import NotificationReadModel
+
+    # Require JWT Bearer auth
+    assert client.get("/api/v1/notifications").status_code == 401
+
+    admin_login = client.post("/api/v1/auth/login", json={"email": "admin@ovalens.fu.edu.ph", "password": "Admin@123"})
+    assert admin_login.status_code == 200
+    admin_id = admin_login.json()["user"]["user_id"]
+    admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+
+    mgr_login = client.post("/api/v1/auth/login", json={"email": "manager@ovalens.fu.edu.ph", "password": "Manager@123"})
+    assert mgr_login.status_code == 200
+    mgr_id = mgr_login.json()["user"]["user_id"]
+    mgr_headers = {"Authorization": f"Bearer {mgr_login.json()['access_token']}"}
+
+    tag = uuid4().hex[:8].upper()
+    upcoming_id = f"BATCH-NOTIF-UP-{tag}"
+    due_id = f"BATCH-NOTIF-DUE-{tag}"
+    device_id = f"STATION-NOTIF-{tag}"
+    now = datetime.now(timezone.utc)
+
+    try:
+        with SessionLocal() as db:
+            db.add(BatchModel(
+                batch_id=upcoming_id,
+                batch_code=upcoming_id,
+                breed=DuckBreed.KAYUMANGGI,
+                incubator_id="INC-NOTIF-1",
+                initial_egg_count=105,
+                set_date=now - timedelta(days=5),
+                target_hatch_date=now + timedelta(days=23),
+                current_stage=BatchStage.SETTING,
+                status=BatchStatus.INCUBATING,
+            ))
+            db.add(BatchModel(
+                batch_id=due_id,
+                batch_code=due_id,
+                breed=DuckBreed.ITIM,
+                incubator_id="INC-NOTIF-2",
+                initial_egg_count=80,
+                set_date=now - timedelta(days=11),
+                target_hatch_date=now + timedelta(days=17),
+                current_stage=BatchStage.SETTING,
+                status=BatchStatus.CANDLING_DUE,
+            ))
+            db.add(DeviceModel(
+                device_id=device_id,
+                device_name=f"Sorter {tag}",
+                status=DeviceStatus.ERROR,
+                last_heartbeat=now,
+            ))
+            db.commit()
+
+        feed = client.get("/api/v1/notifications", headers=admin_headers)
+        assert feed.status_code == 200
+        data = feed.json()
+        by_id = {item["notification_id"]: item for item in data["items"]}
+
+        upcoming_key = f"milestone:day10_upcoming:{upcoming_id}"
+        due_key = f"milestone:day10_due:{due_id}"
+        device_key = f"device:error:{device_id}"
+
+        assert by_id[upcoming_key]["severity"] == "info"
+        assert by_id[upcoming_key]["href"] == f"/batches?batch={upcoming_id}"
+        assert by_id[upcoming_key]["is_read"] is False
+
+        assert by_id[due_key]["severity"] == "warning"
+        assert by_id[due_key]["is_read"] is False
+
+        assert by_id[device_key]["severity"] == "error"
+        assert by_id[device_key]["href"] == "/devices"
+
+        # Marking one read persists for admin without affecting manager
+        mark_one = client.post("/api/v1/notifications/read", headers=admin_headers, json={"notification_id": upcoming_key})
+        assert mark_one.status_code == 200
+        assert mark_one.json()["marked_count"] == 1
+
+        # Idempotent replay
+        replay = client.post("/api/v1/notifications/read", headers=admin_headers, json={"notification_id": upcoming_key})
+        assert replay.status_code == 200
+        assert replay.json()["marked_count"] == 0
+
+        admin_after = {i["notification_id"]: i for i in client.get("/api/v1/notifications", headers=admin_headers).json()["items"]}
+        mgr_after = {i["notification_id"]: i for i in client.get("/api/v1/notifications", headers=mgr_headers).json()["items"]}
+        assert admin_after[upcoming_key]["is_read"] is True
+        assert mgr_after[upcoming_key]["is_read"] is False
+
+        # Mark all read for admin
+        mark_all = client.post("/api/v1/notifications/read-all", headers=admin_headers)
+        assert mark_all.status_code == 200
+        admin_final = client.get("/api/v1/notifications", headers=admin_headers).json()
+        assert admin_final["unread_count"] == 0
+    finally:
+        with SessionLocal() as db:
+            db.query(NotificationReadModel).filter(
+                NotificationReadModel.user_id.in_([admin_id, mgr_id]),
+                NotificationReadModel.notification_key.in_([
+                    f"milestone:day10_upcoming:{upcoming_id}",
+                    f"milestone:day10_due:{due_id}",
+                    f"device:error:{device_id}",
+                ]),
+            ).delete(synchronize_session=False)
+            db.query(DeviceModel).filter(DeviceModel.device_id == device_id).delete(synchronize_session=False)
+            db.query(BatchModel).filter(BatchModel.batch_id.in_([upcoming_id, due_id])).delete(synchronize_session=False)
+            db.commit()

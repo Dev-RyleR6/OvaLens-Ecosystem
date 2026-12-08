@@ -69,13 +69,13 @@ export function ScanExplorerPage() {
   const [viewMode, setViewMode] = useState<ViewMode>('TABLE');
   const [isLoading, setIsLoading] = useState(true);
   const [isError, setIsError] = useState(false);
-  
+
   // Filters
   const [classFilter, setClassFilter] = useState<FertilityClass | 'ALL'>('ALL');
   const [batchFilter, setBatchFilter] = useState<string>('ALL');
   const [confidenceFilter, setConfidenceFilter] = useState<ConfidenceFilter>(() => searchParams.get('review') === '1' ? 'REVIEW' : 'ALL');
   const [searchQuery, setSearchQuery] = useState('');
-  
+
   // Sorting & Pagination
   const [sortField, setSortField] = useState<SortField>('scanned_at');
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
@@ -241,7 +241,7 @@ export function ScanExplorerPage() {
   };
 
   return (
-    <div className="scan-explorer min-w-0 space-y-5 pb-8">
+    <div className="scan-explorer min-w-0 space-y-6 pb-8">
       <header className="page-header">
         <div>
           <h1>Candling Scan Explorer</h1>
@@ -504,7 +504,7 @@ export function ScanExplorerPage() {
                           <span className="block text-base font-semibold tabular-nums [overflow-wrap:anywhere]">{label}</span>
                           <span className="block text-xs text-slate-600 [overflow-wrap:anywhere]">{scan.batch_id || 'Batch unavailable'}</span>
                         </span>
-                            <span className="scan-card-inspect" aria-hidden="true">Inspect <ChevronRight aria-hidden="true" className="h-4 w-4" /></span>
+                        <span className="scan-card-inspect" aria-hidden="true">Inspect <ChevronRight aria-hidden="true" className="h-4 w-4" /></span>
                       </span>
                       <span id={statusId} className="scan-card-status">
                         <span className="flex flex-wrap items-center gap-1.5">
@@ -533,9 +533,10 @@ export function ScanExplorerPage() {
         </div>
 
         {scans.length > 0 && (
-          <nav aria-label="Scan results pages" className="scan-pagination">
-            <div className="flex flex-wrap items-center gap-2">
-              <label htmlFor="scan-page-size" className="text-sm text-slate-600">Scans per page</label>
+          <nav aria-label="Scan results pages" className="table-pagination">
+            <div className="table-pagination-meta">
+              <span>Showing {scans.length} of {totalScans} scans</span>
+              <label htmlFor="scan-page-size" className="text-xs">Scans per page:</label>
               <select
                 id="scan-page-size"
                 value={rowsPerPage}
@@ -543,7 +544,7 @@ export function ScanExplorerPage() {
                   setRowsPerPage(Number(event.target.value));
                   setCurrentPage(1);
                 }}
-                className="scan-page-size"
+                className="select-compact bg-card border border-border rounded-md text-foreground hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/20 transition-colors cursor-pointer"
               >
                 <option value={8}>8</option>
                 <option value={10}>10</option>
@@ -551,23 +552,23 @@ export function ScanExplorerPage() {
                 <option value={50}>50</option>
               </select>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="table-pagination-controls">
               <button
                 type="button"
                 onClick={() => changePage(displayedPage - 1)}
                 aria-label="Previous page"
                 disabled={isLoading || isError || searchPending || displayedPage === 1}
-                className="secondary-action scan-page-button"
+                className="secondary-action"
               >
                 <ChevronLeft aria-hidden="true" />
               </button>
-              <span className="text-sm font-medium tabular-nums">Page {displayedPage} of {displayedTotalPages}</span>
+              <span className="table-pagination-page">Page {displayedPage} of {displayedTotalPages}</span>
               <button
                 type="button"
                 onClick={() => changePage(displayedPage + 1)}
                 aria-label="Next page"
                 disabled={isLoading || isError || searchPending || displayedPage === displayedTotalPages}
-                className="secondary-action scan-page-button"
+                className="secondary-action"
               >
                 <ChevronRight aria-hidden="true" />
               </button>

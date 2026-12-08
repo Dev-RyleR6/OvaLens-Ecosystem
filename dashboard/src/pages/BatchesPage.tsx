@@ -341,15 +341,15 @@ export const BatchesPage: React.FC = () => {
       </div>
 
       {milestoneMsg && (
-        <div role="status" className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-sm text-emerald-800 flex items-center gap-2">
+        <div role="status" className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg text-sm text-emerald-800 flex items-center gap-2.5">
           <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 shrink-0" />
           <span>{milestoneMsg}</span>
         </div>
       )}
 
       {/* Enterprise Filter Toolbar */}
-      <div className="filter-panel batch-filters space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-100">
+      <div className="filter-panel batch-filters space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
           <div className="relative w-full sm:max-w-md">
             <Search aria-hidden="true" className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -393,7 +393,7 @@ export const BatchesPage: React.FC = () => {
 
         <details className="batch-filter-disclosure" open={filtersExpanded} onToggle={event => setFiltersExpanded(event.currentTarget.open)}>
           <summary>Filters<ChevronDown aria-hidden="true" className="w-4 h-4" />{[breedFilter, stageFilter, statusFilter].filter(value => value !== 'ALL').length > 0 && <span> · {[breedFilter, stageFilter, statusFilter].filter(value => value !== 'ALL').length} applied</span>}</summary>
-          <div className="batch-filter-fields grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+          <div className="batch-filter-fields grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
           <div><label className="batch-filter-label" htmlFor="batch-filter-breed">Breed</label><div className="relative">
             <select id="batch-filter-breed"
               aria-label="Breed" value={breedFilter}
@@ -641,12 +641,12 @@ export const BatchesPage: React.FC = () => {
       )}
 
       {/* Pagination Controls */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 pt-2">
-        <div className="flex items-center gap-2 flex-wrap">
+      <nav aria-label="Batches pagination" className="table-pagination">
+        <div className="table-pagination-meta">
           <span>Showing {paginatedBatches.length} of {processedBatches.length} batches</span>
-          <span>•</span>
-          <span>Rows per page:</span>
+          <label htmlFor="batches-per-page" className="text-xs">Rows per page:</label>
           <select
+            id="batches-per-page"
             aria-label="Rows per page" value={rowsPerPage}
             onChange={(e) => {
               setRowsPerPage(Number(e.target.value));
@@ -661,7 +661,7 @@ export const BatchesPage: React.FC = () => {
           </select>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="table-pagination-controls">
           <button
             onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
             aria-label="Previous page" disabled={currentPage === 1}
@@ -669,7 +669,7 @@ export const BatchesPage: React.FC = () => {
           >
             <ChevronLeft aria-hidden="true" className="w-4 h-4" />
           </button>
-          <span className="px-2 font-bold text-slate-800">
+          <span className="table-pagination-page">
             Page {currentPage} of {totalPages}
           </span>
           <button
@@ -680,7 +680,7 @@ export const BatchesPage: React.FC = () => {
             <ChevronRight aria-hidden="true" className="w-4 h-4" />
           </button>
         </div>
-      </div>
+      </nav>
 
       {/* New Batch Modal Dialog */}
       <Dialog

@@ -316,6 +316,10 @@
 .chart-empty { padding: 3.5rem 1rem; color: rgb(var(--slate-600)); text-align: center; }
 .table-scroll { overflow-x: auto; max-width: 100%; overscroll-behavior-x: contain; }
 .table-scroll:focus-visible { outline-offset: -3px; }
+.table-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; padding-top: 1rem; border-top: 1px solid var(--border); color: rgb(var(--slate-600)); font-size: .875rem; }
+.table-pagination-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.table-pagination-controls { display: flex; align-items: center; gap: .5rem; }
+.table-pagination-page { padding-inline: .5rem; font-weight: 600; color: var(--foreground); font-variant-numeric: tabular-nums; }
 .page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .action-link { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; color: var(--brand-ink); font-weight: 500; text-underline-offset: 4px; }
 .action-link:hover { text-decoration: underline; }
@@ -328,12 +332,13 @@
 .nav-link:hover { background: rgb(var(--slate-50)); color: var(--foreground); }
 .nav-link[aria-current="page"] { background: var(--maroon-surface); color: var(--brand-ink); font-weight: 600; }
 .scan-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 1rem; }
-.filter-panel { padding: 1rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--card); }
+.filter-panel { padding: 1.25rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--card); }
 @media (max-width: 639px) {
   .page-header { gap: 1rem; }
   .page-actions { width: 100%; }
   .page-actions > .primary-action, .page-actions > .secondary-action { flex: 1 1 auto; }
   .filter-toolbar > div { flex-basis: 100%; }
+  .filter-panel { padding: 1rem; }
   .chart-panel { padding: 1rem .75rem; }
   .summary-strip > div { padding: 1rem; }
   .summary-strip dd:first-of-type { font-size: 1.5rem; }

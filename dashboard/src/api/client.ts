@@ -24,6 +24,7 @@ import {
   LoginCredentials,
   AuthResponse,
   BatchForecastResponse,
+  NotificationFeedResponse,
 } from '../types';
 
 const api = axios.create({
@@ -243,6 +244,24 @@ export const apiClient = {
   // Audit Logs
   getAuditLogs: async (params?: { action?: string; limit?: number }): Promise<AuditLog[]> => {
     const res = await api.get<AuditLog[]>('/audit-logs', { params });
+    return res.data;
+  },
+
+  // Operational Notifications
+  getNotifications: async (): Promise<NotificationFeedResponse> => {
+    const res = await api.get<NotificationFeedResponse>('/notifications');
+    return res.data;
+  },
+
+  markNotificationRead: async (notificationId: string): Promise<{ marked_count: number }> => {
+    const res = await api.post<{ marked_count: number }>('/notifications/read', {
+      notification_id: notificationId,
+    });
+    return res.data;
+  },
+
+  markAllNotificationsRead: async (): Promise<{ marked_count: number }> => {
+    const res = await api.post<{ marked_count: number }>('/notifications/read-all');
     return res.data;
   },
 

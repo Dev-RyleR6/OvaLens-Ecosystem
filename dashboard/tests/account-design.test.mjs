@@ -121,3 +121,13 @@ test('users management exposes accessible admin edit controls and protects own r
   assert.match(source, /disabled=\{editingUser\?\.user_id === currentUser\?\.user_id\}/);
   assert.match(source, /You cannot change your own administrator role\./);
 });
+
+test('navbar exposes an accessible notifications bell and feed', async () => {
+  const navbar = await readFile(new URL('../src/components/Navbar.tsx', import.meta.url), 'utf8');
+  assert.match(navbar, /aria-controls="notifications-menu"/);
+  assert.match(navbar, /id="notifications-menu"/);
+  assert.match(navbar, /apiClient\.getNotifications\(\)/);
+  assert.match(navbar, /apiClient\.markNotificationRead/);
+  assert.match(navbar, /apiClient\.markAllNotificationsRead/);
+  assert.match(navbar, /Mark all read/);
+});

@@ -365,7 +365,7 @@ export const SettingsPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 min-w-0 pb-10">
+    <div className="space-y-6 min-w-0 pb-8">
       {/* Page Header */}
       <div className="page-header">
         <div>
@@ -435,7 +435,7 @@ export const SettingsPage: React.FC = () => {
         />
       )}
       {canManage && activeTab === 'facility' && isLoading && !originalFacility && (
-        <div role="status" aria-busy="true" className="fu-card p-6 space-y-4">
+        <div role="status" aria-busy="true" className="fu-card p-5 sm:p-6 space-y-4">
           <p className="text-slate-600">Loading facility settings…</p>
           <div aria-hidden="true" className="h-24 bg-slate-100 dark:bg-slate-800 rounded animate-pulse" />
         </div>
@@ -463,7 +463,7 @@ export const SettingsPage: React.FC = () => {
             </div>
           )}
 
-          <section aria-labelledby="facility-profile-heading" className="fu-card p-4 sm:p-6">
+          <section aria-labelledby="facility-profile-heading" className="fu-card p-5 sm:p-6">
             <header className="mb-5 space-y-1 border-b border-border pb-4">
               <h2 id="facility-profile-heading" className="section-heading">Institution &amp; Facility Profile</h2>
               <p className="max-w-prose text-sm text-muted-foreground">Primary hatchery identification printed on session records and official certificates.</p>
@@ -498,7 +498,7 @@ export const SettingsPage: React.FC = () => {
             </div>
           </section>
 
-          <section aria-labelledby="facility-economics-heading" className="fu-card p-4 sm:p-6">
+          <section aria-labelledby="facility-economics-heading" className="fu-card p-5 sm:p-6">
             <header className="mb-5 space-y-1 border-b border-border pb-4">
               <h2 id="facility-economics-heading" className="section-heading">Economic Valuation &amp; Utility Tariffs</h2>
               <p className="max-w-prose text-sm text-muted-foreground">Prices for Penoy and ducklings, plus inputs for estimating incubator energy savings.</p>
@@ -597,7 +597,7 @@ export const SettingsPage: React.FC = () => {
             </div>
           </section>
 
-          <section aria-labelledby="facility-sorter-heading" className="fu-card p-4 sm:p-6">
+          <section aria-labelledby="facility-sorter-heading" className="fu-card p-5 sm:p-6">
             <header className="mb-5 space-y-1 border-b border-border pb-4">
               <h2 id="facility-sorter-heading" className="section-heading">AI Vision &amp; Conveyor Sorter Parameters</h2>
               <p className="max-w-prose text-sm text-muted-foreground">Real-time classification confidence cutoff and physical actuator timing offsets.</p>
@@ -682,7 +682,7 @@ export const SettingsPage: React.FC = () => {
           </section>
 
           {/* Action Footer */}
-          <div className="fu-card p-4 flex flex-wrap items-center justify-between gap-4 border border-border shadow-xs">
+          <div className="fu-card p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 border border-border shadow-xs">
             <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
               {calculateDiffs().length > 0 ? (
                 <>
@@ -728,7 +728,7 @@ export const SettingsPage: React.FC = () => {
       {activeTab === 'account' && (
         <div className="space-y-6">
           {/* Account Details Card */}
-          <div className="fu-card p-6">
+          <div className="fu-card p-5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-border mb-5">
               <div className="flex items-center gap-3.5 min-w-0">
                 <div aria-hidden="true" className="shrink-0 w-12 h-12 rounded-xl bg-brand/10 border border-brand/20 flex items-center justify-center text-brand font-bold text-lg shadow-xs">
@@ -761,7 +761,7 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           {/* Edit Profile Name Form */}
-          <div className="fu-card p-6">
+          <div className="fu-card p-5 sm:p-6">
             <div className="flex items-start justify-between gap-4 pb-4 mb-5 border-b border-border">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-lg bg-brand/10 border border-brand/20 flex items-center justify-center text-brand shrink-0">
@@ -782,7 +782,7 @@ export const SettingsPage: React.FC = () => {
             )}
 
             {profileError && (
-              <div role="alert" className="mb-4 p-3.5 bg-red-500/10 border border-red-500/20 rounded-lg flex items-center gap-2.5 text-red-800 dark:text-red-300 text-sm font-medium">
+              <div role="alert" className="mb-4 p-4 bg-red-500/10 border border-red-500/20 rounded-lg flex items-center gap-2.5 text-red-800 dark:text-red-300 text-sm font-medium">
                 <AlertTriangle aria-hidden="true" className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
                 <span>{profileError}</span>
               </div>
@@ -819,7 +819,7 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           {/* Change Password Form */}
-          <div className="fu-card p-6">
+          <div className="fu-card p-5 sm:p-6">
             <div className="flex items-start justify-between gap-4 pb-4 mb-5 border-b border-border">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
@@ -840,7 +840,7 @@ export const SettingsPage: React.FC = () => {
             )}
 
             {passwordError && (
-              <div role="alert" className="mb-4 p-3.5 bg-red-500/10 border border-red-500/20 rounded-lg flex items-center gap-2.5 text-red-800 dark:text-red-300 text-sm font-medium">
+              <div role="alert" className="mb-4 p-4 bg-red-500/10 border border-red-500/20 rounded-lg flex items-center gap-2.5 text-red-800 dark:text-red-300 text-sm font-medium">
                 <AlertTriangle aria-hidden="true" className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
                 <span>{passwordError}</span>
               </div>
@@ -937,7 +937,7 @@ export const SettingsPage: React.FC = () => {
       {/* ========================================================================= */}
       {canManage && activeTab === 'backups' && (
         <div className="space-y-6">
-          <div className="fu-card p-6">
+          <div className="fu-card p-5 sm:p-6">
             <div className="section-header pb-4 mb-5 border-b border-border">
               <div className="flex items-start gap-3 min-w-0">
                 <div className="w-9 h-9 rounded-lg bg-brand/10 border border-brand/20 flex items-center justify-center text-brand shrink-0 mt-0.5">
@@ -983,7 +983,7 @@ export const SettingsPage: React.FC = () => {
             )}
             {downloadingBackup && <p role="status" className="mt-4 text-slate-600 [overflow-wrap:anywhere]">Downloading {downloadingBackup}…</p>}
             {backupSuccess && (
-              <div role="status" className="mt-4 p-3 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center gap-2 text-emerald-800 text-sm font-medium">
+              <div role="status" className="mt-4 p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center gap-2.5 text-emerald-800 text-sm font-medium">
                 <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>New database backup snapshot created successfully!</span>
               </div>
@@ -1069,8 +1069,8 @@ export const SettingsPage: React.FC = () => {
             </div>
           )}
 
-          <div className="fu-card p-6 space-y-6">
-            <div className="flex items-start justify-between gap-4 pb-4 border-b border-border">
+          <div className="fu-card p-5 sm:p-6">
+            <div className="flex items-start justify-between gap-4 pb-4 mb-5 border-b border-border">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-lg bg-brand/10 border border-brand/20 flex items-center justify-center text-brand shrink-0">
                   <Sliders aria-hidden="true" className="w-4 h-4" />
@@ -1082,6 +1082,7 @@ export const SettingsPage: React.FC = () => {
               </div>
             </div>
 
+            <div className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {/* Polling Interval */}
               <div className="p-4 rounded-lg bg-muted/30 border border-border/80 space-y-2.5">
@@ -1161,6 +1162,7 @@ export const SettingsPage: React.FC = () => {
                   Comfortable
                 </button>
               </div>
+            </div>
             </div>
           </div>
 
