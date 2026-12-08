@@ -1,0 +1,1579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OvaLens Hatchery DBMS — Presentation</title>
+<style>
+  @font-face {
+    font-family: 'IBM Plex Sans';
+    src: url('assets/fonts/ibm-plex-sans-latin-400.woff2') format('woff2');
+    font-weight: 400; font-style: normal; font-display: swap;
+  }
+  @font-face {
+    font-family: 'IBM Plex Sans';
+    src: url('assets/fonts/ibm-plex-sans-latin-500.woff2') format('woff2');
+    font-weight: 500; font-style: normal; font-display: swap;
+  }
+  @font-face {
+    font-family: 'IBM Plex Sans';
+    src: url('assets/fonts/ibm-plex-sans-latin-600.woff2') format('woff2');
+    font-weight: 600; font-style: normal; font-display: swap;
+  }
+  @font-face {
+    font-family: 'IBM Plex Sans';
+    src: url('assets/fonts/ibm-plex-sans-latin-700.woff2') format('woff2');
+    font-weight: 700; font-style: normal; font-display: swap;
+  }
+
+  :root {
+    --maroon: #800000;
+    --green: #357a38;
+    --navy: #1e3a8a;
+    --amber: #b45309;
+    --red: #dc2626;
+    --stage-bg: #e2e8f0;
+    --surface: #ffffff;
+    --subtle: #f8fafc;
+    --ink: #0f172a;
+    --ink-2: #475569;
+    --ink-3: #64748b;
+    --rule: #e2e8f0;
+    --rule-strong: #cbd5e1;
+    --code-bg: #0f172a;
+    --code-ink: #e2e8f0;
+  }
+
+  * { box-sizing: border-box; }
+  ::selection { background: #800000; color: #ffffff; }
+
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: var(--stage-bg);
+    color: var(--ink);
+    font-family: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Presenter Bar */
+  .toolbar {
+    position: fixed; top: 0; left: 0; right: 0; height: 44px;
+    background: #ffffff; border-bottom: 1px solid var(--rule);
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 20px; z-index: 100;
+  }
+  .toolbar-brand {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 13px; font-weight: 600; color: var(--ink);
+  }
+  .toolbar-sub { font-weight: 400; color: var(--ink-2); }
+  .toolbar-actions { display: flex; align-items: center; gap: 6px; }
+  .btn {
+    background: #ffffff; color: var(--ink);
+    border: 1px solid var(--rule-strong); border-radius: 6px;
+    padding: 5px 11px; font-family: inherit; font-size: 12px; font-weight: 500;
+    cursor: pointer; transition: background 0.12s ease, border-color 0.12s ease;
+  }
+  .btn:hover { background: var(--subtle); border-color: #94a3b8; }
+  .btn:focus-visible { outline: 2px solid var(--maroon); outline-offset: 2px; }
+  .btn.active { background: var(--maroon); color: #ffffff; border-color: var(--maroon); }
+  .slide-counter { font-size: 12px; font-weight: 500; color: var(--ink-2); min-width: 52px; text-align: center; }
+
+  /* Stage */
+  .stage {
+    position: fixed; top: 44px; left: 0; right: 0; bottom: 0;
+    display: flex; align-items: center; justify-content: center;
+    padding: 20px 28px;
+  }
+  .deck-frame {
+    width: min(1280px, 100%);
+    height: min(720px, calc(100vh - 84px));
+    aspect-ratio: 16 / 9;
+    position: relative;
+  }
+
+  .slide {
+    position: absolute; inset: 0;
+    background: var(--surface);
+    border: 1px solid var(--rule-strong);
+    border-radius: 6px;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+    display: none; flex-direction: column; overflow: hidden;
+  }
+  .slide.active { display: flex; }
+  .slide-accent { height: 3px; background: var(--maroon); flex-shrink: 0; }
+
+  .slide-header {
+    padding: 26px 48px 16px;
+    border-bottom: 1px solid var(--rule);
+    display: flex; align-items: baseline; justify-content: space-between; gap: 24px;
+    flex-shrink: 0;
+  }
+  .slide-header h2 {
+    margin: 0;
+    font-size: 28px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.15;
+    color: var(--ink);
+  }
+  .header-meta { font-size: 13px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+
+  .slide-body {
+    flex: 1;
+    padding: 24px 48px 20px;
+    display: flex; flex-direction: column; gap: 20px;
+    min-height: 0; overflow: hidden;
+  }
+
+  .slide-footer {
+    padding: 10px 48px;
+    border-top: 1px solid var(--rule);
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12px; color: var(--ink-3);
+    flex-shrink: 0;
+  }
+
+  /* Cover */
+  .cover-body {
+    flex: 1; padding: 48px 56px 40px;
+    display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .cover-top {
+    display: flex; align-items: center; justify-content: space-between;
+    padding-bottom: 24px; border-bottom: 1px solid var(--rule);
+  }
+  .cover-brand { display: flex; align-items: center; gap: 14px; }
+  .cover-brand-title { font-size: 14px; font-weight: 600; color: var(--ink); line-height: 1.3; }
+  .cover-brand-sub { display: block; font-size: 13px; font-weight: 400; color: var(--ink-2); }
+  .cover-main { max-width: 860px; }
+  .cover-main h1 {
+    margin: 0 0 16px; font-size: 48px; font-weight: 700;
+    letter-spacing: -0.035em; line-height: 1.08; color: var(--ink);
+  }
+  .cover-lead { margin: 0; font-size: 19px; line-height: 1.5; color: var(--ink-2); max-width: 720px; }
+  .cover-bottom {
+    border-top: 1px solid var(--rule); padding-top: 22px;
+    display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 28px; font-size: 14px;
+  }
+  .meta-lbl {
+    font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em;
+    color: var(--ink-3); margin-bottom: 5px;
+  }
+  .meta-val { color: var(--ink); font-weight: 500; line-height: 1.5; }
+
+  /* Layout Helpers */
+  .cols-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 36px; min-height: 0; }
+  .cols-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; min-height: 0; }
+  .cols-split { display: grid; grid-template-columns: 1.2fr 1fr; gap: 32px; min-height: 0; }
+  .col-rule { border-left: 1px solid var(--rule); padding-left: 28px; }
+
+  .lead-note { font-size: 15px; line-height: 1.5; color: var(--ink-2); margin: 0; }
+
+  .sec-head {
+    font-size: 14px; font-weight: 700; color: var(--ink);
+    margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1.5px solid var(--ink);
+    display: flex; justify-content: space-between; align-items: baseline;
+  }
+  .sec-sub { font-size: 12px; font-weight: 500; color: var(--ink-2); }
+
+  /* Clean List Rows (No dense cramped tables) */
+  .row-list { display: flex; flex-direction: column; }
+  .row-item {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 14px;
+    padding: 9px 0; border-bottom: 1px solid var(--rule);
+    font-size: 14px;
+  }
+  .row-item:last-child { border-bottom: none; }
+  .row-name { font-weight: 600; color: var(--ink); }
+  .row-desc { font-size: 13px; color: var(--ink-2); margin-top: 2px; line-height: 1.35; }
+  .row-num { font-weight: 700; font-size: 15px; white-space: nowrap; }
+
+  table.simple { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  table.simple th {
+    text-align: left; padding: 8px 10px; font-size: 11.5px; font-weight: 600;
+    text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-2);
+    border-bottom: 1.5px solid var(--ink);
+  }
+  table.simple td {
+    padding: 8px 10px; border-bottom: 1px solid var(--rule);
+    vertical-align: middle; line-height: 1.35;
+  }
+  table.simple tr:last-child td { border-bottom: none; }
+  table.simple .num { text-align: right; font-weight: 600; }
+
+  code {
+    font-family: "Cascadia Code", "Consolas", monospace;
+    font-size: 12.5px; color: var(--ink); background: #f1f5f9;
+    padding: 1px 5px; border-radius: 3px;
+  }
+  pre.sql-code {
+    margin: 0; align-self: start;
+    background: var(--code-bg); color: var(--code-ink);
+    padding: 14px 16px; border-radius: 6px;
+    font-family: "Cascadia Code", "Consolas", monospace;
+    font-size: 12.5px; line-height: 1.5; overflow: auto;
+  }
+  .kw { color: #93c5fd; font-weight: 600; }
+  .fn { color: #86efac; }
+  .str { color: #fcd34d; }
+  .cm { color: #94a3b8; }
+
+  .c-maroon { color: var(--maroon); }
+  .c-navy   { color: var(--navy); }
+  .c-green  { color: var(--green); }
+  .c-amber  { color: var(--amber); }
+  .c-red    { color: var(--red); }
+
+  ul.clean-list { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.55; color: var(--ink); }
+  ul.clean-list li + li { margin-top: 7px; }
+
+  .bar-val { paint-order: stroke; stroke: #ffffff; stroke-width: 4px; stroke-linejoin: round; }
+
+  /* Interactive ERD */
+  .erd-toolbar {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12.5px; color: var(--ink-2); gap: 12px;
+  }
+  .erd-legend { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; }
+  .erd-stage {
+    flex: 1; border: 1px solid var(--rule); border-radius: 6px;
+    background: #ffffff; overflow: hidden; min-height: 0;
+  }
+  .erd-stage svg { width: 100%; height: 100%; display: block; }
+  .erd-inspector {
+    border-top: 1px solid var(--rule); padding-top: 10px;
+    font-size: 13px; color: var(--ink);
+    display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-shrink: 0;
+  }
+  .erd-node { cursor: pointer; transition: opacity 0.14s ease; }
+  .erd-edge { transition: opacity 0.14s ease; }
+  .erd-edge text { paint-order: stroke; stroke: #ffffff; stroke-width: 4px; stroke-linejoin: round; }
+  .dimmed { opacity: 0.16; }
+
+  /* Full Attribute Modal */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(15, 23, 42, 0.8);
+    z-index: 200; display: none; align-items: center; justify-content: center; padding: 24px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal-sheet {
+    background: #ffffff; width: min(1360px, 96vw); height: min(840px, 92vh);
+    border-radius: 8px; display: flex; flex-direction: column; overflow: hidden;
+  }
+  .modal-head {
+    padding: 12px 18px; border-bottom: 1px solid var(--rule);
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 13px; font-weight: 600;
+  }
+  .modal-body { flex: 1; padding: 14px; overflow: auto; }
+
+  /* Speaker Notes */
+  .notes-drawer {
+    position: fixed; left: 28px; right: 28px; bottom: 16px; max-width: 1280px; margin: 0 auto;
+    background: #0f172a; color: #f8fafc; border-radius: 6px; padding: 14px 18px;
+    font-size: 13.5px; line-height: 1.5; z-index: 120; display: none;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.28);
+  }
+  .notes-drawer.open { display: block; }
+  .notes-head { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: #fca5a5; margin-bottom: 4px; }
+
+  /* Slide Overview Grid */
+  .overview-overlay {
+    position: fixed; inset: 44px 0 0 0; background: rgba(248, 250, 252, 0.98);
+    z-index: 150; display: none; padding: 28px 40px; overflow-y: auto;
+  }
+  .overview-overlay.open { display: block; }
+  .overview-grid { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .overview-item {
+    background: #ffffff; border: 1px solid var(--rule-strong); border-radius: 6px;
+    padding: 14px; text-align: left; cursor: pointer; font-family: inherit;
+  }
+  .overview-item:hover { border-color: var(--ink); }
+  .overview-item.current { border-color: var(--maroon); box-shadow: inset 0 0 0 1px var(--maroon); }
+  .overview-num { font-size: 11px; font-weight: 600; color: var(--maroon); }
+  .overview-title { font-size: 14px; font-weight: 700; color: var(--ink); margin: 4px 0; }
+  .overview-desc { font-size: 12px; color: var(--ink-2); line-height: 1.35; }
+
+  /* Print-to-PDF */
+  @page { size: 13.333in 7.5in; margin: 0; }
+  @media print {
+    html, body { background: #ffffff; height: auto; }
+    .toolbar, .notes-drawer, .overview-overlay, .modal-backdrop, .no-print { display: none !important; }
+    .stage { position: static; padding: 0; display: block; }
+    .deck-frame { width: 13.333in; height: auto; aspect-ratio: auto; }
+    .slide {
+      position: relative; display: flex !important;
+      width: 13.333in; height: 7.5in; border: none; border-radius: 0; box-shadow: none;
+      page-break-after: always; break-after: page;
+    }
+  }
+</style>
+</head>
+<body>
+
+<header class="toolbar">
+  <div class="toolbar-brand">
+    <svg width="20" height="20" viewBox="490 430 630 650" aria-hidden="true">
+      <path fill="#800000" d="M 984.917969 750 C 1007.976562 914.074219 905.683594 1050 749.976562 1050 C 594.273438 1050 491.980469 914.074219 515.039062 750 C 538.097656 585.925781 639.6875 450 749.976562 450 C 860.269531 450 961.859375 585.925781 984.917969 750 Z"/>
+      <path fill="#ffffff" d="M 561.039062 812.289062 C 575.492188 917.765625 672.710938 991.550781 778.175781 977.097656 C 821.429688 971.171875 859.351562 951.316406 888.042969 922.683594 L 898.957031 930.96875 C 894.28125 941.195312 897.117188 953.652344 906.445312 960.742188 L 1025.324219 1050.949219 C 1036.136719 1059.15625 1051.554688 1057.042969 1059.761719 1046.230469 L 1085.320312 1012.550781 C 1093.527344 1001.738281 1091.417969 986.320312 1080.601562 978.113281 L 961.734375 887.894531 C 952.394531 880.808594 939.644531 881.433594 931.042969 888.691406 L 920.128906 880.410156 C 939.988281 845.074219 948.910156 803.210938 942.980469 759.953125 C 928.527344 654.480469 831.3125 580.703125 725.847656 595.152344 C 620.382812 609.605469 546.585938 706.824219 561.039062 812.289062 Z M 850.421875 656.449219 C 885.054688 682.738281 907.378906 720.945312 913.285156 764.023438 C 919.1875 807.101562 907.960938 849.90625 881.675781 884.539062 C 855.390625 919.171875 817.183594 941.496094 774.105469 947.402344 C 731.027344 953.304688 688.222656 942.082031 653.589844 915.792969 C 618.953125 889.507812 596.628906 851.300781 590.726562 808.222656 C 584.824219 765.144531 596.046875 722.339844 622.332031 687.707031 C 648.621094 653.070312 686.828125 630.746094 729.90625 624.84375 C 772.984375 618.941406 815.789062 630.164062 850.421875 656.449219 Z"/>
+    </svg>
+    <span>OvaLens Hatchery DBMS</span>
+    <span class="toolbar-sub">Foundation University</span>
+  </div>
+  <div class="toolbar-actions">
+    <button class="btn" id="btnPrev" aria-label="Previous slide">Prev</button>
+    <span class="slide-counter" id="slideCounter">1 / 12</span>
+    <button class="btn" id="btnNext" aria-label="Next slide">Next</button>
+    <button class="btn" id="btnGrid" aria-label="Toggle overview">Grid</button>
+    <button class="btn" id="btnNotes" aria-label="Toggle speaker notes">Notes</button>
+    <button class="btn" id="btnPrint" aria-label="Export PDF">PDF</button>
+    <button class="btn" id="btnFull" aria-label="Fullscreen">Fullscreen</button>
+  </div>
+</header>
+
+<main class="stage">
+  <div class="deck-frame" id="deck">
+
+    <!-- SLIDE 1: COVER -->
+    <section class="slide active" data-title="OvaLens Hatchery Database" data-notes="Welcome the panel. Introduce Team DevIn (Ryle, Olsen, Neil) from Foundation University CCS. Explain that ovalens_hatchery_db models our real duck egg candling capstone in MariaDB 10.4.32, passing all 9 automated verification tests.">
+      <div class="slide-accent"></div>
+      <div class="cover-body">
+        <div class="cover-top">
+          <div class="cover-brand">
+            <svg width="42" height="42" viewBox="490 430 630 650" aria-label="OvaLens mark">
+              <path fill="#800000" d="M 984.917969 750 C 1007.976562 914.074219 905.683594 1050 749.976562 1050 C 594.273438 1050 491.980469 914.074219 515.039062 750 C 538.097656 585.925781 639.6875 450 749.976562 450 C 860.269531 450 961.859375 585.925781 984.917969 750 Z"/>
+              <path fill="#f8f8f8" d="M 561.039062 812.289062 C 575.492188 917.765625 672.710938 991.550781 778.175781 977.097656 C 821.429688 971.171875 859.351562 951.316406 888.042969 922.683594 L 898.957031 930.96875 C 894.28125 941.195312 897.117188 953.652344 906.445312 960.742188 L 1025.324219 1050.949219 C 1036.136719 1059.15625 1051.554688 1057.042969 1059.761719 1046.230469 L 1085.320312 1012.550781 C 1093.527344 1001.738281 1091.417969 986.320312 1080.601562 978.113281 L 961.734375 887.894531 C 952.394531 880.808594 939.644531 881.433594 931.042969 888.691406 L 920.128906 880.410156 C 939.988281 845.074219 948.910156 803.210938 942.980469 759.953125 C 928.527344 654.480469 831.3125 580.703125 725.847656 595.152344 C 620.382812 609.605469 546.585938 706.824219 561.039062 812.289062 Z M 850.421875 656.449219 C 885.054688 682.738281 907.378906 720.945312 913.285156 764.023438 C 919.1875 807.101562 907.960938 849.90625 881.675781 884.539062 C 855.390625 919.171875 817.183594 941.496094 774.105469 947.402344 C 731.027344 953.304688 688.222656 942.082031 653.589844 915.792969 C 618.953125 889.507812 596.628906 851.300781 590.726562 808.222656 C 584.824219 765.144531 596.046875 722.339844 622.332031 687.707031 C 648.621094 653.070312 686.828125 630.746094 729.90625 624.84375 C 772.984375 618.941406 815.789062 630.164062 850.421875 656.449219 Z"/>
+              <path fill="#f8f8f8" d="M 625.167969 781.957031 C 635.726562 780.511719 644.621094 790.265625 643.085938 800.277344 C 641.550781 810.289062 631.796875 815.117188 621.792969 812.71875 C 611.789062 810.320312 609.261719 799.210938 611.582031 795.246094 C 613.902344 791.28125 619.621094 782.71875 625.167969 781.957031 Z"/>
+              <path fill="#f8f8f8" d="M 624.152344 840.117188 C 624.765625 841.859375 639.746094 883.140625 682.605469 908.378906 C 690.449219 913 700.554688 910.386719 705.164062 902.535156 C 709.621094 894.945312 706.648438 884.28125 699.324219 879.976562 C 667.289062 861.117188 655.433594 829.703125 655.195312 829.078125 C 652.140625 820.546875 642.746094 816.074219 634.1875 819.09375 C 625.609375 822.125 621.101562 831.542969 624.144531 840.121094 Z"/>
+              <path fill="#800000" d="M 745.765625 758.308594 C 736.457031 767.617188 736.457031 782.761719 745.765625 792.070312 C 755.078125 801.382812 770.226562 801.382812 779.535156 792.074219 C 788.84375 782.765625 788.84375 767.613281 779.535156 758.304688 C 770.226562 748.992188 755.078125 748.996094 745.765625 758.308594 Z"/>
+            </svg>
+            <div class="cover-brand-title">
+              Foundation University
+              <span class="cover-brand-sub">College of Computer Studies · DBMS Capstone Final Output</span>
+            </div>
+          </div>
+          <span class="header-meta"><code>ovalens_hatchery_db</code></span>
+        </div>
+
+        <div class="cover-main">
+          <h1>OvaLens Hatchery Database Implementation</h1>
+          <p class="cover-lead">
+            A 15-table 3NF relational database built in MariaDB 10.4.32 to track duck egg sourcing, Day-10 automated candling, QA review overrides, and commercial harvest sales.
+          </p>
+        </div>
+
+        <div class="cover-bottom">
+          <div>
+            <div class="meta-lbl">Team DevIn Presenters</div>
+            <div class="meta-val">Ryle Anthony Gabotero M.<br>Olsen Nathaniel Cafino · Neil Allen Faburada</div>
+          </div>
+          <div>
+            <div class="meta-lbl">Database Scope</div>
+            <div class="meta-val">15 Tables · 17 Foreign Keys<br>7 Views · 8 Procedures · 7 Triggers</div>
+          </div>
+          <div>
+            <div class="meta-lbl">Verification</div>
+            <div class="meta-val">MariaDB 10.4.32 (InnoDB)<br>9 / 9 Automated Tests Passing</div>
+          </div>
+        </div>
+      </div>
+      <div class="slide-footer">
+        <span>Branch <code>main-db_schema</code> · <code>docs/dbms_capstone/</code></span>
+        <span>1 / 12</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 2: HOW DATA FLOWS (SIMPLE VISUAL PIPELINE) -->
+    <section class="slide" data-title="How Hatchery Data Flows" data-notes="Tell the story in plain terms before diving into schema details: farms supply Itik Pinas eggs into incubators, Day-10 candling sorts FERTILE vs INFERTILE eggs and flags low confidence for QA review, and buyers purchase Penoy salvage or day-old ducklings.">
+      <div class="slide-accent"></div>
+      <div class="slide-header">
+        <h2>How Hatchery Data Flows Through the System</h2>
+        <span class="header-meta">Real-World Domain</span>
+      </div>
+      <div class="slide-body" style="justify-content: space-between;">
+        <p class="lead-note">Every table maps to one step in a 28-day <em>Itik Pinas</em> duck hatchery cycle — from farm delivery to commercial harvest.</p>
+
+        <svg viewBox="0 0 1160 280" style="width:100%; height:290px;">
+          <defs>
+            <marker id="arr1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0,1 L9,5 L0,9 z" fill="#475569"/>
+            </marker>
+          </defs>
+
+          <!-- Step 1 -->
+          <rect x="6" y="14" width="246" height="236" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>
+          <line x1="6" y1="15.5" x2="252" y2="15.5" stroke="#800000" stroke-width="3.5"/>
+          <text x="22" y="46" font-size="16" font-weight="700" fill="#800000">1. Setup &amp; Sourcing</text>
+          <text x="22" y="74" font-size="13.5" fill="#0f172a">Who supplies &amp; runs the hatchery</text>
+          <text x="22" y="112" font-size="13" font-weight="600" fill="#0f172a">• 8 Breeder Farms</text>
+          <text x="22" y="138" font-size="13" font-weight="600" fill="#0f172a">• 7 Duck Breeds</text>
+          <text x="22" y="164" font-size="13" font-weight="600" fill="#0f172a">• 10 Incubators</text>
+          <text x="22" y="190" font-size="13" font-weight="600" fill="#0f172a">• 12 Staff Accounts</text>
+          <text x="22" y="228" font-size="12" fill="#475569">Loaded on Day 0 into batches</text>
+
+          <line x1="256" y1="132" x2="296" y2="132" stroke="#475569" stroke-width="2" marker-end="url(#arr1)"/>
+
+          <!-- Step 2 -->
+          <rect x="304" y="14" width="246" height="236" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>
+          <line x1="304" y1="15.5" x2="550" y2="15.5" stroke="#1e3a8a" stroke-width="3.5"/>
+          <text x="320" y="46" font-size="16" font-weight="700" fill="#1e3a8a">2. Day-10 Candling</text>
+          <text x="320" y="74" font-size="13.5" fill="#0f172a">Eggs pass the optical conveyor</text>
+          <text x="320" y="112" font-size="13" font-weight="600" fill="#0f172a">• 24 Egg Batches</text>
+          <text x="320" y="138" font-size="13" font-weight="600" fill="#0f172a">• 6 Edge Sorting Rigs</text>
+          <text x="320" y="164" font-size="13" font-weight="600" fill="#0f172a">• 25 Candling Sessions</text>
+          <text x="320" y="190" font-size="13" font-weight="600" fill="#0f172a">• Staff Shifts Assigned</text>
+          <text x="320" y="228" font-size="12" fill="#475569">Trigger enforces Day-10 check</text>
+
+          <line x1="554" y1="132" x2="594" y2="132" stroke="#475569" stroke-width="2" marker-end="url(#arr1)"/>
+
+          <!-- Step 3 -->
+          <rect x="602" y="14" width="250" height="236" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>
+          <line x1="602" y1="15.5" x2="852" y2="15.5" stroke="#b45309" stroke-width="3.5"/>
+          <text x="618" y="46" font-size="16" font-weight="700" fill="#b45309">3. Scan &amp; QA Review</text>
+          <text x="618" y="74" font-size="13.5" fill="#0f172a">AI classifies &amp; routes each egg</text>
+          <text x="618" y="112" font-size="13" font-weight="600" fill="#357a38">• FERTILE → ACCEPT</text>
+          <text x="618" y="138" font-size="13" font-weight="600" fill="#dc2626">• INFERTILE → REJECT</text>
+          <text x="618" y="164" font-size="13" font-weight="600" fill="#b45309">• Conf &lt; 0.70 → REVIEW</text>
+          <text x="618" y="190" font-size="13" font-weight="600" fill="#0f172a">• QA Overrides Logged</text>
+          <text x="618" y="228" font-size="12" fill="#475569">30 scans + 79 marker boxes</text>
+
+          <line x1="856" y1="132" x2="896" y2="132" stroke="#475569" stroke-width="2" marker-end="url(#arr1)"/>
+
+          <!-- Step 4 -->
+          <rect x="904" y="14" width="248" height="236" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>
+          <line x1="904" y1="15.5" x2="1152" y2="15.5" stroke="#357a38" stroke-width="3.5"/>
+          <text x="920" y="46" font-size="16" font-weight="700" fill="#357a38">4. Sales &amp; Salvage</text>
+          <text x="920" y="74" font-size="13.5" fill="#0f172a">Two commercial output streams</text>
+          <text x="920" y="112" font-size="13" font-weight="600" fill="#0f172a">• 10 Commercial Buyers</text>
+          <text x="920" y="138" font-size="13" font-weight="600" fill="#0f172a">• 22 Harvest Orders</text>
+          <text x="920" y="164" font-size="13" font-weight="600" fill="#0f172a">• Day-10 Penoy @ ₱14</text>
+          <text x="920" y="190" font-size="13" font-weight="600" fill="#0f172a">• Day-28 Ducklings @ ₱38–45</text>
+          <text x="920" y="228" font-size="12" fill="#475569">75 batch-to-order allocations</text>
+        </svg>
+
+        <div style="border-top:1px solid var(--rule); padding-top:12px; display:flex; justify-content:space-between; font-size:13.5px; color:var(--ink-2);">
+          <span><strong>Why early culling matters:</strong> Removing infertile eggs at Day 10 recovers ₱14 per <em>Penoy</em> egg and saves ~0.20 kWh of incubator power.</span>
+          <span>Target Breeds: <code>ITIM</code> · <code>KHAKI</code> · <code>KAYUMANGGI</code></span>
+        </div>
+      </div>
+      <div class="slide-footer">
+        <span>OvaLens Hatchery DBMS · Foundation University</span>
+        <span>2 / 12</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 3: REQUIRED SCHEMA AT A GLANCE -->
+    <section class="slide" data-title="Required Schema (15 Tables)" data-notes="Point out the three required table tiers clearly: 7 Independent Parent tables (6–12 rows), 5 Dependent Child tables (22–30 rows), and 3 Associative M:N tables (81, 79, 75 rows). Keep explanations crisp.">
+      <div class="slide-accent"></div>
+      <div class="slide-header">
+        <h2>Required Schema: 15 Tables Organized in Three Tiers</h2>
+        <span class="header-meta">InnoDB · Strict 3NF</span>
+      </div>
+      <div class="slide-body">
+        <div class="cols-3" style="flex: 1;">
+          <!-- Parent -->
+          <div>
+            <div class="sec-head"><span class="c-maroon">7 Parent Tables</span><span class="sec-sub">Rule: 5–50 rows</span></div>
+            <div class="row-list">
+              <div class="row-item"><div><div class="row-name"><code>users</code></div><div class="row-desc">Staff accounts &amp; roles</div></div><span class="row-num c-maroon">12</span></div>
+              <div class="row-item"><div><div class="row-name"><code>incubators</code></div><div class="row-desc">Setter &amp; hatcher units</div></div><span class="row-num c-maroon">10</span></div>
+              <div class="row-item"><div><div class="row-name"><code>buyers</code></div><div class="row-desc">Penoy &amp; duckling clients</div></div><span class="row-num c-maroon">10</span></div>
+              <div class="row-item"><div><div class="row-name"><code>breeder_farms</code></div><div class="row-desc">Negros supplier farms</div></div><span class="row-num c-maroon">8</span></div>
+              <div class="row-item"><div><div class="row-name"><code>candling_anomaly_types</code></div><div class="row-desc">Optical &amp; shell markers</div></div><span class="row-num c-maroon">8</span></div>
+              <div class="row-item"><div><div class="row-name"><code>duck_breeds</code></div><div class="row-desc">Incubation days &amp; prices</div></div><span class="row-num c-maroon">7</span></div>
+              <div class="row-item"><div><div class="row-name"><code>edge_devices</code></div><div class="row-desc">Optical conveyor rigs</div></div><span class="row-num c-maroon">6</span></div>
+            </div>
+          </div>
+
+          <!-- Child -->
+          <div class="col-rule">
+            <div class="sec-head"><span class="c-navy">5 Child Tables</span><span class="sec-sub">Rule: 20–30 rows</span></div>
+            <div class="row-list">
+              <div class="row-item"><div><div class="row-name"><code>egg_scans</code></div><div class="row-desc">Individual egg predictions &amp; overrides</div></div><span class="row-num c-navy">30</span></div>
+              <div class="row-item"><div><div class="row-name"><code>candling_sessions</code></div><div class="row-desc">Day-10 conveyor runs per batch</div></div><span class="row-num c-navy">25</span></div>
+              <div class="row-item"><div><div class="row-name"><code>audit_logs</code></div><div class="row-desc">22 seed + 3 trigger override logs</div></div><span class="row-num c-navy">25</span></div>
+              <div class="row-item"><div><div class="row-name"><code>batches</code></div><div class="row-desc">28-day incubation egg lots</div></div><span class="row-num c-navy">24</span></div>
+              <div class="row-item"><div><div class="row-name"><code>harvest_orders</code></div><div class="row-desc">Commercial orders &amp; payment state</div></div><span class="row-num c-navy">22</span></div>
+            </div>
+          </div>
+
+          <!-- Associative -->
+          <div class="col-rule">
+            <div class="sec-head"><span class="c-green">3 Associative M:N Tables</span><span class="sec-sub">1:15, 2:10, 3:20, 4:18</span></div>
+            <div class="row-list">
+              <div class="row-item">
+                <div>
+                  <div class="row-name"><code>session_operator_assignments</code></div>
+                  <div class="row-desc"><code>users ↔ candling_sessions</code><br>PK: <code>(session_id, user_id)</code></div>
+                </div>
+                <span class="row-num c-green">81</span>
+              </div>
+              <div class="row-item">
+                <div>
+                  <div class="row-name"><code>scan_anomaly_detections</code></div>
+                  <div class="row-desc"><code>egg_scans ↔ anomaly_types</code><br>PK: <code>(scan_id, anomaly_type_id)</code></div>
+                </div>
+                <span class="row-num c-green">79</span>
+              </div>
+              <div class="row-item">
+                <div>
+                  <div class="row-name"><code>batch_order_allocations</code></div>
+                  <div class="row-desc"><code>batches ↔ harvest_orders</code><br>PK: <code>(order_id, batch_id, product_type)</code></div>
+                </div>
+                <span class="row-num c-green">75</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="slide-footer">
+        <span>Full column dictionary: <code>DATABASE_OBJECT_DOCUMENTATION.md</code></span>
+        <span>3 / 12</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 4: NORMALIZATION MADE VISUAL -->
+    <section class="slide" data-title="Normalization (1NF → 2NF → 3NF)" data-notes="Explain normalization visually in three clear steps: 1NF removes array columns, 2NF attaches attributes only to the full composite key, and 3NF removes batch_id from egg_scans and derived totals from candling_sessions.">
+      <div class="slide-accent"></div>
+      <div class="slide-header">
+        <h2>How We Normalized the Schema to Third Normal Form (3NF)</h2>
+        <span class="header-meta">1NF → 2NF → 3NF</span>
+      </div>
+      <div class="slide-body" style="justify-content: center;">
+        <svg viewBox="0 0 1140 430" style="width:100%; height:440px;">
+          <defs>
+            <marker id="nArr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0,1 L9,5 L0,9 z" fill="#357a38"/>
+            </marker>
+          </defs>
+
+          <!-- ROW 1: 1NF -->
+          <rect x="6" y="10" width="1128" height="122" rx="6" fill="#f8fafc" stroke="#e2e8f0"/>
+          <text x="26" y="42" font-size="16" font-weight="700" fill="#800000">1NF · One Value Per Cell</text>
+          <text x="26" y="66" font-size="13" fill="#475569">Remove repeating arrays and</text>
+          <text x="26" y="84" font-size="13" fill="#475569">multi-person text lists</text>
+
+          <rect x="330" y="26" width="320" height="88" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
+          <text x="346" y="48" font-size="12" font-weight="700" fill="#dc2626">BEFORE (Unnormalized)</text>
+          <text x="346" y="72" font-size="12.5" font-family="Cascadia Code, Consolas, monospace" fill="#0f172a">egg_scan.detections = [box1, box2]</text>
+          <text x="346" y="94" font-size="12.5" font-family="Cascadia Code, Consolas, monospace" fill="#0f172a">session.staff = "Pedro, Marco, QA"</text>
+
+          <line x1="664" y1="70" x2="722" y2="70" stroke="#357a38" stroke-width="2.2" marker-end="url(#nArr)"/>
+
+          <rect x="734" y="26" width="380" height="88" rx="4" fill="#ffffff" stroke="#357a38" stroke-width="1.5"/>
+          <text x="750" y="48" font-size="12" font-weight="700" fill="#357a38">AFTER (Atomic Junction Rows)</text>
+          <text x="750" y="72" font-size="12.5" font-family="Cascadia Code, Consolas, monospace" fill="#0f172a">scan_anomaly_detections (1 row / marker)</text>
+          <text x="750" y="94" font-size="12.5" font-family="Cascadia Code, Consolas, monospace" fill="#0f172a">session_operator_assignments (1 row / staff)</text>
+
+          <!-- ROW 2: 2NF -->
+          <rect x="6" y="152" width="1128" height="122" rx="6" fill="#f8fafc" stroke="#e2e8f0"/>
+          <text x="26" y="184" font-size="16" font-weight="700" fill="#1e3a8a">2NF · Whole-Key Dependencies</text>
+          <text x="26" y="208" font-size="13" fill="#475569">Attributes in junction tables depend</text>
+          <text x="26" y="226" font-size="13" fill="#475569">on ALL parts of the composite PK</text>
+
+          <rect x="330" y="168" width="320" height="88" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
+          <text x="346" y="190" font-size="12" font-weight="700" fill="#1e3a8a">COMPOSITE PRIMARY KEY</text>
+          <text x="346" y="214" font-size="12.5" font-family="Cascadia Code, Consolas, monospace" fill="#0f172a">(session_id, user_id)</text>
+          <text x="346" y="236" font-size="12.5" font-family="Cascadia Code, Consolas, monospace" fill="#0f172a">(order_id, batch_id, product_type)</text>
+
+          <line x1="664" y1="212" x2="722" y2="212" stroke="#357a38" stroke-width="2.2" marker-end="url(#nArr)"/>
+
+          <rect x="734" y="168" width="380" height="88" rx="4" fill="#ffffff" stroke="#357a38" stroke-width="1.5"/>
+          <text x="750" y="190" font-size="12" font-weight="700" fill="#357a38">STORED ON THE JUNCTION vs. PARENT</text>
+          <text x="750" y="214" font-size="12.5" fill="#0f172a"><tspan font-weight="600">Junction:</tspan> shift_role, minutes, quantity, price</text>
+          <text x="750" y="236" font-size="12.5" fill="#475569"><tspan font-weight="600">Parents:</tspan> full_name stays in users; dates in orders</text>
+
+          <!-- ROW 3: 3NF -->
+          <rect x="6" y="294" width="1128" height="122" rx="6" fill="#f8fafc" stroke="#e2e8f0"/>
+          <text x="26" y="326" font-size="16" font-weight="700" fill="#357a38">3NF · Zero Shortcuts or Rollups</text>
+          <text x="26" y="350" font-size="13" fill="#475569">Remove transitive links (A → B → C)</text>
+          <text x="26" y="368" font-size="13" fill="#475569">and computed summary columns</text>
+
+          <rect x="330" y="310" width="320" height="88" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
+          <text x="346" y="332" font-size="12" font-weight="700" fill="#dc2626">REMOVED REDUNDANT LINKS</text>
+          <text x="346" y="356" font-size="12.5" font-family="Cascadia Code, Consolas, monospace" fill="#dc2626" text-decoration="line-through">egg_scans.batch_id</text>
+          <text x="346" y="378" font-size="12.5" font-family="Cascadia Code, Consolas, monospace" fill="#dc2626" text-decoration="line-through">candling_sessions.total_scanned</text>
+
+          <line x1="664" y1="354" x2="722" y2="354" stroke="#357a38" stroke-width="2.2" marker-end="url(#nArr)"/>
+
+          <rect x="734" y="310" width="380" height="88" rx="4" fill="#ffffff" stroke="#357a38" stroke-width="1.5"/>
+          <text x="750" y="332" font-size="12" font-weight="700" fill="#357a38">DERIVED CLEANLY VIA JOINS &amp; VIEWS</text>
+          <text x="750" y="356" font-size="12.5" fill="#0f172a">scan → session → batch (via session_id FK)</text>
+          <text x="750" y="378" font-size="12.5" fill="#0f172a">Live totals &amp; avg latency via vw_session_scan_totals</text>
+        </svg>
+      </div>
+      <div class="slide-footer">
+        <span>Deleting or editing any scan immediately updates <code>vw_session_scan_totals</code> (verified live: <code>2 → 1 → 2</code>)</span>
+        <span>4 / 12</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 5: CLEAN VISUAL ERD (READABLE KEYS & RELATIONSHIPS + EXPANDABLE FULL ATTRIBUTE MODAL) -->
+    <section class="slide" data-title="Entity-Relationship Diagram" data-notes="This clean ERD shows all 15 entities, their primary/foreign keys, and all 17 cardinalities cleanly from across the room. Click any entity box to highlight its relationships, or click Full Attribute ERD to view all 110+ columns.">
+      <div class="slide-accent"></div>
+      <div class="slide-header">
+        <h2>Entity-Relationship Diagram (15 Entities · 17 Foreign Keys)</h2>
+        <div style="display:flex; gap:8px;" class="no-print">
+          <button class="btn" id="btnResetErd">Show All</button>
+          <button class="btn active" id="btnZoomErd">Full Attribute ERD</button>
+        </div>
+      </div>
+      <div class="slide-body" style="padding-top: 14px; padding-bottom: 12px; gap: 10px;">
+        <div class="erd-toolbar">
+          <div class="erd-legend">
+            <span><i class="dot" style="background:#800000;"></i>Parent (7)</span>
+            <span><i class="dot" style="background:#1e3a8a;"></i>Child (5)</span>
+            <span><i class="dot" style="background:#357a38;"></i>Associative M:N (3)</span>
+            <span>Solid line = Required FK (<code>1</code>) · Dashed = Optional FK (<code>0..1</code>)</span>
+          </div>
+          <span>Click any table to highlight its connections</span>
+        </div>
+
+        <div class="erd-stage" id="erdContainer"></div>
+
+        <div class="erd-inspector" id="erdInspector">
+          <span><strong>Click any entity box</strong> to trace its incoming/outgoing foreign keys and view its business role.</span>
+          <span style="color:var(--ink-2);">Full attribute PDF: <code>ovalens_dbms_erd.pdf</code></span>
+        </div>
+      </div>
+      <div class="slide-footer">
+        <span>Verified against <code>ovalens_dbms_complete_mysql.sql</code> &amp; <code>ovalens_dbms_3nf.dbml</code></span>
+        <span>5 / 12</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 6: HOW INTEGRITY RULES PROTECT DATA -->
+    <section class="slide" data-title="Foreign Keys & Integrity Checks" data-notes="Keep this simple: explain the three ways InnoDB protects our data when rows change or delete, plus the 4 main value rules (confidence floor, hatch count limit, session timestamps, unique cradle sequence).">
+      <div class="slide-accent"></div>
+      <div class="slide-header">
+        <h2>How Foreign Keys &amp; Check Rules Protect Data Integrity</h2>
+        <span class="header-meta">17 Foreign Keys · Storage-Level Checks</span>
+      </div>
+      <div class="slide-body">
+        <div class="cols-2" style="flex: 1;">
+          <div>
+            <div class="sec-head"><span>What Happens When a Parent Row Is Deleted?</span></div>
+            <div class="row-list">
+              <div class="row-item">
+                <div>
+                  <div class="row-name c-red">RESTRICT — Block Delete (9 Foreign Keys)</div>
+                  <div class="row-desc">Blocks deleting breeds, farms, incubators, buyers, stations, or batches once sessions, scans, or orders depend on them.</div>
+                </div>
+              </div>
+              <div class="row-item">
+                <div>
+                  <div class="row-name c-amber">CASCADE — Clean Up Child Lines (4 Foreign Keys)</div>
+                  <div class="row-desc">Deleting an open session, scan, or order automatically deletes its own child scan rows, marker boxes, or line allocations.</div>
+                </div>
+              </div>
+              <div class="row-item">
+                <div>
+                  <div class="row-name c-green">SET NULL — Keep History Safe (4 Foreign Keys)</div>
+                  <div class="row-desc">If a staff user leaves, <code>created_by</code>, <code>overridden_by</code>, <code>approved_by</code>, and <code>audit_logs.user_id</code> become <code>NULL</code> without losing records.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-rule">
+            <div class="sec-head"><span>Core Business Rules Enforced by <code>CHECK</code> &amp; <code>UNIQUE</code></span></div>
+            <div class="row-list">
+              <div class="row-item">
+                <div>
+                  <div class="row-name">Station Confidence Floor ≥ <code>0.7000</code></div>
+                  <div class="row-desc">Prevents stations from auto-sorting below 70% certainty.</div>
+                </div>
+              </div>
+              <div class="row-item">
+                <div>
+                  <div class="row-name"><code>hatched + unhatched ≤ initial_egg_count</code></div>
+                  <div class="row-desc">Impossible to record more hatchlings than eggs loaded.</div>
+                </div>
+              </div>
+              <div class="row-item">
+                <div>
+                  <div class="row-name"><code>UNIQUE(session_id, sequence_number)</code></div>
+                  <div class="row-desc">Guarantees one scan record per egg slot in a session.</div>
+                </div>
+              </div>
+              <div class="row-item">
+                <div>
+                  <div class="row-name">Physical &amp; Thermal Bounds</div>
+                  <div class="row-desc">Incubator temp <code>35–39.5°C</code>, humidity <code>40–90%</code>, scan confidence <code>0–1</code>, bbox coords <code>0–1</code>.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="slide-footer">
+        <span>All 17 foreign keys enforce <code>ON UPDATE CASCADE</code></span>
+        <span>6 / 12</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 7: RECORD COUNTS VISUAL PROOF -->
+    <section class="slide" data-title="Record Counts (5–50 & 20–30)" data-notes="Point out that all 7 parent tables sit inside the 5–50 target band (6–12) and all 5 child tables sit inside the 20–30 target band (22–30).">
+      <div class="slide-accent"></div>
+      <div class="slide-header">
+        <h2>Table Record Counts Meet Every Course Bound</h2>
+        <span class="header-meta">Parent 5–50 · Child 20–30</span>
+      </div>
+      <div class="slide-body">
+        <div class="cols-2" style="flex: 1;">
+          <div>
+            <div class="sec-head"><span class="c-maroon">7 Independent Parent Tables</span><span class="sec-sub">Allowed: 5 – 50</span></div>
+            <svg viewBox="0 0 540 300" style="width:100%; height:330px;">
+              <rect x="208" y="14" width="297" height="250" fill="#fdf2f2" opacity="0.7"/>
+              <line x1="208" y1="14" x2="208" y2="264" stroke="#800000" stroke-width="1.2" stroke-dasharray="4 3"/>
+              <line x1="505" y1="14" x2="505" y2="264" stroke="#800000" stroke-width="1.2" stroke-dasharray="4 3"/>
+              <line x1="175" y1="14" x2="175" y2="264" stroke="#cbd5e1"/>
+              <g font-size="13" font-family="IBM Plex Sans, sans-serif">
+                <text x="166" y="42" text-anchor="end" fill="#0f172a" font-weight="500">users</text>
+                <rect x="175" y="28" width="79.2" height="19" rx="2" fill="#800000"/>
+                <text x="262" y="42" fill="#0f172a" font-weight="700">12</text>
+
+                <text x="166" y="77" text-anchor="end" fill="#0f172a" font-weight="500">incubators</text>
+                <rect x="175" y="63" width="66" height="19" rx="2" fill="#800000"/>
+                <text x="249" y="77" fill="#0f172a" font-weight="700">10</text>
+
+                <text x="166" y="112" text-anchor="end" fill="#0f172a" font-weight="500">buyers</text>
+                <rect x="175" y="98" width="66" height="19" rx="2" fill="#800000"/>
+                <text x="249" y="112" fill="#0f172a" font-weight="700">10</text>
+
+                <text x="166" y="147" text-anchor="end" fill="#0f172a" font-weight="500">breeder_farms</text>
+                <rect x="175" y="133" width="52.8" height="19" rx="2" fill="#800000"/>
+                <text x="236" y="147" fill="#0f172a" font-weight="700">8</text>
+
+                <text x="166" y="182" text-anchor="end" fill="#0f172a" font-weight="500">anomaly_types</text>
+                <rect x="175" y="168" width="52.8" height="19" rx="2" fill="#800000"/>
+                <text x="236" y="182" fill="#0f172a" font-weight="700">8</text>
+
+                <text x="166" y="217" text-anchor="end" fill="#0f172a" font-weight="500">duck_breeds</text>
+                <rect x="175" y="203" width="46.2" height="19" rx="2" fill="#800000"/>
+                <text x="229" y="217" fill="#0f172a" font-weight="700">7</text>
+
+                <text x="166" y="252" text-anchor="end" fill="#0f172a" font-weight="500">edge_devices</text>
+                <rect x="175" y="238" width="39.6" height="19" rx="2" fill="#800000"/>
+                <text x="222" y="252" fill="#0f172a" font-weight="700">6</text>
+              </g>
+              <text x="208" y="284" font-size="11.5" fill="#800000" text-anchor="middle" font-weight="600">Min 5</text>
+              <text x="505" y="284" font-size="11.5" fill="#800000" text-anchor="end" font-weight="600">Max 50</text>
+            </svg>
+          </div>
+
+          <div class="col-rule">
+            <div class="sec-head"><span class="c-navy">5 Dependent Child Tables</span><span class="sec-sub">Allowed: 20 – 30</span></div>
+            <svg viewBox="0 0 540 300" style="width:100%; height:330px;">
+              <rect x="363" y="14" width="109" height="250" fill="#eff6ff" opacity="0.85"/>
+              <line x1="363" y1="14" x2="363" y2="264" stroke="#1e3a8a" stroke-width="1.2" stroke-dasharray="4 3"/>
+              <line x1="472" y1="14" x2="472" y2="264" stroke="#1e3a8a" stroke-width="1.2" stroke-dasharray="4 3"/>
+              <line x1="145" y1="14" x2="145" y2="264" stroke="#cbd5e1"/>
+              <g font-size="13" font-family="IBM Plex Sans, sans-serif">
+                <text x="136" y="54" text-anchor="end" fill="#0f172a" font-weight="500">egg_scans</text>
+                <rect x="145" y="38" width="327" height="23" rx="2" fill="#1e3a8a"/>
+                <text x="480" y="54" fill="#0f172a" font-weight="700">30</text>
+
+                <text x="136" y="102" text-anchor="end" fill="#0f172a" font-weight="500">candling_sessions</text>
+                <rect x="145" y="86" width="272.5" height="23" rx="2" fill="#1e3a8a"/>
+                <text x="425" y="102" fill="#0f172a" font-weight="700">25</text>
+
+                <text x="136" y="150" text-anchor="end" fill="#0f172a" font-weight="500">audit_logs</text>
+                <rect x="145" y="134" width="239.8" height="23" rx="2" fill="#1e3a8a"/>
+                <rect x="384.8" y="134" width="32.7" height="23" rx="2" fill="#357a38"/>
+                <text x="425" y="150" fill="#0f172a" font-weight="700" class="bar-val">25 (22 + 3)</text>
+
+                <text x="136" y="198" text-anchor="end" fill="#0f172a" font-weight="500">batches</text>
+                <rect x="145" y="182" width="261.6" height="23" rx="2" fill="#1e3a8a"/>
+                <text x="414" y="198" fill="#0f172a" font-weight="700">24</text>
+
+                <text x="136" y="246" text-anchor="end" fill="#0f172a" font-weight="500">harvest_orders</text>
+                <rect x="145" y="230" width="239.8" height="23" rx="2" fill="#1e3a8a"/>
+                <text x="392" y="246" fill="#0f172a" font-weight="700">22</text>
+              </g>
+              <text x="363" y="284" font-size="11.5" fill="#1e3a8a" text-anchor="middle" font-weight="600">Min 20</text>
+              <text x="472" y="284" font-size="11.5" fill="#1e3a8a" text-anchor="middle" font-weight="600">Max 30</text>
+            </svg>
+          </div>
+        </div>
+        <div style="border-top:1px solid var(--rule); padding-top:10px; font-size:13px; color:var(--ink-2);">
+          <code>audit_logs</code> reaches <strong>25 rows</strong> cleanly from 22 initial entries plus 3 entries written by Trigger 5 during QA overrides.
+        </div>
+      </div>
+      <div class="slide-footer">
+        <span>Counted live via <code>06_verification_and_demo_queries.sql</code> §1</span>
+        <span>7 / 12</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 8: ASSOCIATIVE M:N RATIOS (VISUAL PROOF) -->
+    <section class="slide" data-title="Many-to-Many Junctions (15·10·20·18)" data-notes="Point out that all three M:N junction tables strictly implement the 1->15, 2->10, 3->20, 4->18 parent-to-child ratio.">
+      <div class="slide-accent"></div>
+      <div class="slide-header">
+        <h2>Many-to-Many Junction Tables: Exact <code>15 · 10 · 20 · 18</code> Links</h2>
+        <span class="header-meta">3 Junction Tables</span>
+      </div>
+      <div class="slide-body" style="justify-content: space-between;">
+        <div class="cols-3">
+          <div>
+            <div class="sec-head"><span>Staff ↔ Sessions</span><span class="sec-sub">81 total</span></div>
+            <table class="simple">
+              <thead><tr><th>Staff ID</th><th>Name</th><th class="num">Links</th></tr></thead>
+              <tbody>
+                <tr><td>#1</td><td>Pedro Penduko</td><td class="num c-green">15</td></tr>
+                <tr><td>#2</td><td>Ana Villanueva</td><td class="num c-green">10</td></tr>
+                <tr><td>#3</td><td>Marco Reyes</td><td class="num c-green">20</td></tr>
+                <tr><td>#4</td><td>Clarissa Lim</td><td class="num c-green">18</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="col-rule">
+            <div class="sec-head"><span>Anomalies ↔ Scans</span><span class="sec-sub">79 total</span></div>
+            <table class="simple">
+              <thead><tr><th>Type ID</th><th>Marker</th><th class="num">Links</th></tr></thead>
+              <tbody>
+                <tr><td>#1</td><td><code>VASCULAR_WEB</code></td><td class="num c-green">15</td></tr>
+                <tr><td>#2</td><td><code>CLEAR_INFERTILE</code></td><td class="num c-green">10</td></tr>
+                <tr><td>#3</td><td><code>AIRCELL_BOUNDARY</code></td><td class="num c-green">20</td></tr>
+                <tr><td>#4</td><td><code>LOW_TRANSLUCENCY</code></td><td class="num c-green">18</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="col-rule">
+            <div class="sec-head"><span>Batches ↔ Orders</span><span class="sec-sub">75 total</span></div>
+            <table class="simple">
+              <thead><tr><th>Batch ID</th><th>Code</th><th class="num">Orders</th></tr></thead>
+              <tbody>
+                <tr><td>#1</td><td><code>06-KAY-01</code></td><td class="num c-green">15</td></tr>
+                <tr><td>#2</td><td><code>06-ITM-02</code></td><td class="num c-green">10</td></tr>
+                <tr><td>#3</td><td><code>06-KHK-03</code></td><td class="num c-green">20</td></tr>
+                <tr><td>#4</td><td><code>06-KAY-04</code></td><td class="num c-green">18</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="cols-split" style="border-top:1px solid var(--rule); padding-top:16px; align-items:center;">
+          <svg viewBox="0 0 560 165" style="width:100%; height:165px;">
+            <line x1="36" y1="130" x2="520" y2="130" stroke="#cbd5e1"/>
+            <g font-size="13" font-family="IBM Plex Sans, sans-serif" text-anchor="middle">
+              <rect x="74" y="55" width="66" height="75" rx="3" fill="#800000"/>
+              <text x="107" y="46" font-weight="700" fill="#800000">15</text>
+              <text x="107" y="150" fill="#0f172a" font-weight="600">Parent 1</text>
+
+              <rect x="190" y="80" width="66" height="50" rx="3" fill="#1e3a8a"/>
+              <text x="223" y="71" font-weight="700" fill="#1e3a8a">10</text>
+              <text x="223" y="150" fill="#0f172a" font-weight="600">Parent 2</text>
+
+              <rect x="306" y="30" width="66" height="100" rx="3" fill="#357a38"/>
+              <text x="339" y="21" font-weight="700" fill="#357a38">20</text>
+              <text x="339" y="150" fill="#0f172a" font-weight="600">Parent 3</text>
+
+              <rect x="422" y="40" width="66" height="90" rx="3" fill="#475569"/>
+              <text x="455" y="31" font-weight="700" fill="#475569">18</text>
+              <text x="455" y="150" fill="#0f172a" font-weight="600">Parent 4</text>
+            </g>
+          </svg>
+          <pre class="sql-code"><span class="kw">SELECT</span> batch_id, <span class="fn">COUNT</span>(<span class="kw">DISTINCT</span> order_id) <span class="kw">AS</span> links
+<span class="kw">FROM</span> batch_order_allocations
+<span class="kw">WHERE</span> batch_id <span class="kw">BETWEEN</span> 1 <span class="kw">AND</span> 4
+<span class="kw">GROUP BY</span> batch_id;
+<span class="cm">-- Verified output: 1→15, 2→10, 3→20, 4→18</span></pre>
+        </div>
+      </div>
+      <div class="slide-footer">
+        <span>Verified automatically by <code>test_distinct_junction_links</code></span>
+        <span>8 / 12</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 9: 7 REPORTING VIEWS (SIMPLE SUMMARY + VISUAL FAN-OUT FIX) -->
+    <section class="slide" data-title="Seven Multi-Table Views" data-notes="Explain how the 7 views turn raw tables into live reports across 3 to 5 tables each. Highlight two smart design tricks: LEFT JOIN keeps empty sessions & zero-marker review scans visible, and View 5 pre-groups sessions to keep Bayawan exact at 3,020 eggs.">
+      <div class="slide-accent"></div>
+      <div class="slide-header">
+        <h2>Seven Reporting Views Combining 3 to 5 Tables</h2>
+        <span class="header-meta">Required: At Least 5 Views</span>
+      </div>
+      <div class="slide-body">
+        <div class="cols-split" style="flex: 1;">
+          <div>
+            <table class="simple">
+              <thead><tr><th>View</th><th>Tables</th><th>What It Shows</th></tr></thead>
+              <tbody>
+                <tr><td><code>vw_session_scan_totals</code></td><td class="num">3</td><td>Live scan counts &amp; latency per session (<code>GROUP BY</code>)</td></tr>
+                <tr><td><code>vw_batch_candling_yield_summary</code></td><td class="num">5</td><td>Day-10 fertility vs. Day-28 hatch rate (<code>WHERE / HAVING</code>)</td></tr>
+                <tr><td><code>vw_manual_review_anomaly_queue</code></td><td class="num">5</td><td>Pending QA review queue, even with 0 markers (<code>LEFT JOIN</code>)</td></tr>
+                <tr><td><code>vw_operator_shift_workload</code></td><td class="num">5</td><td>Active staff duty minutes &amp; station load (<code>HAVING ≥ 3</code>)</td></tr>
+                <tr><td><code>vw_breeder_farm_quality_benchmark</code></td><td class="num">4</td><td>Accredited farm volume &amp; yield (<code>HAVING ≥ 2</code>)</td></tr>
+                <tr><td><code>vw_monthly_penoy_and_duckling_sales</code></td><td class="num">4</td><td>Monthly revenue by buyer &amp; product (<code>WHERE / HAVING</code>)</td></tr>
+                <tr><td><code>vw_station_hardware_latency_audit</code></td><td class="num">4</td><td><code>AVG / MIN / MAX</code> ONNX latency per rig (<code>HAVING ≥ 2</code>)</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="col-rule" style="display:flex; flex-direction:column; gap:16px;">
+            <div class="sec-head"><span>Why View 5 Prevents Double-Counting</span></div>
+            <svg viewBox="0 0 430 190" style="width:100%; height:190px;">
+              <rect x="6" y="10" width="418" height="76" rx="4" fill="#fef2f2" stroke="#fecaca"/>
+              <text x="20" y="34" font-size="12.5" font-weight="700" fill="#dc2626">Naive Join (Fan-Out Bug)</text>
+              <text x="20" y="56" font-size="12" fill="#0f172a">1 batch (500 eggs) × 2 sessions = 1,000 eggs counted!</text>
+              <text x="20" y="74" font-size="11.5" fill="#475569">Raw joins duplicate batch rows when multiple sessions exist.</text>
+
+              <rect x="6" y="102" width="418" height="80" rx="4" fill="#eef7ef" stroke="#b7dfba"/>
+              <text x="20" y="126" font-size="12.5" font-weight="700" fill="#357a38">Our Fix: Pre-Group Sessions First</text>
+              <text x="20" y="148" font-size="12" fill="#0f172a">Group candling_sessions by batch_id in a subquery first,</text>
+              <text x="20" y="168" font-size="12" font-weight="600" fill="#0f172a">then join → Bayawan (FARM-BYW-01) stays exact: 3,020 eggs.</text>
+            </svg>
+            <ul class="clean-list">
+              <li><strong>Zero-marker scans retained:</strong> View 3 uses <code>LEFT JOIN</code> so scans with no bounding-box markers stay in the QA queue.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="slide-footer">
+        <span>All 7 views verified under strict <code>ONLY_FULL_GROUP_BY</code></span>
+        <span>9 / 12</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 10: 8 STORED PROCEDURES (VISUAL PIPELINE + LIVE OUTPUT) -->
+    <section class="slide" data-title="Eight Stored Procedures" data-notes="Show how every procedure takes dynamic inputs (dates, keywords, thresholds, boolean flags), combines aggregates (SUM, COUNT, AVG, MIN, MAX) with AND/OR/NOT filters, and returns live business metrics.">
+      <div class="slide-accent"></div>
+      <div class="slide-header">
+        <h2>Eight Parameterized Stored Procedures</h2>
+        <span class="header-meta">Excellent Band: 7–10 Procedures</span>
+      </div>
+      <div class="slide-body">
+        <!-- Simple Input -> Process -> Output Bar -->
+        <svg viewBox="0 0 1140 68" style="width:100%; height:68px; flex-shrink:0;">
+          <rect x="2" y="6" width="330" height="54" rx="4" fill="#f8fafc" stroke="#cbd5e1"/>
+          <text x="16" y="27" font-size="12" font-weight="700" fill="#800000">1. Dynamic Input Filters</text>
+          <text x="16" y="47" font-size="12.5" fill="#0f172a">Dates, Keywords (LIKE), Status, Flags</text>
+
+          <line x1="338" y1="33" x2="378" y2="33" stroke="#475569" stroke-width="1.8"/>
+          <polygon points="376,28 386,33 376,38" fill="#475569"/>
+
+          <rect x="392" y="6" width="366" height="54" rx="4" fill="#f8fafc" stroke="#cbd5e1"/>
+          <text x="406" y="27" font-size="12" font-weight="700" fill="#1e3a8a">2. Aggregates &amp; Boolean Logic</text>
+          <text x="406" y="47" font-size="12.5" fill="#0f172a">SUM, COUNT, AVG, MIN, MAX · AND / OR / NOT</text>
+
+          <line x1="764" y1="33" x2="804" y2="33" stroke="#475569" stroke-width="1.8"/>
+          <polygon points="802,28 812,33 802,38" fill="#475569"/>
+
+          <rect x="818" y="6" width="320" height="54" rx="4" fill="#eef7ef" stroke="#b7dfba"/>
+          <text x="832" y="27" font-size="12" font-weight="700" fill="#357a38">3. Hatchery Decision Reports</text>
+          <text x="832" y="47" font-size="12.5" fill="#0f172a">Revenue, Yield, Latency, ROI, Audit</text>
+        </svg>
+
+        <div class="cols-split" style="flex: 1;">
+          <div>
+            <table class="simple">
+              <thead><tr><th>#</th><th>Procedure</th><th>Filters</th></tr></thead>
+              <tbody>
+                <tr><td>1</td><td><code>sp_get_revenue_by_period</code></td><td>Date range, product, unpaid flag</td></tr>
+                <tr><td>2</td><td><code>sp_get_batch_candling_diagnostics</code></td><td>Keyword, min confidence</td></tr>
+                <tr><td>3</td><td><code>sp_get_operator_workload_summary</code></td><td>Role, date range, min sessions</td></tr>
+                <tr><td>4</td><td><code>sp_get_breeder_farm_yield_report</code></td><td>Municipality, breed, completed flag</td></tr>
+                <tr><td>5</td><td><code>sp_get_device_inference_performance</code></td><td>Device status, max latency</td></tr>
+                <tr><td>6</td><td><code>sp_get_anomaly_frequency_analysis</code></td><td>Category, severity, date range</td></tr>
+                <tr><td>7</td><td><code>sp_get_user_registration_and_audit_summary</code></td><td>Reg date range, action keyword</td></tr>
+                <tr><td>8</td><td><code>sp_get_economic_penoy_energy_roi</code></td><td>Breed filter, PHP / kWh rate</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="col-rule" style="display:flex; flex-direction:column; gap:18px;">
+            <div>
+              <div class="sec-head"><span>Live Output: Economic ROI (₱12.50 / kWh)</span></div>
+              <table class="simple">
+                <thead><tr><th>Breed</th><th class="num">Penoy</th><th class="num">Hatched</th><th class="num">Total Yield</th></tr></thead>
+                <tbody>
+                  <tr><td><code>KAYUMANGGI</code></td><td class="num">2</td><td class="num">2,070</td><td class="num c-green">₱86,973.00</td></tr>
+                  <tr><td><code>KHAKI</code></td><td class="num">4</td><td class="num">1,246</td><td class="num c-green">₱56,136.50</td></tr>
+                  <tr><td><code>ITIM</code></td><td class="num">4</td><td class="num">1,181</td><td class="num c-green">₱44,944.00</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div>
+              <div class="sec-head"><span>Live Output: Users &amp; Audits (May–Jul 2026)</span></div>
+              <table class="simple">
+                <thead><tr><th>Role</th><th class="num">Registered</th><th class="num">Active</th><th class="num">Audit Events</th></tr></thead>
+                <tbody>
+                  <tr><td><code>OPERATOR</code></td><td class="num">6</td><td class="num">5</td><td class="num">3</td></tr>
+                  <tr><td><code>ADMIN</code></td><td class="num">2</td><td class="num">2</td><td class="num">10</td></tr>
+                  <tr><td><code>MANAGER</code></td><td class="num">2</td><td class="num">2</td><td class="num">9</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="slide-footer">
+        <span>Sample calls in <code>06_verification_and_demo_queries.sql</code> §4</span>
+        <span>10 / 12</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 11: 7 TRIGGERS (VISUAL LIFECYCLE) -->
+    <section class="slide" data-title="Seven Automated Triggers" data-notes="Explain BEFORE vs AFTER triggers simply by event timing: BEFORE INSERT prepares & guards incoming rows; UPDATE triggers prevent overflow and auto-log overrides; BEFORE DELETE blocks deleting completed or referenced batches.">
+      <div class="slide-accent"></div>
+      <div class="slide-header">
+        <h2>Seven Automated Triggers: Validation, Logging &amp; Guards</h2>
+        <span class="header-meta">Excellent Band: 5–7 Triggers</span>
+      </div>
+      <div class="slide-body" style="justify-content: space-between;">
+        <div class="cols-3">
+          <!-- INSERT -->
+          <div>
+            <div class="sec-head"><span class="c-navy">BEFORE INSERT (4)</span><span class="sec-sub">Gatekeepers</span></div>
+            <div class="row-list">
+              <div class="row-item"><div><div class="row-name">1. User Validation</div><div class="row-desc">Cleans email/code &amp; blocks invalid or duplicate users.</div></div></div>
+              <div class="row-item"><div><div class="row-name">2. Hatch Auto-Schedule</div><div class="row-desc">Computes <code>target_hatch_date</code> (+28d) from breed days.</div></div></div>
+              <div class="row-item"><div><div class="row-name">3. Low-Confidence Gate</div><div class="row-desc">Forces <code>MANUAL_REVIEW</code> when scan &lt; station threshold.</div></div></div>
+              <div class="row-item"><div><div class="row-name">4. Day-10 Checkpoint</div><div class="row-desc">Allows only <em>Itik Pinas</em> batches at exact Day 10.</div></div></div>
+            </div>
+          </div>
+
+          <!-- UPDATE -->
+          <div class="col-rule">
+            <div class="sec-head"><span class="c-green">BEFORE / AFTER UPDATE (2)</span><span class="sec-sub">State &amp; Audit</span></div>
+            <div class="row-list">
+              <div class="row-item"><div><div class="row-name">5. Override Audit Trail (<code>AFTER</code>)</div><div class="row-desc">Whenever QA overrides a scan, auto-writes a record to <code>audit_logs</code> (created rows 23–25).</div></div></div>
+              <div class="row-item"><div><div class="row-name">6. Hatch Count Integrity (<code>BEFORE</code>)</div><div class="row-desc">Blocks <code>hatched + unhatched &gt; initial</code> and prevents reversing <code>COMPLETED</code> stage.</div></div></div>
+            </div>
+          </div>
+
+          <!-- DELETE -->
+          <div class="col-rule">
+            <div class="sec-head"><span class="c-red">BEFORE DELETE (1)</span><span class="sec-sub">Protection</span></div>
+            <div class="row-list">
+              <div class="row-item">
+                <div>
+                  <div class="row-name">7. Protected Batch Guard</div>
+                  <div class="row-desc">Blocks deleting any <code>COMPLETED</code> or <code>ARCHIVED</code> batch, or any batch linked to candling sessions or harvest orders.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="cols-2" style="border-top:1px solid var(--rule); padding-top:16px; align-items:start;">
+          <pre class="sql-code"><span class="cm">-- 4 Live Guard Demos (All Blocked with SQLSTATE '45000')</span>
+<span class="kw">INSERT INTO</span> users(..., email, ...) <span class="kw">VALUES</span> (..., <span class="str">'invalid'</span>, ...);
+<span class="kw">INSERT INTO</span> candling_sessions(..., started_at) <span class="kw">VALUES</span> (..., <span class="str">'2026-06-10'</span>);
+<span class="kw">UPDATE</span> batches <span class="kw">SET</span> hatched_count = 9999 <span class="kw">WHERE</span> batch_id = 13;
+<span class="kw">DELETE FROM</span> batches <span class="kw">WHERE</span> batch_id = 1;</pre>
+          <div>
+            <div class="sec-head"><span>Trigger 5 Output: Automatic Override Audit Entries</span></div>
+            <table class="simple">
+              <thead><tr><th>Log</th><th>QA Inspector</th><th>Recorded Override</th></tr></thead>
+              <tbody>
+                <tr><td>#23</td><td>Clarissa Lim</td><td>Scan 18 → <code>INFERTILE (REJECT)</code></td></tr>
+                <tr><td>#24</td><td>Clarissa Lim</td><td>Scan 19 → <code>FERTILE (ACCEPT)</code></td></tr>
+                <tr><td>#25</td><td>Leah Mendoza</td><td>Scan 29 → <code>INFERTILE (REJECT)</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="slide-footer">
+        <span>All 4 negative tests verified passing in <code>test_integrity_guards</code></span>
+        <span>11 / 12</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 12: DEFENSE RUNBOOK & TEAM SPLIT -->
+    <section class="slide" data-title="Live Demo Plan & Team Split" data-notes="Review the 3-presenter assignment for tomorrow's defense and keep the XAMPP commands and rollback transaction test ready on screen.">
+      <div class="slide-accent"></div>
+      <div class="slide-header">
+        <h2>Live Defense Runbook &amp; Team DevIn Split</h2>
+        <span class="header-meta">Hands-On Evaluation (50 pts)</span>
+      </div>
+      <div class="slide-body" style="justify-content: space-between;">
+        <div class="cols-3">
+          <div>
+            <div class="sec-head"><span class="c-maroon">Ryle Anthony Gabotero M.</span><span class="sec-sub">Schema &amp; Triggers</span></div>
+            <ul class="clean-list">
+              <li>15-table ERD &amp; <code>1NF → 2NF → 3NF</code> walkthrough</li>
+              <li>Foreign keys &amp; <code>5–50</code> / <code>20–30</code> counts</li>
+              <li>Trigger 5 logs &amp; <code>SQLSTATE 45000</code> guards</li>
+            </ul>
+          </div>
+          <div class="col-rule">
+            <div class="sec-head"><span class="c-navy">Olsen Nathaniel Cafino</span><span class="sec-sub">M:N &amp; Views</span></div>
+            <ul class="clean-list">
+              <li>3 composite-PK associative tables</li>
+              <li><code>1→15, 2→10, 3→20, 4→18</code> link proof</li>
+              <li>Views 1–7 &amp; fan-out prevention</li>
+            </ul>
+          </div>
+          <div class="col-rule">
+            <div class="sec-head"><span class="c-green">Neil Allen Faburada</span><span class="sec-sub">SPs &amp; Live SQL</span></div>
+            <ul class="clean-list">
+              <li>Stored Procedures 1–8 with filters</li>
+              <li><code>SUM/COUNT/AVG/MIN/MAX</code> + <code>AND/OR/NOT</code></li>
+              <li>Rollback delete demo &amp; ad-hoc Q&amp;A</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="cols-2" style="border-top:1px solid var(--rule); padding-top:18px; align-items:start;">
+          <pre class="sql-code"><span class="cm">-- 1. Fresh Install &amp; Verification in XAMPP MariaDB</span>
+C:\xampp\mysql\bin\mysql.exe --abort-source-on-error -u root -p
+<span class="kw">SOURCE</span> docs/dbms_capstone/ovalens_dbms_complete_mysql.sql
+<span class="kw">SOURCE</span> docs/dbms_capstone/06_verification_and_demo_queries.sql
+
+<span class="cm">-- 2. Automated Pytest Suite (9 / 9 Passing)</span>
+<span class="kw">$env:OVALENS_COURSE_MYSQL</span> = <span class="str">'C:\xampp\mysql\bin\mysql.exe'</span>
+python -m pytest backend/tests/test_dbms_course_submission.py -v</pre>
+
+          <pre class="sql-code"><span class="cm">-- Safe Reversible Live Demo (2 → 1 → 2 scans)</span>
+<span class="kw">START TRANSACTION</span>;
+<span class="kw">DELETE FROM</span> egg_scans <span class="kw">WHERE</span> scan_id = 1;
+<span class="kw">SELECT</span> total_scanned <span class="kw">FROM</span> vw_session_scan_totals <span class="kw">WHERE</span> session_id = 1;
+<span class="kw">ROLLBACK</span>;
+
+<span class="cm">-- Ad-Hoc Panel Query: Batches with zero candling runs</span>
+<span class="kw">SELECT</span> b.batch_id, b.batch_code <span class="kw">FROM</span> batches b
+<span class="kw">LEFT JOIN</span> candling_sessions cs <span class="kw">ON</span> cs.batch_id = b.batch_id
+<span class="kw">WHERE</span> cs.session_id <span class="kw">IS NULL</span>;</pre>
+        </div>
+      </div>
+      <div class="slide-footer">
+        <span>Documentation: <code>DATABASE_OBJECT_DOCUMENTATION.md</code> · <code>README_STUDY_GUIDE.md</code> · <code>OvaLens_DBMS_Presentation.pdf</code></span>
+        <span>12 / 12</span>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<aside class="notes-drawer" id="notesDrawer">
+  <div class="notes-head">Speaker Notes (Press N to hide)</div>
+  <div id="notesText"></div>
+</aside>
+
+<div class="overview-overlay" id="overviewOverlay">
+  <div class="overview-grid" id="overviewGrid"></div>
+</div>
+
+<div class="modal-backdrop" id="erdModal">
+  <div class="modal-sheet">
+    <div class="modal-head">
+      <span>Full Attribute Entity-Relationship Diagram (15 Tables · 17 Foreign Keys)</span>
+      <button class="btn" id="btnCloseModal">Close (Esc)</button>
+    </div>
+    <div class="modal-body" id="erdModalBody"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  // Entities positioned in 4 crisp columns:
+  // Slide ERD shows clean readable Key Summary (PK, FKs, row count)
+  // Full Attribute Modal shows full column catalog!
+  const ENTITIES = [
+    // Col 1: Setup Parents
+    {
+      id: "duck_breeds", tier: "parent", rows: 7, x: 16, y: 14, w: 222, h: 86,
+      keys: [["PK", "breed_id"], ["UK", "breed_code, breed_name"], ["", "7 breeds · ₱ rates & days"]],
+      cols: [["PK","breed_id","uint"],["UK","breed_code","varchar(24)"],["UK","breed_name","varchar(80)"],["","incubation_days","utinyint"],["","baseline_fertility_pct","dec(5,2)"],["","penoy / duckling_php","dec(8,2)"]],
+      note: "7 breeds; active Day-10 sessions restrict to ITIM, KHAKI, KAYUMANGGI."
+    },
+    {
+      id: "breeder_farms", tier: "parent", rows: 8, x: 16, y: 118, w: 222, h: 86,
+      keys: [["PK", "farm_id"], ["UK", "farm_code, farm_name"], ["", "8 Negros farms"]],
+      cols: [["PK","farm_id","uint"],["UK","farm_code","varchar(24)"],["UK","farm_name","varchar(128)"],["","municipality","varchar(80)"],["","flock_size / accredited","uint / bool"]],
+      note: "8 Negros Oriental breeder farms (7 accredited, 1 trial lot)."
+    },
+    {
+      id: "incubators", tier: "parent", rows: 10, x: 16, y: 222, w: 222, h: 86,
+      keys: [["PK", "incubator_id"], ["UK", "incubator_code"], ["", "10 setter / hatchers"]],
+      cols: [["PK","incubator_id","uint"],["UK","incubator_code","varchar(24)"],["","unit_type","SETTER|HATCHER|COMBO"],["","egg_capacity / watts","uint"],["","target_temp / humidity","dec"]],
+      note: "10 thermal cabinets with capacity, wattage, and temperature/humidity bounds."
+    },
+    {
+      id: "edge_devices", tier: "parent", rows: 6, x: 16, y: 326, w: 222, h: 86,
+      keys: [["PK", "device_id"], ["UK", "device_code, ip?"], ["", "sort_confidence ≥ 0.70"]],
+      cols: [["PK","device_id","uint"],["UK","device_code","varchar(32)"],["UK?","ip_address","varchar(45)"],["","hardware_platform","varchar(64)"],["","status","ONLINE|OFFLINE|SCAN"],["","sort_confidence","dec >= 0.70"]],
+      note: "6 sorting stations; Trigger 3 reads sort_confidence for MANUAL_REVIEW."
+    },
+    {
+      id: "buyers", tier: "parent", rows: 10, x: 16, y: 430, w: 222, h: 86,
+      keys: [["PK", "buyer_id"], ["UK", "buyer_code, business_name"], ["", "10 commercial buyers"]],
+      cols: [["PK","buyer_id","uint"],["UK","buyer_code","varchar(24)"],["UK","business_name","varchar(128)"],["","buyer_type","ENUM(4)"],["","municipality / contact","varchar"]],
+      note: "10 commercial buyers for Day-10 Penoy salvage and Day-28 ducklings."
+    },
+
+    // Col 2: Primary Child Entities & Staff
+    {
+      id: "batches", tier: "child", rows: 24, x: 314, y: 14, w: 238, h: 130,
+      keys: [["PK", "batch_id"], ["UK", "batch_code"], ["FK", "breed_id, farm_id"], ["FK", "incubator_id, created_by?"], ["", "egg counts & stage"]],
+      cols: [["PK","batch_id","uint"],["UK","batch_code","varchar(32)"],["FK","breed_id","uint (1)"],["FK","farm_id","uint (1)"],["FK","incubator_id","uint (1)"],["FK?","created_by","uint (0..1)"],["","initial_egg_count","uint"],["","set / target_hatch_date","datetime"],["","current_stage / status","ENUM"],["","hatched / unhatched","uint"]],
+      note: "24 batches; Triggers 2, 6, 7 auto-schedule hatch dates and guard integrity."
+    },
+    {
+      id: "users", tier: "parent", rows: 12, x: 314, y: 164, w: 238, h: 108,
+      keys: [["PK", "user_id"], ["UK", "employee_code, email"], ["", "role · is_active"], ["", "12 hatchery personnel"]],
+      cols: [["PK","user_id","uint"],["UK","employee_code","varchar(20)"],["UK","email","varchar(255)"],["","full_name","varchar(128)"],["","role","ADMIN|MGR|OP|QA"],["","is_active / registered","bool / dt"]],
+      note: "12 hatchery staff; 4 optional FKs (0..1) preserve history via SET NULL."
+    },
+    {
+      id: "candling_sessions", tier: "child", rows: 25, x: 314, y: 292, w: 238, h: 108,
+      keys: [["PK", "session_id"], ["UK", "session_code"], ["FK", "batch_id, device_id"], ["", "DAY_10 · started / ended_at"]],
+      cols: [["PK","session_id","uint"],["UK","session_code","varchar(32)"],["FK","batch_id","uint (1)"],["FK","device_id","uint (1)"],["","candling_stage","DAY_10"],["","started_at / ended_at?","datetime"]],
+      note: "25 Day-10 sessions; totals computed live by vw_session_scan_totals."
+    },
+    {
+      id: "harvest_orders", tier: "child", rows: 22, x: 314, y: 420, w: 238, h: 108,
+      keys: [["PK", "order_id"], ["UK", "order_number"], ["FK", "buyer_id, approved_by?"], ["", "order & payment_status"]],
+      cols: [["PK","order_id","uint"],["UK","order_number","varchar(32)"],["FK","buyer_id","uint (1)"],["FK?","approved_by","uint (0..1)"],["","order_date","datetime"],["","order / payment_status","ENUM"]],
+      note: "22 commercial orders across PENDING, APPROVED, and RELEASED states."
+    },
+
+    // Col 3: Junctions, Audit & Scans
+    {
+      id: "batch_order_allocations", tier: "assoc", rows: 75, x: 632, y: 14, w: 248, h: 104,
+      keys: [["PK,FK", "order_id, batch_id"], ["PK", "product_type (PENOY|DUCK)"], ["", "quantity · unit_price_php"]],
+      cols: [["PK,FK","order_id","uint (1)"],["PK,FK","batch_id","uint (1)"],["PK","product_type","PENOY | DUCK"],["","quantity","uint > 0"],["","unit_price_php","dec(8,2) > 0"]],
+      note: "75 M:N allocation rows; batch_id 1→15, 2→10, 3→20, 4→18 distinct orders."
+    },
+    {
+      id: "audit_logs", tier: "child", rows: 25, x: 632, y: 138, w: 248, h: 102,
+      keys: [["PK", "log_id (bigint)"], ["FK?", "user_id"], ["", "action_code · target · logged_at"]],
+      cols: [["PK","log_id","ubigint"],["FK?","user_id","uint (0..1)"],["","action_code","varchar(64)"],["","target_table / record","varchar(64)"],["","summary / logged_at","varchar / dt"]],
+      note: "25 audit logs (22 seed + 3 auto-inserted by Trigger 5 on overrides)."
+    },
+    {
+      id: "session_operator_assignments", tier: "assoc", rows: 81, x: 632, y: 260, w: 248, h: 102,
+      keys: [["PK,FK", "session_id, user_id"], ["", "shift_role (LEAD|LOADER|QA)"], ["", "minutes_on_duty"]],
+      cols: [["PK,FK","session_id","uint (1)"],["PK,FK","user_id","uint (1)"],["","shift_role","LEAD|LOADER|QA"],["","minutes_on_duty","usmallint"],["","assigned_at","datetime"]],
+      note: "81 M:N shift assignments; user_id 1→15, 2→10, 3→20, 4→18 sessions."
+    },
+    {
+      id: "egg_scans", tier: "child", rows: 30, x: 632, y: 382, w: 248, h: 146,
+      keys: [["PK", "scan_id"], ["UK", "scan_uuid · (session, seq)"], ["FK", "session_id, overridden_by?"], ["", "final_class · confidence"], ["", "routing_action · is_overridden"]],
+      cols: [["PK","scan_id","uint"],["UK","scan_uuid","char(36)"],["FK,UK","session_id","uint (1)"],["UK","sequence_number","uint"],["","final_class","FERTILE|INFERTILE"],["","confidence / inf_ms","dec / uint"],["","routing_action","ACCEPT|REJECT|REV"],["","is_overridden","bool"],["FK?","overridden_by","uint (0..1)"]],
+      note: "30 scans in 3NF (references session_id only); UK(session_id, sequence_number)."
+    },
+
+    // Col 4: Anomaly Catalog & M:N Detections
+    {
+      id: "candling_anomaly_types", tier: "parent", rows: 8, x: 954, y: 92, w: 230, h: 106,
+      keys: [["PK", "anomaly_type_id"], ["UK", "anomaly_code, name"], ["", "category · severity · routing"]],
+      cols: [["PK","anomaly_type_id","uint"],["UK","anomaly_code","varchar(32)"],["UK","anomaly_name","varchar(100)"],["","biological_category","ENUM(5)"],["","severity","NONE|LOW|MED|HIGH"],["","recommended_routing","ENUM(3)"]],
+      note: "8 optical & morphological candling markers."
+    },
+    {
+      id: "scan_anomaly_detections", tier: "assoc", rows: 79, x: 954, y: 316, w: 230, h: 106,
+      keys: [["PK,FK", "scan_id, anomaly_type_id"], ["", "detection_confidence"], ["", "bbox_x, bbox_y, bbox_w, bbox_h"]],
+      cols: [["PK,FK","scan_id","uint (1)"],["PK,FK","anomaly_type_id","uint (1)"],["","detection_confidence","dec(5,4)"],["","bbox_x / bbox_y","dec(5,4)"],["","bbox_w / bbox_h","dec(5,4)"]],
+      note: "79 M:N detections; anomaly_type_id 1→15, 2→10, 3→20, 4→18 scans."
+    }
+  ];
+
+  const EDGES = [
+    ["duck_breeds", "batches", "1", "0..*", "breed_id", 0],
+    ["breeder_farms", "batches", "1", "0..*", "farm_id", 1],
+    ["incubators", "batches", "1", "0..*", "incubator_id", 2],
+    ["users", "batches", "0..1", "0..*", "created_by", 3],
+    ["batches", "candling_sessions", "1", "0..*", "batch_id", 4],
+    ["edge_devices", "candling_sessions", "1", "0..*", "device_id", 5],
+    ["buyers", "harvest_orders", "1", "0..*", "buyer_id", 6],
+    ["users", "harvest_orders", "0..1", "0..*", "approved_by", 7],
+    ["users", "audit_logs", "0..1", "0..*", "user_id", 8],
+    ["candling_sessions", "session_operator_assignments", "1", "0..*", "session_id", 9],
+    ["users", "session_operator_assignments", "1", "0..*", "user_id", 10],
+    ["candling_sessions", "egg_scans", "1", "0..*", "session_id", 11],
+    ["users", "egg_scans", "0..1", "0..*", "overridden_by", 12],
+    ["harvest_orders", "batch_order_allocations", "1", "0..*", "order_id", 13],
+    ["batches", "batch_order_allocations", "1", "0..*", "batch_id", 14],
+    ["egg_scans", "scan_anomaly_detections", "1", "0..*", "scan_id", 15],
+    ["candling_anomaly_types", "scan_anomaly_detections", "1", "0..*", "anomaly_type_id", 16]
+  ];
+
+  const TIER_ACCENT = { parent: "#800000", child: "#1e3a8a", assoc: "#357a38" };
+  function getEntity(id) { return ENTITIES.find(e => e.id === id); }
+
+  function buildErdSvg(detailed) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", detailed ? "0 0 1200 620" : "0 0 1200 545");
+    svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+
+    const edgeGroup = document.createElementNS(ns, "g");
+    const nodeGroup = document.createElementNS(ns, "g");
+    svg.appendChild(edgeGroup);
+    svg.appendChild(nodeGroup);
+
+    const getBoxH = (ent) => detailed ? Math.max(ent.h, 36 + ent.cols.length * 14.5) : ent.h;
+    const getBoxY = (ent) => detailed ? ent.y * 1.07 : ent.y;
+
+    EDGES.forEach(([pId, cId, pCard, cCard, fkLabel, idx]) => {
+      const p = getEntity(pId), c = getEntity(cId);
+      const py = getBoxY(p), ph = getBoxH(p);
+      const cy = getBoxY(c), ch = getBoxH(c);
+
+      let x1, y1, x2, y2, pathD, lx1, ly1, lx2, ly2;
+
+      if (pId === "users" && cId === "batches") {
+        x1 = p.x; y1 = py + 28; x2 = c.x; y2 = cy + ph - 22;
+        const gx = 288;
+        pathD = `M ${x1} ${y1} L ${gx} ${y1} L ${gx} ${y2} L ${x2} ${y2}`;
+        lx1 = x1 - 24; ly1 = y1 - 5; lx2 = x2 - 24; ly2 = y2 - 5;
+      } else if (pId === "batches" && cId === "candling_sessions") {
+        x1 = p.x; y1 = py + ph * 0.65; x2 = c.x; y2 = cy + 36;
+        const gx = 270;
+        pathD = `M ${x1} ${y1} L ${gx} ${y1} L ${gx} ${y2} L ${x2} ${y2}`;
+        lx1 = x1 - 14; ly1 = y1 - 5; lx2 = x2 - 24; ly2 = y2 - 5;
+      } else if (pId === "users" && cId === "harvest_orders") {
+        x1 = p.x + p.w; y1 = py + ph - 18; x2 = c.x + c.w; y2 = cy + ch * 0.72;
+        const gx = 564;
+        pathD = `M ${x1} ${y1} L ${gx} ${y1} L ${gx} ${y2} L ${x2} ${y2}`;
+        lx1 = x1 + 6; ly1 = y1 - 5; lx2 = x2 + 6; ly2 = y2 - 5;
+      } else if (pId === "candling_anomaly_types" && cId === "scan_anomaly_detections") {
+        x1 = p.x + p.w / 2; y1 = py + ph; x2 = c.x + c.w / 2; y2 = cy;
+        pathD = `M ${x1} ${y1} L ${x2} ${y2}`;
+        lx1 = x1 + 7; ly1 = y1 + 15; lx2 = x2 + 7; ly2 = y2 - 8;
+      } else {
+        x1 = p.x + p.w; x2 = c.x;
+        const pf = (pId === "batches" && cId === "batch_order_allocations") ? 0.30 :
+                   (pId === "users" && cId === "audit_logs") ? 0.25 :
+                   (pId === "users" && cId === "session_operator_assignments") ? 0.60 :
+                   (pId === "users" && cId === "egg_scans") ? 0.85 :
+                   (pId === "candling_sessions" && cId === "session_operator_assignments") ? 0.36 :
+                   (pId === "candling_sessions" && cId === "egg_scans") ? 0.72 : 0.5;
+        const cf = (pId === "duck_breeds" && cId === "batches") ? 0.24 :
+                   (pId === "breeder_farms" && cId === "batches") ? 0.45 :
+                   (pId === "incubators" && cId === "batches") ? 0.68 :
+                   (pId === "harvest_orders" && cId === "batch_order_allocations") ? 0.32 :
+                   (pId === "batches" && cId === "batch_order_allocations") ? 0.68 :
+                   (pId === "candling_sessions" && cId === "session_operator_assignments") ? 0.68 :
+                   (pId === "users" && cId === "session_operator_assignments") ? 0.32 :
+                   (pId === "candling_sessions" && cId === "egg_scans") ? 0.34 :
+                   (pId === "users" && cId === "egg_scans") ? 0.80 : 0.52;
+        y1 = py + ph * pf; y2 = cy + ch * cf;
+        const midX = x1 + (x2 - x1) * (0.28 + ((idx % 7) * 0.085));
+        pathD = `M ${x1} ${y1} L ${midX} ${y1} L ${midX} ${y2} L ${x2} ${y2}`;
+        lx1 = x1 + 6; ly1 = y1 - 5; lx2 = x2 - 24; ly2 = y2 - 5;
+      }
+
+      const g = document.createElementNS(ns, "g");
+      g.setAttribute("class", "erd-edge");
+      g.dataset.parent = pId; g.dataset.child = cId;
+
+      const path = document.createElementNS(ns, "path");
+      path.setAttribute("d", pathD);
+      path.setAttribute("fill", "none");
+      path.setAttribute("stroke", pCard === "0..1" ? "#94a3b8" : "#64748b");
+      path.setAttribute("stroke-width", "1.4");
+      if (pCard === "0..1") path.setAttribute("stroke-dasharray", "4 3");
+      g.appendChild(path);
+
+      const t1 = document.createElementNS(ns, "text");
+      t1.setAttribute("x", lx1); t1.setAttribute("y", ly1);
+      t1.setAttribute("font-size", "10.5"); t1.setAttribute("font-weight", "700");
+      t1.setAttribute("fill", pCard === "0..1" ? "#b45309" : "#800000");
+      t1.textContent = pCard;
+      g.appendChild(t1);
+
+      const t2 = document.createElementNS(ns, "text");
+      t2.setAttribute("x", lx2); t2.setAttribute("y", ly2);
+      t2.setAttribute("font-size", "10.5"); t2.setAttribute("font-weight", "700");
+      t2.setAttribute("fill", "#1e3a8a");
+      t2.textContent = cCard;
+      g.appendChild(t2);
+
+      edgeGroup.appendChild(g);
+    });
+
+    ENTITIES.forEach(ent => {
+      const accent = TIER_ACCENT[ent.tier];
+      const y = getBoxY(ent), h = getBoxH(ent);
+      const g = document.createElementNS(ns, "g");
+      g.setAttribute("class", "erd-node");
+      g.dataset.entity = ent.id;
+
+      const box = document.createElementNS(ns, "rect");
+      box.setAttribute("x", ent.x); box.setAttribute("y", y);
+      box.setAttribute("width", ent.w); box.setAttribute("height", h);
+      box.setAttribute("rx", "4"); box.setAttribute("fill", "#ffffff");
+      box.setAttribute("stroke", "#cbd5e1"); box.setAttribute("stroke-width", "1.3");
+      g.appendChild(box);
+
+      const topRule = document.createElementNS(ns, "line");
+      topRule.setAttribute("x1", ent.x + 1); topRule.setAttribute("y1", y + 1.5);
+      topRule.setAttribute("x2", ent.x + ent.w - 1); topRule.setAttribute("y2", y + 1.5);
+      topRule.setAttribute("stroke", accent); topRule.setAttribute("stroke-width", "3");
+      g.appendChild(topRule);
+
+      const headRule = document.createElementNS(ns, "line");
+      headRule.setAttribute("x1", ent.x); headRule.setAttribute("y1", y + 24);
+      headRule.setAttribute("x2", ent.x + ent.w); headRule.setAttribute("y2", y + 24);
+      headRule.setAttribute("stroke", "#e2e8f0");
+      g.appendChild(headRule);
+
+      const title = document.createElementNS(ns, "text");
+      title.setAttribute("x", ent.x + 9); title.setAttribute("y", y + 17);
+      title.setAttribute("font-size", "11.5"); title.setAttribute("font-weight", "700");
+      title.setAttribute("fill", "#0f172a");
+      title.textContent = ent.id;
+      g.appendChild(title);
+
+      const cnt = document.createElementNS(ns, "text");
+      cnt.setAttribute("x", ent.x + ent.w - 8); cnt.setAttribute("y", y + 17);
+      cnt.setAttribute("font-size", "10.5"); cnt.setAttribute("font-weight", "600");
+      cnt.setAttribute("fill", accent); cnt.setAttribute("text-anchor", "end");
+      cnt.textContent = ent.rows + "r";
+      g.appendChild(cnt);
+
+      if (!detailed) {
+        const rowH = Math.min(18, (h - 30) / ent.keys.length);
+        ent.keys.forEach(([key, label], i) => {
+          const ry = y + 40 + i * rowH;
+          if (key) {
+            const kb = document.createElementNS(ns, "text");
+            kb.setAttribute("x", ent.x + 9); kb.setAttribute("y", ry);
+            kb.setAttribute("font-size", "10"); kb.setAttribute("font-weight", "700");
+            kb.setAttribute("fill", key.includes("PK") ? "#800000" : key.includes("FK") ? "#1e3a8a" : "#357a38");
+            kb.textContent = key;
+            g.appendChild(kb);
+          }
+          const ln = document.createElementNS(ns, "text");
+          ln.setAttribute("x", key ? ent.x + 48 : ent.x + 9); ln.setAttribute("y", ry);
+          ln.setAttribute("font-size", "11"); ln.setAttribute("font-weight", key.includes("PK") ? "600" : "400");
+          ln.setAttribute("fill", key ? "#0f172a" : "#475569");
+          ln.textContent = label;
+          g.appendChild(ln);
+        });
+      } else {
+        const rowH = Math.min(14.5, (h - 28) / ent.cols.length);
+        ent.cols.forEach(([key, col, type], i) => {
+          const ry = y + 38 + i * rowH;
+          if (key) {
+            const kb = document.createElementNS(ns, "text");
+            kb.setAttribute("x", ent.x + 8); kb.setAttribute("y", ry);
+            kb.setAttribute("font-size", "9"); kb.setAttribute("font-weight", "700");
+            kb.setAttribute("fill", key.includes("PK") ? "#800000" : key.includes("FK") ? "#1e3a8a" : "#357a38");
+            kb.textContent = key;
+            g.appendChild(kb);
+          }
+          const cn = document.createElementNS(ns, "text");
+          cn.setAttribute("x", ent.x + 42); cn.setAttribute("y", ry);
+          cn.setAttribute("font-size", "10"); cn.setAttribute("fill", "#0f172a");
+          cn.textContent = col;
+          g.appendChild(cn);
+
+          const ct = document.createElementNS(ns, "text");
+          ct.setAttribute("x", ent.x + ent.w - 8); ct.setAttribute("y", ry);
+          ct.setAttribute("font-size", "9"); ct.setAttribute("fill", "#64748b");
+          ct.setAttribute("text-anchor", "end");
+          ct.textContent = type;
+          g.appendChild(ct);
+        });
+      }
+
+      g.addEventListener("click", () => selectEntity(ent.id, svg));
+      nodeGroup.appendChild(g);
+    });
+
+    return svg;
+  }
+
+  function selectEntity(entityId, svgEl) {
+    const inspector = document.getElementById("erdInspector");
+    if (!entityId) {
+      svgEl.querySelectorAll(".erd-node, .erd-edge").forEach(el => el.classList.remove("dimmed"));
+      inspector.innerHTML = '<span><strong>Click any entity box</strong> to trace its incoming/outgoing foreign keys and view its business role.</span><span style="color:var(--ink-2);">Full attribute PDF: <code>ovalens_dbms_erd.pdf</code></span>';
+      return;
+    }
+    const related = new Set([entityId]);
+    let links = 0;
+    EDGES.forEach(([p, c]) => {
+      if (p === entityId || c === entityId) { related.add(p); related.add(c); links++; }
+    });
+    svgEl.querySelectorAll(".erd-node").forEach(n => n.classList.toggle("dimmed", !related.has(n.dataset.entity)));
+    svgEl.querySelectorAll(".erd-edge").forEach(e => e.classList.toggle("dimmed", !(e.dataset.parent === entityId || e.dataset.child === entityId)));
+    const ent = getEntity(entityId);
+    inspector.innerHTML = `<span><strong><code>${ent.id}</code> (${ent.rows} rows):</strong> ${ent.note}</span><span style="color:var(--maroon); font-weight:600;">${links} foreign key link(s)</span>`;
+  }
+
+  const mainErdSvg = buildErdSvg(false);
+  document.getElementById("erdContainer").appendChild(mainErdSvg);
+  document.getElementById("btnResetErd").addEventListener("click", () => selectEntity(null, mainErdSvg));
+
+  const modalErdSvg = buildErdSvg(true);
+  document.getElementById("erdModalBody").appendChild(modalErdSvg);
+  const erdModal = document.getElementById("erdModal");
+  document.getElementById("btnZoomErd").addEventListener("click", () => erdModal.classList.add("open"));
+  document.getElementById("btnCloseModal").addEventListener("click", () => erdModal.classList.remove("open"));
+
+  // Slide Navigation
+  const slides = Array.from(document.querySelectorAll(".slide"));
+  const counterEl = document.getElementById("slideCounter");
+  const notesDrawer = document.getElementById("notesDrawer");
+  const notesText = document.getElementById("notesText");
+  const overviewOverlay = document.getElementById("overviewOverlay");
+  const overviewGrid = document.getElementById("overviewGrid");
+  let current = 0;
+
+  function buildOverview() {
+    overviewGrid.innerHTML = "";
+    slides.forEach((s, i) => {
+      const btn = document.createElement("button");
+      btn.className = "overview-item" + (i === current ? " current" : "");
+      btn.innerHTML = `<div class="overview-num">Slide ${i + 1}</div><div class="overview-title">${s.dataset.title || ""}</div><div class="overview-desc">${(s.dataset.notes || "").slice(0, 72)}…</div>`;
+      btn.addEventListener("click", () => {
+        goTo(i);
+        overviewOverlay.classList.remove("open");
+        document.getElementById("btnGrid").classList.remove("active");
+      });
+      overviewGrid.appendChild(btn);
+    });
+  }
+
+  function goTo(idx) {
+    current = Math.max(0, Math.min(slides.length - 1, idx));
+    slides.forEach((s, i) => s.classList.toggle("active", i === current));
+    counterEl.textContent = `${current + 1} / ${slides.length}`;
+    notesText.textContent = slides[current].dataset.notes || "";
+    if (overviewOverlay.classList.contains("open")) buildOverview();
+  }
+
+  document.getElementById("btnPrev").addEventListener("click", () => goTo(current - 1));
+  document.getElementById("btnNext").addEventListener("click", () => goTo(current + 1));
+  document.getElementById("btnNotes").addEventListener("click", (e) => {
+    notesDrawer.classList.toggle("open");
+    e.currentTarget.classList.toggle("active", notesDrawer.classList.contains("open"));
+  });
+  document.getElementById("btnGrid").addEventListener("click", (e) => {
+    const open = overviewOverlay.classList.toggle("open");
+    e.currentTarget.classList.toggle("active", open);
+    if (open) buildOverview();
+  });
+  document.getElementById("btnPrint").addEventListener("click", () => window.print());
+  document.getElementById("btnFull").addEventListener("click", () => {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+    else document.exitFullscreen().catch(() => {});
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      erdModal.classList.remove("open");
+      overviewOverlay.classList.remove("open");
+      document.getElementById("btnGrid").classList.remove("active");
+      return;
+    }
+    if (erdModal.classList.contains("open")) return;
+    if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") { e.preventDefault(); goTo(current + 1); }
+    else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); goTo(current - 1); }
+    else if (e.key.toLowerCase() === "n") document.getElementById("btnNotes").click();
+    else if (e.key.toLowerCase() === "g") document.getElementById("btnGrid").click();
+    else if (e.key.toLowerCase() === "f") document.getElementById("btnFull").click();
+  });
+
+  goTo(0);
+})();
+</script>
+</body>
+</html>

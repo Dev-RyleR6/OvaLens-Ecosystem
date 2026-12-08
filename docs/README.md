@@ -13,6 +13,8 @@
 docs/
 ├── dbms_capstone/                                  # DBMS Course Capstone Database Implementation (MariaDB/MySQL)
 │   ├── README.md                                   # Course submission index & installation guide
+│   ├── presentation.html                           # 12-slide defense presentation with interactive ERD & schema visuals
+│   ├── OvaLens_DBMS_Presentation.pdf               # Printable 16:9 PDF export of the 12-slide defense deck
 │   ├── DATABASE_OBJECT_DOCUMENTATION.md            # Complete data dictionary (15 tables, 7 views, 8 SPs, 7 triggers)
 │   ├── README_STUDY_GUIDE.md                       # 1NF-3NF normalization walkthrough & defense Q&A
 │   ├── DBMS_RUBRIC_AUDIT.md                        # Rubric verification matrix & reproducible results
