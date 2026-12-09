@@ -250,12 +250,33 @@
     font-size: 13px; color: var(--ink);
     display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-shrink: 0;
   }
+  .erd-inspector.expanded {
+    flex-direction: column; align-items: stretch; gap: 6px;
+    background: #f8fafc; border: 1px solid var(--rule); border-radius: 6px;
+    padding: 8px 12px; max-height: 124px; overflow-y: auto;
+  }
+  .erd-rel-head {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 12.5px;
+  }
+  .erd-rel-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px;
+  }
+  .erd-rel-card {
+    background: #ffffff; border: 1px solid var(--rule); border-radius: 4px;
+    padding: 6px 9px; font-size: 11.8px; line-height: 1.38;
+  }
+  .erd-rel-top {
+    display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    font-weight: 600; color: var(--ink); margin-bottom: 2px;
+  }
+  .erd-rel-meta { font-size: 10.5px; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+  .erd-rel-desc { color: var(--ink-2); }
   .erd-node { cursor: pointer; transition: opacity 0.14s ease; }
-  .erd-edge { transition: opacity 0.14s ease; }
+  .erd-edge { cursor: pointer; transition: opacity 0.14s ease; }
   .erd-edge text { paint-order: stroke; stroke: #ffffff; stroke-width: 4px; stroke-linejoin: round; }
   .dimmed { opacity: 0.16; }
 
-  /* Full Attribute Modal */
+  /* Full Attribute Modal & Hidden Cheat Drawer */
   .modal-backdrop {
     position: fixed; inset: 0; background: rgba(15, 23, 42, 0.8);
     z-index: 200; display: none; align-items: center; justify-content: center; padding: 24px;
@@ -271,6 +292,16 @@
     font-size: 13px; font-weight: 600;
   }
   .modal-body { flex: 1; padding: 14px; overflow: auto; }
+  .cheat-tabs { display: flex; gap: 6px; flex-wrap: wrap; padding: 10px 18px; background: var(--subtle); border-bottom: 1px solid var(--rule); }
+  .cheat-tab.active { background: var(--maroon); color: #ffffff; border-color: var(--maroon); }
+  .cheat-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .cheat-card {
+    border: 1px solid var(--rule); border-radius: 6px; background: #ffffff;
+    padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .cheat-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .cheat-card-title { font-size: 13px; font-weight: 700; color: var(--ink); }
+  .cheat-card-note { font-size: 12px; color: var(--ink-2); line-height: 1.4; }
 
   /* Speaker Notes */
   .notes-drawer {
@@ -745,7 +776,7 @@
         <div class="erd-stage" id="erdContainer"></div>
 
         <div class="erd-inspector" id="erdInspector">
-          <span><strong>Click any entity box</strong> to trace its incoming/outgoing foreign keys and view its business role.</span>
+          <span><strong>Click any entity box or relationship line</strong> to view its connections, foreign keys, <code>ON DELETE</code> rules, and a simple plain-English explanation.</span>
           <span style="color:var(--ink-2);">Full attribute PDF: <code>ovalens_dbms_erd.pdf</code></span>
         </div>
       </div>
@@ -1375,13 +1406,38 @@ python -m pytest backend/tests/test_dbms_course_submission.py -v</pre>
   <div class="overview-grid" id="overviewGrid"></div>
 </div>
 
-<div class="modal-backdrop" id="erdModal">
+<div class="modal-backdrop no-print" id="erdModal">
   <div class="modal-sheet">
     <div class="modal-head">
       <span>Full Attribute Entity-Relationship Diagram (15 Tables · 17 Foreign Keys)</span>
-      <button class="btn" id="btnCloseModal">Close (Esc)</button>
+      <div style="display:flex; gap:8px;">
+        <button class="btn" id="btnResetModalErd">Show All</button>
+        <button class="btn" id="btnCloseModal">Close (Esc)</button>
+      </div>
     </div>
     <div class="modal-body" id="erdModalBody"></div>
+    <div class="erd-inspector" id="erdModalInspector" style="padding:10px 18px; background:#f8fafc; border-top:1px solid var(--rule); margin:0;">
+      <span><strong>Click any entity box or connector</strong> to inspect its columns, foreign keys, and simple relationship description.</span>
+      <span style="color:var(--ink-2);">15 Tables · 17 Foreign Keys</span>
+    </div>
+  </div>
+</div>
+
+<!-- Hidden Live-Defense SQL Cheat Sheet (No visible UI trigger; press ` or type cheat / sql or double-click brand) -->
+<div class="modal-backdrop no-print" id="cheatModal" aria-hidden="true">
+  <div class="modal-sheet">
+    <div class="modal-head" style="background:#0f172a; color:#ffffff; border-bottom-color:#334155;">
+      <span>SQL Defense Quick Reference — <code>ovalens_hatchery_db</code></span>
+      <button class="btn" id="btnCloseCheat">Close (Esc)</button>
+    </div>
+    <div class="cheat-tabs" id="cheatTabs">
+      <button class="btn cheat-tab active" data-tab="sp">Stored Procedures (8)</button>
+      <button class="btn cheat-tab" data-tab="views">Views (7)</button>
+      <button class="btn cheat-tab" data-tab="fn">Functions &amp; Aggregates</button>
+      <button class="btn cheat-tab" data-tab="trg">Triggers &amp; Guards (7)</button>
+      <button class="btn cheat-tab" data-tab="qa">Schema &amp; Q&amp;A</button>
+    </div>
+    <div class="modal-body" id="cheatBody" style="background:#f8fafc;"></div>
   </div>
 </div>
 
@@ -1491,23 +1547,23 @@ python -m pytest backend/tests/test_dbms_course_submission.py -v</pre>
   ];
 
   const EDGES = [
-    ["duck_breeds", "batches", "1", "0..*", "breed_id", 0],
-    ["breeder_farms", "batches", "1", "0..*", "farm_id", 1],
-    ["incubators", "batches", "1", "0..*", "incubator_id", 2],
-    ["users", "batches", "0..1", "0..*", "created_by", 3],
-    ["batches", "candling_sessions", "1", "0..*", "batch_id", 4],
-    ["edge_devices", "candling_sessions", "1", "0..*", "device_id", 5],
-    ["buyers", "harvest_orders", "1", "0..*", "buyer_id", 6],
-    ["users", "harvest_orders", "0..1", "0..*", "approved_by", 7],
-    ["users", "audit_logs", "0..1", "0..*", "user_id", 8],
-    ["candling_sessions", "session_operator_assignments", "1", "0..*", "session_id", 9],
-    ["users", "session_operator_assignments", "1", "0..*", "user_id", 10],
-    ["candling_sessions", "egg_scans", "1", "0..*", "session_id", 11],
-    ["users", "egg_scans", "0..1", "0..*", "overridden_by", 12],
-    ["harvest_orders", "batch_order_allocations", "1", "0..*", "order_id", 13],
-    ["batches", "batch_order_allocations", "1", "0..*", "batch_id", 14],
-    ["egg_scans", "scan_anomaly_detections", "1", "0..*", "scan_id", 15],
-    ["candling_anomaly_types", "scan_anomaly_detections", "1", "0..*", "anomaly_type_id", 16]
+    ["duck_breeds", "batches", "1", "0..*", "breed_id", 0, "RESTRICT", "Each batch belongs to 1 duck breed (setting 28-day schedule & prices); 1 breed can have many batches."],
+    ["breeder_farms", "batches", "1", "0..*", "farm_id", 1, "RESTRICT", "Every egg batch is sourced from 1 breeder farm; 1 farm supplies many batches across seasons."],
+    ["incubators", "batches", "1", "0..*", "incubator_id", 2, "RESTRICT", "Each batch is loaded into 1 incubator unit; 1 incubator holds many sequential batches."],
+    ["users", "batches", "0..1", "0..*", "created_by", 3, "SET NULL", "Optional link to the staff member who logged the batch; stays safe (SET NULL) if the user leaves."],
+    ["batches", "candling_sessions", "1", "0..*", "batch_id", 4, "RESTRICT", "Each Day-10 candling session tests 1 batch; 1 large batch can span multiple sessions."],
+    ["edge_devices", "candling_sessions", "1", "0..*", "device_id", 5, "RESTRICT", "Every session runs on 1 edge sorting rig; 1 rig performs many candling sessions."],
+    ["buyers", "harvest_orders", "1", "0..*", "buyer_id", 6, "RESTRICT", "Each commercial order belongs to 1 buyer; repeat buyers can place many orders."],
+    ["users", "harvest_orders", "0..1", "0..*", "approved_by", 7, "SET NULL", "Optional link to the manager who approved an order; preserves order history via SET NULL."],
+    ["users", "audit_logs", "0..1", "0..*", "user_id", 8, "SET NULL", "Links each audit trail entry to its acting staff user (kept via SET NULL if staff leaves)."],
+    ["candling_sessions", "session_operator_assignments", "1", "0..*", "session_id", 9, "CASCADE", "M:N link (sessions <-> staff): assigns operators to a session; deleting an open session cleans up shift rows."],
+    ["users", "session_operator_assignments", "1", "0..*", "user_id", 10, "RESTRICT", "M:N link (staff <-> sessions): logs shift role & duty minutes per user; blocks deleting staff with shifts."],
+    ["candling_sessions", "egg_scans", "1", "0..*", "session_id", 11, "CASCADE", "Each individual egg scan belongs to 1 session; deleting a session removes its child scan rows."],
+    ["users", "egg_scans", "0..1", "0..*", "overridden_by", 12, "SET NULL", "Optional QA inspector who overrode an egg scan; remains NULL for automatic AI decisions."],
+    ["harvest_orders", "batch_order_allocations", "1", "0..*", "order_id", 13, "CASCADE", "M:N link (orders <-> batches): specifies Penoy/duckling lines per order; cascades if an order is deleted."],
+    ["batches", "batch_order_allocations", "1", "0..*", "batch_id", 14, "RESTRICT", "M:N link (batches <-> orders): tracks units sold per batch; blocks deleting batches linked to orders."],
+    ["egg_scans", "scan_anomaly_detections", "1", "0..*", "scan_id", 15, "CASCADE", "M:N link (scans <-> anomaly markers): stores bounding boxes per scan; cascades when scan is deleted."],
+    ["candling_anomaly_types", "scan_anomaly_detections", "1", "0..*", "anomaly_type_id", 16, "RESTRICT", "M:N link (anomaly catalog <-> detections): ties markers like VASCULAR_WEB to scans; blocks deleting used types."]
   ];
 
   const TIER_ACCENT = { parent: "#800000", child: "#1e3a8a", assoc: "#357a38" };
@@ -1625,7 +1681,14 @@ python -m pytest backend/tests/test_dbms_course_submission.py -v</pre>
 
       const g = document.createElementNS(ns, "g");
       g.setAttribute("class", "erd-edge");
-      g.dataset.parent = pId; g.dataset.child = cId;
+      g.dataset.parent = pId; g.dataset.child = cId; g.dataset.edgeIdx = idx;
+
+      const hit = document.createElementNS(ns, "path");
+      hit.setAttribute("d", pathD);
+      hit.setAttribute("fill", "none");
+      hit.setAttribute("stroke", "transparent");
+      hit.setAttribute("stroke-width", "12");
+      g.appendChild(hit);
 
       const path = document.createElementNS(ns, "path");
       path.setAttribute("d", pathD);
@@ -1637,6 +1700,11 @@ python -m pytest backend/tests/test_dbms_course_submission.py -v</pre>
 
       drawCrowsFoot(ns, g, x1, y1, pOut, pCard);
       drawCrowsFoot(ns, g, x2, y2, cOut, cCard);
+
+      g.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        selectEdge(idx);
+      });
 
       edgeGroup.appendChild(g);
     });
@@ -1727,40 +1795,301 @@ python -m pytest backend/tests/test_dbms_course_submission.py -v</pre>
         });
       }
 
-      g.addEventListener("click", () => selectEntity(ent.id, svg));
+      g.addEventListener("click", () => selectEntity(ent.id));
       nodeGroup.appendChild(g);
     });
 
     return svg;
   }
 
-  function selectEntity(entityId, svgEl) {
-    const inspector = document.getElementById("erdInspector");
+  function renderRelationshipCards(relList) {
+    return relList.map(([pId, cId, pCard, cCard, fkCol, , delRule, desc]) => {
+      const ruleColor = delRule === "RESTRICT" ? "#dc2626" : delRule === "CASCADE" ? "#b45309" : "#357a38";
+      return `<div class="erd-rel-card">
+        <div class="erd-rel-top">
+          <span><code>${pId}</code> (${pCard}) → <code>${cId}</code> (${cCard})</span>
+          <span class="erd-rel-meta"><code>${fkCol}</code> · <span style="color:${ruleColor};">ON DELETE ${delRule}</span></span>
+        </div>
+        <div class="erd-rel-desc">${desc}</div>
+      </div>`;
+    }).join("");
+  }
+
+  function updateInspectors(entityId, relList, titleHtml, countText) {
+    [document.getElementById("erdInspector"), document.getElementById("erdModalInspector")].forEach(el => {
+      if (!el) return;
+      if (!entityId && (!relList || !relList.length)) {
+        el.classList.remove("expanded");
+        el.innerHTML = '<span><strong>Click any entity box or relationship line</strong> to view its connections, foreign keys, <code>ON DELETE</code> rules, and a simple plain-English explanation.</span><span style="color:var(--ink-2);">Full attribute PDF: <code>ovalens_dbms_erd.pdf</code></span>';
+        return;
+      }
+      el.classList.add("expanded");
+      el.innerHTML = `
+        <div class="erd-rel-head">
+          <span>${titleHtml}</span>
+          <span style="color:var(--maroon); font-weight:600; white-space:nowrap;">${countText}</span>
+        </div>
+        <div class="erd-rel-grid">${renderRelationshipCards(relList)}</div>`;
+    });
+  }
+
+  function selectEntity(entityId) {
+    const svgs = [mainErdSvg, modalErdSvg];
     if (!entityId) {
-      svgEl.querySelectorAll(".erd-node, .erd-edge").forEach(el => el.classList.remove("dimmed"));
-      inspector.innerHTML = '<span><strong>Click any entity box</strong> to trace its incoming/outgoing foreign keys and view its business role.</span><span style="color:var(--ink-2);">Full attribute PDF: <code>ovalens_dbms_erd.pdf</code></span>';
+      svgs.forEach(s => s.querySelectorAll(".erd-node, .erd-edge").forEach(el => el.classList.remove("dimmed")));
+      updateInspectors(null, null, "", "");
       return;
     }
     const related = new Set([entityId]);
-    let links = 0;
-    EDGES.forEach(([p, c]) => {
-      if (p === entityId || c === entityId) { related.add(p); related.add(c); links++; }
+    const matchingEdges = EDGES.filter(([p, c]) => {
+      if (p === entityId || c === entityId) { related.add(p); related.add(c); return true; }
+      return false;
     });
-    svgEl.querySelectorAll(".erd-node").forEach(n => n.classList.toggle("dimmed", !related.has(n.dataset.entity)));
-    svgEl.querySelectorAll(".erd-edge").forEach(e => e.classList.toggle("dimmed", !(e.dataset.parent === entityId || e.dataset.child === entityId)));
+    svgs.forEach(s => {
+      s.querySelectorAll(".erd-node").forEach(n => n.classList.toggle("dimmed", !related.has(n.dataset.entity)));
+      s.querySelectorAll(".erd-edge").forEach(e => e.classList.toggle("dimmed", !(e.dataset.parent === entityId || e.dataset.child === entityId)));
+    });
     const ent = getEntity(entityId);
-    inspector.innerHTML = `<span><strong><code>${ent.id}</code> (${ent.rows} rows):</strong> ${ent.note}</span><span style="color:var(--maroon); font-weight:600;">${links} foreign key link(s)</span>`;
+    updateInspectors(
+      entityId,
+      matchingEdges,
+      `<strong><code>${ent.id}</code> (${ent.rows} rows):</strong> ${ent.note}`,
+      `${matchingEdges.length} relationship(s)`
+    );
+  }
+
+  function selectEdge(edgeIdx) {
+    const edge = EDGES.find(e => e[5] === edgeIdx);
+    if (!edge) return;
+    const [pId, cId] = edge;
+    const svgs = [mainErdSvg, modalErdSvg];
+    svgs.forEach(s => {
+      s.querySelectorAll(".erd-node").forEach(n => n.classList.toggle("dimmed", n.dataset.entity !== pId && n.dataset.entity !== cId));
+      s.querySelectorAll(".erd-edge").forEach(e => e.classList.toggle("dimmed", Number(e.dataset.edgeIdx) !== edgeIdx));
+    });
+    updateInspectors(
+      pId,
+      [edge],
+      `<strong>Relationship Detail:</strong> <code>${pId}</code> links to <code>${cId}</code>`,
+      `FK: ${edge[4]} (${edge[2]} → ${edge[3]})`
+    );
   }
 
   const mainErdSvg = buildErdSvg(false);
   document.getElementById("erdContainer").appendChild(mainErdSvg);
-  document.getElementById("btnResetErd").addEventListener("click", () => selectEntity(null, mainErdSvg));
+  document.getElementById("btnResetErd").addEventListener("click", () => selectEntity(null));
 
   const modalErdSvg = buildErdSvg(true);
   document.getElementById("erdModalBody").appendChild(modalErdSvg);
   const erdModal = document.getElementById("erdModal");
   document.getElementById("btnZoomErd").addEventListener("click", () => erdModal.classList.add("open"));
+  document.getElementById("btnResetModalErd").addEventListener("click", () => selectEntity(null));
   document.getElementById("btnCloseModal").addEventListener("click", () => erdModal.classList.remove("open"));
+
+  // Hidden Live-Defense SQL Cheat Sheet Data & Logic
+  const CHEAT_DATA = {
+    sp: [
+      {
+        title: "SP 1 · Revenue by Period (Paid vs Unpaid Toggle)",
+        note: "Uses COUNT(DISTINCT), SUM, AVG, MIN, MAX + BETWEEN, OR, AND NOT.",
+        sql: "CALL sp_get_revenue_by_period('2026-06-01', '2026-08-31', 'ALL', 1);\n-- Penoy only (including unpaid):\nCALL sp_get_revenue_by_period('2026-06-01', '2026-08-31', 'PENOY_SALVAGE', 0);"
+      },
+      {
+        title: "SP 2 · Batch Candling Diagnostics",
+        note: "Keyword LIKE filter on batch/breed + minimum confidence threshold.",
+        sql: "CALL sp_get_batch_candling_diagnostics('KAY', 0.8500);"
+      },
+      {
+        title: "SP 3 · Operator Workload Summary",
+        note: "Uses vw_session_scan_totals + AND NOT(is_active = 0) + HAVING.",
+        sql: "CALL sp_get_operator_workload_summary('ALL', '2026-06-01', '2026-08-31', 5);"
+      },
+      {
+        title: "SP 4 · Breeder Farm Yield Report",
+        note: "Municipality LIKE search, breed filter, completed-only toggle.",
+        sql: "CALL sp_get_breeder_farm_yield_report('', 'ALL', 1);"
+      },
+      {
+        title: "SP 5 · Edge Device Inference Latency",
+        note: "Filters by station status and HAVING AVG(inference_ms) <= max.",
+        sql: "CALL sp_get_device_inference_performance('ALL', 35.00);"
+      },
+      {
+        title: "SP 6 · Anomaly Frequency Analysis",
+        note: "Returns LOW_TRANSLUCENCY(18), MISALIGNED_AIRCELL(5), BLOOD_RING(4), HAIRLINE_CRACK(3).",
+        sql: "CALL sp_get_anomaly_frequency_analysis('ALL', 1, '2026-06-01', '2026-08-31');"
+      },
+      {
+        title: "SP 7 · User Registration & Audit Summary",
+        note: "LEFT JOIN ... LIKE keeps registered users even with 0 matching audit events.",
+        sql: "CALL sp_get_user_registration_and_audit_summary('2026-05-01', '2026-07-31', '');"
+      },
+      {
+        title: "SP 8 · Economic Penoy + Energy ROI",
+        note: "Penoy salvage (₱14) + saved electricity (kWh * ₱12.50) + duckling sales.",
+        sql: "CALL sp_get_economic_penoy_energy_roi('ALL', 12.50);"
+      }
+    ],
+    views: [
+      {
+        title: "View 1 · vw_session_scan_totals (3 tables)",
+        note: "LEFT JOIN keeps 0-scan sessions visible; live totals update immediately.",
+        sql: "SELECT * FROM vw_session_scan_totals\nWHERE total_scanned > 0\nORDER BY session_id;"
+      },
+      {
+        title: "View 2 & 3 · Candling Yield & QA Review Queue (5 tables)",
+        note: "View 3 keeps scan_id 20 and 30 visible even with 0 marker detections.",
+        sql: "SELECT * FROM vw_batch_candling_yield_summary LIMIT 10;\nSELECT scan_id, batch_code, final_class, scan_confidence, anomaly_markers\nFROM vw_manual_review_anomaly_queue;"
+      },
+      {
+        title: "View 4 & 5 · Shift Workload & Farm Benchmark (4–5 tables)",
+        note: "View 5 pre-groups sessions per batch so FARM-BYW-01 stays exact at 3,020 eggs.",
+        sql: "SELECT * FROM vw_operator_shift_workload;\nSELECT farm_code, farm_name, batches_supplied, total_eggs_set\nFROM vw_breeder_farm_quality_benchmark;"
+      },
+      {
+        title: "View 6 & 7 · Monthly Sales & Rig Latency Audit (4 tables)",
+        note: "Monthly gross revenue by buyer/product + hardware AVG/MIN/MAX latency.",
+        sql: "SELECT * FROM vw_monthly_penoy_and_duckling_sales;\nSELECT * FROM vw_station_hardware_latency_audit;"
+      },
+      {
+        title: "Live View Projection Proof (Safe Rollback)",
+        note: "Shows vw_session_scan_totals drop from 2 -> 1 -> 2 with zero stale columns.",
+        sql: "START TRANSACTION;\nDELETE FROM egg_scans WHERE scan_id = 1;\nSELECT session_id, total_scanned FROM vw_session_scan_totals WHERE session_id = 1;\nROLLBACK;\nSELECT session_id, total_scanned FROM vw_session_scan_totals WHERE session_id = 1;"
+      }
+    ],
+    fn: [
+      {
+        title: "Note: Built-in SQL Functions & Aggregates Used",
+        note: "Our schema uses built-in MySQL/MariaDB scalar & aggregate functions inside views, triggers, and stored procedures (no standalone CREATE FUNCTION needed).",
+        sql: "-- Scalar: DATEDIFF(), DATE_ADD(), DATE_FORMAT(), DATE(), COALESCE(), NULLIF(), ROUND()\n-- String/Logic: GROUP_CONCAT(), CONCAT(), CAST(), CHAR_LENGTH(), LOWER(), UPPER(), TRIM(), IF(), CASE\n-- Aggregate: COUNT(DISTINCT ...), SUM(), AVG(), MIN(), MAX()"
+      },
+      {
+        title: "Date Functions · DATEDIFF & DATE_FORMAT",
+        note: "Proves Day-10 candling checkpoint (DATEDIFF = 10) and 28-day hatch schedule.",
+        sql: "SELECT b.batch_code, DATEDIFF(b.target_hatch_date, b.set_date) AS hatch_days,\n       DATE_FORMAT(cs.started_at, '%Y-%m-%d') AS candled_day,\n       DATEDIFF(cs.started_at, b.set_date) AS candling_day\nFROM batches b\nJOIN candling_sessions cs ON cs.batch_id = b.batch_id\nLIMIT 10;"
+      },
+      {
+        title: "Aggregates + COALESCE / NULLIF / ROUND",
+        note: "Calculates fertility % and latency per station safely without divide-by-zero.",
+        sql: "SELECT ed.device_code, COUNT(es.scan_id) AS scans,\n       COALESCE(ROUND(AVG(es.inference_ms), 2), 0) AS avg_ms,\n       MIN(es.inference_ms) AS min_ms, MAX(es.inference_ms) AS max_ms,\n       ROUND(SUM(CASE WHEN es.final_class = 'FERTILE' THEN 1 ELSE 0 END) * 100.0\n             / NULLIF(COUNT(es.scan_id), 0), 2) AS fertility_pct\nFROM edge_devices ed\nLEFT JOIN candling_sessions cs ON cs.device_id = ed.device_id\nLEFT JOIN egg_scans es ON es.session_id = cs.session_id\nGROUP BY ed.device_id, ed.device_code;"
+      },
+      {
+        title: "String & Conditional Functions · GROUP_CONCAT & IF",
+        note: "Combines detected anomaly codes per scan and flags low confidence (< 0.70).",
+        sql: "SELECT es.scan_id, es.confidence,\n       IF(es.confidence < 0.7000, 'MANUAL_REVIEW', 'AUTO_ROUTE') AS threshold_check,\n       COALESCE(GROUP_CONCAT(cat.anomaly_code ORDER BY sad.detection_confidence DESC SEPARATOR ', '), 'NONE') AS markers\nFROM egg_scans es\nLEFT JOIN scan_anomaly_detections sad ON sad.scan_id = es.scan_id\nLEFT JOIN candling_anomaly_types cat ON cat.anomaly_type_id = sad.anomaly_type_id\nGROUP BY es.scan_id, es.confidence LIMIT 10;"
+      }
+    ],
+    trg: [
+      {
+        title: "Inspect All 7 Installed Triggers",
+        note: "Lists exact trigger names, event timings (BEFORE/AFTER), and target tables.",
+        sql: "SHOW TRIGGERS FROM ovalens_hatchery_db;"
+      },
+      {
+        title: "Positive Proofs · Trigger 2 (Schedule) & Trigger 5 (Audit Trail)",
+        note: "Verifies 28-day target_hatch_date auto-compute & 3 QA override audit rows (#23–#25).",
+        sql: "SELECT batch_id, batch_code, DATEDIFF(target_hatch_date, set_date) AS auto_days FROM batches WHERE batch_id IN (1, 7, 19);\nSELECT log_id, user_id, action_code, target_record_id, change_summary FROM audit_logs WHERE action_code = 'MANUAL_CLASSIFICATION_OVERRIDE';"
+      },
+      {
+        title: "Safe Live Test · Trigger 3 (Low-Confidence Routing Gate)",
+        note: "Inserts confidence 0.6200 with 'ACCEPT' -> Trigger 3 forces 'MANUAL_REVIEW', then rolls back.",
+        sql: "START TRANSACTION;\nINSERT INTO egg_scans (scan_uuid, session_id, sequence_number, cradle_index, final_class, confidence, inference_ms, routing_action, scanned_at)\nVALUES ('11111111-1111-1111-1111-111111111111', 1, 99, 1, 'FERTILE', 0.6200, 25, 'ACCEPT', NOW());\nSELECT scan_id, confidence, routing_action FROM egg_scans WHERE sequence_number = 99;\nROLLBACK;"
+      },
+      {
+        title: "Safe Live Test · Trigger 5 (AFTER UPDATE Override Logger)",
+        note: "Overrides scan_id = 20 -> shows new audit_logs entry -> rolls back cleanly.",
+        sql: "START TRANSACTION;\nUPDATE egg_scans SET final_class = 'FERTILE', routing_action = 'ACCEPT', overridden_by = 1 WHERE scan_id = 20;\nSELECT log_id, action_code, target_record_id, change_summary FROM audit_logs WHERE target_record_id = '20';\nROLLBACK;"
+      },
+      {
+        title: "4 Negative Guard Demos (Expect SQLSTATE '45000')",
+        note: "Run one statement at a time to show database blocks invalid email, Day-9 run, overflow & delete.",
+        sql: "-- Trigger 1 (Bad Email):\nINSERT INTO users (employee_code, email, password_hash, full_name, role) VALUES ('EMP-999', 'invalid', 'h', 'Test Op', 'OPERATOR');\n-- Trigger 4 (Day-9 Session):\nINSERT INTO candling_sessions (session_code, batch_id, device_id, started_at) VALUES ('CHECK-DAY-9', 1, 1, '2026-06-10 08:00:00');\n-- Trigger 6 (Hatch Overflow):\nUPDATE batches SET hatched_count = 9999 WHERE batch_id = 13;\n-- Trigger 7 (Protected Batch Delete):\nDELETE FROM batches WHERE batch_id = 1;"
+      }
+    ],
+    qa: [
+      {
+        title: "Rubric #3 & #4 · Record Counts Across All 15 Tables",
+        note: "Parents 6–12 (Rule: 5–50), Children 22–30 (Rule: 20–30), M:N 81/79/75.",
+        sql: "SELECT 'Parent' AS tier, 'users' AS tbl, COUNT(*) AS rows_cnt FROM users\nUNION ALL SELECT 'Parent', 'duck_breeds', COUNT(*) FROM duck_breeds\nUNION ALL SELECT 'Parent', 'breeder_farms', COUNT(*) FROM breeder_farms\nUNION ALL SELECT 'Parent', 'incubators', COUNT(*) FROM incubators\nUNION ALL SELECT 'Parent', 'edge_devices', COUNT(*) FROM edge_devices\nUNION ALL SELECT 'Parent', 'candling_anomaly_types', COUNT(*) FROM candling_anomaly_types\nUNION ALL SELECT 'Parent', 'buyers', COUNT(*) FROM buyers\nUNION ALL SELECT 'Child', 'batches', COUNT(*) FROM batches\nUNION ALL SELECT 'Child', 'candling_sessions', COUNT(*) FROM candling_sessions\nUNION ALL SELECT 'Child', 'egg_scans', COUNT(*) FROM egg_scans\nUNION ALL SELECT 'Child', 'harvest_orders', COUNT(*) FROM harvest_orders\nUNION ALL SELECT 'Child', 'audit_logs', COUNT(*) FROM audit_logs;"
+      },
+      {
+        title: "Rubric #5 · M:N Proof (1->15, 2->10, 3->20, 4->18)",
+        note: "Checks all 3 associative tables for exact cardinality counts.",
+        sql: "SELECT user_id AS parent_id, COUNT(session_id) AS links FROM session_operator_assignments WHERE user_id IN (1,2,3,4) GROUP BY user_id;\nSELECT anomaly_type_id AS parent_id, COUNT(scan_id) AS links FROM scan_anomaly_detections WHERE anomaly_type_id IN (1,2,3,4) GROUP BY anomaly_type_id;\nSELECT batch_id AS parent_id, COUNT(DISTINCT order_id) AS links FROM batch_order_allocations WHERE batch_id IN (1,2,3,4) GROUP BY batch_id;"
+      },
+      {
+        title: "Ad-Hoc Q&A · Batches With 0 Candling Sessions",
+        note: "Shows active SETTING batches not yet at Day 10 via LEFT JOIN ... IS NULL.",
+        sql: "SELECT b.batch_id, b.batch_code, b.current_stage, b.status\nFROM batches b\nLEFT JOIN candling_sessions cs ON cs.batch_id = b.batch_id\nWHERE cs.session_id IS NULL;"
+      },
+      {
+        title: "Ad-Hoc Q&A · Bayawan 3,020-Egg & Day-10 Proofs",
+        note: "Proves 0 fan-out error on Bayawan and all 25 sessions are at Day 10.",
+        sql: "SELECT DATEDIFF(cs.started_at, b.set_date) AS inc_day, COUNT(*) AS sessions FROM candling_sessions cs JOIN batches b ON b.batch_id = cs.batch_id GROUP BY inc_day;\nSELECT v.farm_code, v.total_eggs_set, SUM(b.initial_egg_count) AS direct_sum FROM vw_breeder_farm_quality_benchmark v JOIN batches b ON b.farm_id = v.farm_id GROUP BY v.farm_code, v.total_eggs_set;"
+      }
+    ]
+  };
+
+  const cheatModal = document.getElementById("cheatModal");
+  const cheatBody = document.getElementById("cheatBody");
+  const cheatTabs = document.getElementById("cheatTabs");
+
+  function copySqlText(text, btn) {
+    const done = () => {
+      const orig = btn.textContent;
+      btn.textContent = "Copied!";
+      setTimeout(() => { btn.textContent = orig; }, 1200);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+    } else {
+      fallbackCopy(text, done);
+    }
+  }
+  function fallbackCopy(text, cb) {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); } catch (_) {}
+    document.body.removeChild(ta);
+    cb();
+  }
+
+  function renderCheatTab(tabKey) {
+    cheatTabs.querySelectorAll(".cheat-tab").forEach(b => b.classList.toggle("active", b.dataset.tab === tabKey));
+    const list = CHEAT_DATA[tabKey] || [];
+    cheatBody.innerHTML = `<div class="cheat-list"></div>`;
+    const grid = cheatBody.firstElementChild;
+    list.forEach(item => {
+      const card = document.createElement("div");
+      card.className = "cheat-card";
+      card.innerHTML = `
+        <div class="cheat-card-head">
+          <span class="cheat-card-title">${item.title}</span>
+          <button class="btn" type="button">Copy SQL</button>
+        </div>
+        <div class="cheat-card-note">${item.note}</div>
+        <pre class="sql-code sm"></pre>`;
+      card.querySelector("pre").textContent = item.sql;
+      card.querySelector("button").addEventListener("click", (e) => copySqlText(item.sql, e.currentTarget));
+      grid.appendChild(card);
+    });
+  }
+
+  function toggleCheatModal(forceOpen) {
+    const next = typeof forceOpen === "boolean" ? forceOpen : !cheatModal.classList.contains("open");
+    cheatModal.classList.toggle("open", next);
+    cheatModal.setAttribute("aria-hidden", String(!next));
+    if (next && !cheatBody.innerHTML) renderCheatTab("sp");
+  }
+
+  cheatTabs.addEventListener("click", (e) => {
+    const btn = e.target.closest(".cheat-tab");
+    if (btn) renderCheatTab(btn.dataset.tab);
+  });
+  document.getElementById("btnCloseCheat").addEventListener("click", () => toggleCheatModal(false));
+  cheatModal.addEventListener("click", (e) => { if (e.target === cheatModal) toggleCheatModal(false); });
+  document.querySelector(".toolbar-brand").addEventListener("dblclick", () => toggleCheatModal());
 
   // Slide Navigation
   const slides = Array.from(document.querySelectorAll(".slide"));
@@ -1770,6 +2099,7 @@ python -m pytest backend/tests/test_dbms_course_submission.py -v</pre>
   const overviewOverlay = document.getElementById("overviewOverlay");
   const overviewGrid = document.getElementById("overviewGrid");
   let current = 0;
+  let secretBuf = "";
 
   function buildOverview() {
     overviewGrid.innerHTML = "";
@@ -1813,12 +2143,26 @@ python -m pytest backend/tests/test_dbms_course_submission.py -v</pre>
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      cheatModal.classList.remove("open");
       erdModal.classList.remove("open");
       overviewOverlay.classList.remove("open");
       document.getElementById("btnGrid").classList.remove("active");
       return;
     }
-    if (erdModal.classList.contains("open")) return;
+    if (e.key === "`" || e.key === "~") {
+      e.preventDefault();
+      toggleCheatModal();
+      return;
+    }
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      secretBuf = (secretBuf + e.key.toLowerCase()).slice(-8);
+      if (secretBuf.endsWith("cheat") || secretBuf.endsWith("sql")) {
+        secretBuf = "";
+        toggleCheatModal(true);
+        return;
+      }
+    }
+    if (cheatModal.classList.contains("open") || erdModal.classList.contains("open")) return;
     if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") { e.preventDefault(); goTo(current + 1); }
     else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); goTo(current - 1); }
     else if (e.key.toLowerCase() === "n") document.getElementById("btnNotes").click();
