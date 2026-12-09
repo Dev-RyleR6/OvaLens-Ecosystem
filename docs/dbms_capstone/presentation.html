@@ -212,6 +212,11 @@
     font-family: "Cascadia Code", "Consolas", monospace;
     font-size: 12.5px; line-height: 1.5; overflow: auto;
   }
+  pre.sql-code.sm {
+    padding: 11px 14px; font-size: 11.4px; line-height: 1.42;
+  }
+  table.simple.compact th { padding: 6px 8px; font-size: 11px; }
+  table.simple.compact td { padding: 5.5px 8px; font-size: 12.2px; }
   .kw { color: #93c5fd; font-weight: 600; }
   .fn { color: #86efac; }
   .str { color: #fcd34d; }
@@ -322,7 +327,7 @@
   </div>
   <div class="toolbar-actions">
     <button class="btn" id="btnPrev" aria-label="Previous slide">Prev</button>
-    <span class="slide-counter" id="slideCounter">1 / 12</span>
+    <span class="slide-counter" id="slideCounter">1 / 16</span>
     <button class="btn" id="btnNext" aria-label="Next slide">Next</button>
     <button class="btn" id="btnGrid" aria-label="Toggle overview">Grid</button>
     <button class="btn" id="btnNotes" aria-label="Toggle speaker notes">Notes</button>
@@ -379,7 +384,56 @@
       </div>
       <div class="slide-footer">
         <span>Branch <code>main-db_schema</code> · <code>docs/dbms_capstone/</code></span>
-        <span>1 / 12</span>
+        <span>1 / 16</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 2: ACTIVITY REQUIREMENTS & RUBRIC CHECKLIST -->
+    <section class="slide" data-title="Activity Rubric Checklist" data-notes="Use this slide to orient the instructor: every single DBMS Capstone requirement and rubric category is implemented, verified in MariaDB 10.4.32, and documented.">
+      <div class="slide-accent"></div>
+      <div class="slide-header">
+        <h2>DBMS Capstone Activity Checklist &amp; Rubric Coverage</h2>
+        <span class="header-meta">MariaDB 10.4.32 · Not Northwind</span>
+      </div>
+      <div class="slide-body">
+        <div class="cols-2" style="flex:1;">
+          <div>
+            <div class="sec-head"><span class="c-maroon">Schema, ERD &amp; Record Bounds</span><span class="sec-sub">Items 1–5</span></div>
+            <table class="simple compact">
+              <thead><tr><th>Requirement</th><th>OvaLens Implementation</th><th class="num">Status</th></tr></thead>
+              <tbody>
+                <tr><td>1. Relational 3NF Design</td><td>15 tables, strict types, PK/UK/CHECK</td><td class="num c-green">Done</td></tr>
+                <tr><td>2. Crow's Foot ERD</td><td>Interactive + PDF (15 entities, 17 FKs)</td><td class="num c-green">Done</td></tr>
+                <tr><td>3. Parent Tables (5–50)</td><td>7 tables seeded with 6–12 rows each</td><td class="num c-green">Done</td></tr>
+                <tr><td>4. Child Tables (20–30)</td><td>5 tables seeded with 22–30 rows each</td><td class="num c-green">Done</td></tr>
+                <tr><td>5. Associative M:N Tables</td><td>3 junctions with exact <code>1:15, 2:10, 3:20, 4:18</code></td><td class="num c-green">Done</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="col-rule">
+            <div class="sec-head"><span class="c-navy">Advanced SQL, Testing &amp; Docs</span><span class="sec-sub">Items 6–10</span></div>
+            <table class="simple compact">
+              <thead><tr><th>Requirement</th><th>OvaLens Implementation</th><th class="num">Status</th></tr></thead>
+              <tbody>
+                <tr><td>6. SQL Views (min 5)</td><td>7 multi-table views (3–5 tables + filters)</td><td class="num c-green">Done</td></tr>
+                <tr><td>7. Stored Procedures (5–10)</td><td>8 parameterized SPs + aggregates</td><td class="num c-green">Done</td></tr>
+                <tr><td>8. Triggers (5–10)</td><td>7 <code>BEFORE/AFTER</code> integrity &amp; audit triggers</td><td class="num c-green">Done</td></tr>
+                <tr><td>9. Hands-On SQL &amp; Team</td><td><code>06_verification_and_demo_queries.sql</code> + 9 tests</td><td class="num c-green">Done</td></tr>
+                <tr><td>10. Documentation &amp; Deck</td><td>Object catalog, study guide, HTML/PDF/PPTX</td><td class="num c-green">Done</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div style="border-top:1px solid var(--rule); padding-top:10px; display:flex; justify-content:space-between; font-size:13px; color:var(--ink-2);">
+          <span><strong>Master SQL Script:</strong> <code>docs/dbms_capstone/ovalens_dbms_complete_mysql.sql</code> (runs cleanly from empty state)</span>
+          <span><strong>Object Dictionary:</strong> <code>DATABASE_OBJECT_DOCUMENTATION.md</code></span>
+        </div>
+      </div>
+      <div class="slide-footer">
+        <span>All 10 rubric criteria verified on XAMPP MariaDB 10.4.32</span>
+        <span>2 / 16</span>
       </div>
     </section>
 
@@ -458,7 +512,7 @@
       </div>
       <div class="slide-footer">
         <span>OvaLens Hatchery DBMS · Foundation University</span>
-        <span>2 / 12</span>
+        <span>3 / 16</span>
       </div>
     </section>
 
@@ -528,7 +582,55 @@
       </div>
       <div class="slide-footer">
         <span>Full column dictionary: <code>DATABASE_OBJECT_DOCUMENTATION.md</code></span>
-        <span>3 / 12</span>
+        <span>4 / 16</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 5: DDL DATA TYPES, CONSTRAINTS & STORAGE ESSENTIALS -->
+    <section class="slide" data-title="DDL Data Types & Constraints" data-notes="Highlight why we avoided float/text shortcuts: DECIMAL(5,4) and DECIMAL(8,2) keep confidence and Philippine Peso totals exact, ENUM constrains state machines, and STRICT_TRANS_TABLES + ONLY_FULL_GROUP_BY enforce strict SQL discipline.">
+      <div class="slide-accent"></div>
+      <div class="slide-header">
+        <h2>DDL Essentials: Data Types, Keys &amp; Strict SQL Mode</h2>
+        <span class="header-meta">InnoDB · utf8mb4 · ONLY_FULL_GROUP_BY</span>
+      </div>
+      <div class="slide-body">
+        <div class="cols-split" style="flex:1; align-items:start;">
+          <div>
+            <div class="sec-head"><span>Deliberate Column Types &amp; Constraints</span></div>
+            <table class="simple compact">
+              <thead><tr><th>Column Pattern</th><th>SQL Data Type</th><th>Purpose</th></tr></thead>
+              <tbody>
+                <tr><td>Surrogate Keys</td><td><code>INT / BIGINT UNSIGNED</code></td><td>Non-negative <code>AUTO_INCREMENT</code> PKs</td></tr>
+                <tr><td>Edge Sync UUID</td><td><code>CHAR(36)</code> + <code>UNIQUE</code></td><td>Fixed-width offline scan deduplication</td></tr>
+                <tr><td>Money &amp; AI Scores</td><td><code>DECIMAL(8,2)</code> / <code>(5,4)</code></td><td>Exact ₱ pesos &amp; <code>0.0000–1.0000</code> conf.</td></tr>
+                <tr><td>Workflow States</td><td><code>ENUM(...)</code></td><td>Domain-locked roles, stages &amp; actions</td></tr>
+                <tr><td>Booleans &amp; Dates</td><td><code>TINYINT(1)</code> / <code>DATETIME</code></td><td>Active/override flags &amp; Day-10 diffs</td></tr>
+                <tr><td>Hot Query Paths</td><td><code>INDEX(...)</code></td><td>Speeds routing, batch stage &amp; date lookups</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <pre class="sql-code sm"><span class="kw">SET SQL_MODE</span> = <span class="str">'STRICT_TRANS_TABLES,ONLY_FULL_GROUP_BY'</span>;
+
+<span class="kw">CREATE TABLE</span> egg_scans (
+  scan_id         <span class="kw">INT UNSIGNED</span> <span class="fn">AUTO_INCREMENT PRIMARY KEY</span>,
+  scan_uuid       <span class="kw">CHAR</span>(36) <span class="kw">NOT NULL</span>,
+  session_id      <span class="kw">INT UNSIGNED NOT NULL</span>,
+  sequence_number <span class="kw">INT UNSIGNED NOT NULL</span>,
+  final_class     <span class="kw">ENUM</span>(<span class="str">'FERTILE'</span>, <span class="str">'INFERTILE'</span>) <span class="kw">NOT NULL</span>,
+  confidence      <span class="kw">DECIMAL</span>(5,4) <span class="kw">NOT NULL</span>,
+  routing_action  <span class="kw">ENUM</span>(<span class="str">'ACCEPT'</span>,<span class="str">'REJECT'</span>,<span class="str">'MANUAL_REVIEW'</span>) <span class="kw">NOT NULL</span>,
+  overridden_by   <span class="kw">INT UNSIGNED NULL</span>,
+  <span class="kw">CONSTRAINT</span> uk_egg_scans_sess_seq <span class="kw">UNIQUE</span> (session_id, sequence_number),
+  <span class="kw">CONSTRAINT</span> fk_scans_session <span class="kw">FOREIGN KEY</span> (session_id)
+    <span class="kw">REFERENCES</span> candling_sessions(session_id) <span class="kw">ON DELETE CASCADE</span>,
+  <span class="kw">CONSTRAINT</span> chk_scans_confidence <span class="kw">CHECK</span> (confidence <span class="kw">BETWEEN</span> 0 <span class="kw">AND</span> 1)
+) <span class="kw">ENGINE</span>=InnoDB;</pre>
+        </div>
+      </div>
+      <div class="slide-footer">
+        <span>Strict mode prevents silent truncation and ambiguous <code>GROUP BY</code> queries</span>
+        <span>5 / 16</span>
       </div>
     </section>
 
@@ -604,7 +706,7 @@
       </div>
       <div class="slide-footer">
         <span>Deleting or editing any scan immediately updates <code>vw_session_scan_totals</code> (verified live: <code>2 → 1 → 2</code>)</span>
-        <span>4 / 12</span>
+        <span>6 / 16</span>
       </div>
     </section>
 
@@ -649,7 +751,7 @@
       </div>
       <div class="slide-footer">
         <span>Verified against <code>ovalens_dbms_complete_mysql.sql</code> &amp; <code>ovalens_dbms_3nf.dbml</code></span>
-        <span>5 / 12</span>
+        <span>7 / 16</span>
       </div>
     </section>
 
@@ -719,7 +821,7 @@
       </div>
       <div class="slide-footer">
         <span>All 17 foreign keys enforce <code>ON UPDATE CASCADE</code></span>
-        <span>6 / 12</span>
+        <span>8 / 16</span>
       </div>
     </section>
 
@@ -813,7 +915,7 @@
       </div>
       <div class="slide-footer">
         <span>Counted live via <code>06_verification_and_demo_queries.sql</code> §1</span>
-        <span>7 / 12</span>
+        <span>9 / 16</span>
       </div>
     </section>
 
@@ -894,11 +996,11 @@
       </div>
       <div class="slide-footer">
         <span>Verified automatically by <code>test_distinct_junction_links</code></span>
-        <span>8 / 12</span>
+        <span>10 / 16</span>
       </div>
     </section>
 
-    <!-- SLIDE 9: 7 REPORTING VIEWS (SIMPLE SUMMARY + VISUAL FAN-OUT FIX) -->
+    <!-- SLIDE 11: 7 REPORTING VIEWS (SIMPLE SUMMARY + VISUAL FAN-OUT FIX + SQL) -->
     <section class="slide" data-title="Seven Multi-Table Views" data-notes="Explain how the 7 views turn raw tables into live reports across 3 to 5 tables each. Highlight two smart design tricks: LEFT JOIN keeps empty sessions & zero-marker review scans visible, and View 5 pre-groups sessions to keep Bayawan exact at 3,020 eggs.">
       <div class="slide-accent"></div>
       <div class="slide-header">
@@ -908,7 +1010,7 @@
       <div class="slide-body">
         <div class="cols-split" style="flex: 1;">
           <div>
-            <table class="simple">
+            <table class="simple compact">
               <thead><tr><th>View</th><th>Tables</th><th>What It Shows</th></tr></thead>
               <tbody>
                 <tr><td><code>vw_session_scan_totals</code></td><td class="num">3</td><td>Live scan counts &amp; latency per session (<code>GROUP BY</code>)</td></tr>
@@ -922,161 +1024,266 @@
             </table>
           </div>
 
-          <div class="col-rule" style="display:flex; flex-direction:column; gap:16px;">
+          <div class="col-rule" style="display:flex; flex-direction:column; gap:12px;">
             <div class="sec-head"><span>Why View 5 Prevents Double-Counting</span></div>
-            <svg viewBox="0 0 430 190" style="width:100%; height:190px;">
-              <rect x="6" y="10" width="418" height="76" rx="4" fill="#fef2f2" stroke="#fecaca"/>
-              <text x="20" y="34" font-size="12.5" font-weight="700" fill="#dc2626">Naive Join (Fan-Out Bug)</text>
-              <text x="20" y="56" font-size="12" fill="#0f172a">1 batch (500 eggs) × 2 sessions = 1,000 eggs counted!</text>
-              <text x="20" y="74" font-size="11.5" fill="#475569">Raw joins duplicate batch rows when multiple sessions exist.</text>
+            <svg viewBox="0 0 430 156" style="width:100%; height:156px;">
+              <rect x="6" y="6" width="418" height="66" rx="4" fill="#fef2f2" stroke="#fecaca"/>
+              <text x="18" y="27" font-size="12" font-weight="700" fill="#dc2626">Naive Join (Fan-Out Bug)</text>
+              <text x="18" y="46" font-size="11.5" fill="#0f172a">1 batch (500 eggs) × 2 sessions = 1,000 eggs counted!</text>
+              <text x="18" y="62" font-size="11" fill="#475569">Raw joins duplicate batch rows when multiple sessions exist.</text>
 
-              <rect x="6" y="102" width="418" height="80" rx="4" fill="#eef7ef" stroke="#b7dfba"/>
-              <text x="20" y="126" font-size="12.5" font-weight="700" fill="#357a38">Our Fix: Pre-Group Sessions First</text>
-              <text x="20" y="148" font-size="12" fill="#0f172a">Group candling_sessions by batch_id in a subquery first,</text>
-              <text x="20" y="168" font-size="12" font-weight="600" fill="#0f172a">then join → Bayawan (FARM-BYW-01) stays exact: 3,020 eggs.</text>
+              <rect x="6" y="82" width="418" height="68" rx="4" fill="#eef7ef" stroke="#b7dfba"/>
+              <text x="18" y="103" font-size="12" font-weight="700" fill="#357a38">Our Fix: Pre-Group Sessions First</text>
+              <text x="18" y="122" font-size="11.5" fill="#0f172a">Group candling_sessions by batch_id in a subquery first,</text>
+              <text x="18" y="139" font-size="11.5" font-weight="600" fill="#0f172a">then join → Bayawan (FARM-BYW-01) stays exact: 3,020 eggs.</text>
             </svg>
-            <ul class="clean-list">
-              <li><strong>Zero-marker scans retained:</strong> View 3 uses <code>LEFT JOIN</code> so scans with no bounding-box markers stay in the QA queue.</li>
-            </ul>
+            <pre class="sql-code sm"><span class="kw">CREATE OR REPLACE VIEW</span> vw_session_scan_totals <span class="kw">AS</span>
+<span class="kw">SELECT</span> cs.session_id, <span class="fn">COUNT</span>(es.scan_id) <span class="kw">AS</span> total_scanned,
+       <span class="fn">COALESCE</span>(<span class="fn">ROUND</span>(<span class="fn">AVG</span>(es.inference_ms),2),0) <span class="kw">AS</span> avg_inference_ms
+<span class="kw">FROM</span> candling_sessions cs
+<span class="kw">JOIN</span> edge_devices ed <span class="kw">ON</span> ed.device_id = cs.device_id
+<span class="kw">LEFT JOIN</span> egg_scans es <span class="kw">ON</span> es.session_id = cs.session_id
+<span class="kw">GROUP BY</span> cs.session_id, cs.session_code, ...;</pre>
           </div>
         </div>
       </div>
       <div class="slide-footer">
         <span>All 7 views verified under strict <code>ONLY_FULL_GROUP_BY</code></span>
-        <span>9 / 12</span>
+        <span>11 / 16</span>
       </div>
     </section>
 
-    <!-- SLIDE 10: 8 STORED PROCEDURES (VISUAL PIPELINE + LIVE OUTPUT) -->
-    <section class="slide" data-title="Eight Stored Procedures" data-notes="Show how every procedure takes dynamic inputs (dates, keywords, thresholds, boolean flags), combines aggregates (SUM, COUNT, AVG, MIN, MAX) with AND/OR/NOT filters, and returns live business metrics.">
+    <!-- SLIDE 12: 8 STORED PROCEDURES (SIGNATURES, AGGREGATES & OPERATORS) -->
+    <section class="slide" data-title="Eight Stored Procedures" data-notes="Show how all 8 stored procedures accept dynamic input parameters (dates, keywords, numeric bounds, boolean flags) and combine COUNT, SUM, AVG, MIN, and MAX with AND, OR, NOT, LIKE, and BETWEEN.">
       <div class="slide-accent"></div>
       <div class="slide-header">
-        <h2>Eight Parameterized Stored Procedures</h2>
+        <h2>Eight Parameterized Stored Procedures: Inputs &amp; Aggregates</h2>
         <span class="header-meta">Excellent Band: 7–10 Procedures</span>
       </div>
-      <div class="slide-body">
-        <!-- Simple Input -> Process -> Output Bar -->
-        <svg viewBox="0 0 1140 68" style="width:100%; height:68px; flex-shrink:0;">
-          <rect x="2" y="6" width="330" height="54" rx="4" fill="#f8fafc" stroke="#cbd5e1"/>
-          <text x="16" y="27" font-size="12" font-weight="700" fill="#800000">1. Dynamic Input Filters</text>
-          <text x="16" y="47" font-size="12.5" fill="#0f172a">Dates, Keywords (LIKE), Status, Flags</text>
+      <div class="slide-body" style="gap: 14px;">
+        <svg viewBox="0 0 1140 60" style="width:100%; height:60px; flex-shrink:0;">
+          <rect x="2" y="4" width="330" height="50" rx="4" fill="#f8fafc" stroke="#cbd5e1"/>
+          <text x="16" y="24" font-size="12" font-weight="700" fill="#800000">1. Dynamic IN Parameters</text>
+          <text x="16" y="42" font-size="12" fill="#0f172a">Dates, Keywords (LIKE), Status, Flags</text>
 
-          <line x1="338" y1="33" x2="378" y2="33" stroke="#475569" stroke-width="1.8"/>
-          <polygon points="376,28 386,33 376,38" fill="#475569"/>
+          <line x1="338" y1="29" x2="378" y2="29" stroke="#475569" stroke-width="1.8"/>
+          <polygon points="376,24 386,29 376,34" fill="#475569"/>
 
-          <rect x="392" y="6" width="366" height="54" rx="4" fill="#f8fafc" stroke="#cbd5e1"/>
-          <text x="406" y="27" font-size="12" font-weight="700" fill="#1e3a8a">2. Aggregates &amp; Boolean Logic</text>
-          <text x="406" y="47" font-size="12.5" fill="#0f172a">SUM, COUNT, AVG, MIN, MAX · AND / OR / NOT</text>
+          <rect x="392" y="4" width="366" height="50" rx="4" fill="#f8fafc" stroke="#cbd5e1"/>
+          <text x="406" y="24" font-size="12" font-weight="700" fill="#1e3a8a">2. Aggregates &amp; Boolean Logic</text>
+          <text x="406" y="42" font-size="12" fill="#0f172a">SUM · COUNT · AVG · MIN · MAX | AND / OR / NOT</text>
 
-          <line x1="764" y1="33" x2="804" y2="33" stroke="#475569" stroke-width="1.8"/>
-          <polygon points="802,28 812,33 802,38" fill="#475569"/>
+          <line x1="764" y1="29" x2="804" y2="29" stroke="#475569" stroke-width="1.8"/>
+          <polygon points="802,24 812,29 802,34" fill="#475569"/>
 
-          <rect x="818" y="6" width="320" height="54" rx="4" fill="#eef7ef" stroke="#b7dfba"/>
-          <text x="832" y="27" font-size="12" font-weight="700" fill="#357a38">3. Hatchery Decision Reports</text>
-          <text x="832" y="47" font-size="12.5" fill="#0f172a">Revenue, Yield, Latency, ROI, Audit</text>
+          <rect x="818" y="4" width="320" height="50" rx="4" fill="#eef7ef" stroke="#b7dfba"/>
+          <text x="832" y="24" font-size="12" font-weight="700" fill="#357a38">3. Real-World Hatchery Reports</text>
+          <text x="832" y="42" font-size="12" fill="#0f172a">Revenue, Yield, Latency, ROI &amp; Audits</text>
         </svg>
 
+        <table class="simple compact">
+          <thead><tr><th>#</th><th>Procedure &amp; <code>IN</code> Parameters</th><th>Aggregates Used</th><th>Conditional Operators</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td><code>sp_get_revenue_by_period(p_start, p_end, p_product_type, p_exclude_unpaid)</code></td><td><code>COUNT, SUM, AVG, MIN, MAX</code></td><td><code>BETWEEN, IN, OR, AND NOT</code></td></tr>
+            <tr><td>2</td><td><code>sp_get_batch_candling_diagnostics(p_batch_keyword, p_min_confidence)</code></td><td><code>COUNT, SUM, AVG, MIN, MAX</code></td><td><code>LIKE, OR, AND >=</code></td></tr>
+            <tr><td>3</td><td><code>sp_get_operator_workload_summary(p_role, p_start, p_end, p_min_sessions)</code></td><td><code>COUNT, SUM, AVG, MIN, MAX</code></td><td><code>BETWEEN, OR, AND NOT, HAVING</code></td></tr>
+            <tr><td>4</td><td><code>sp_get_breeder_farm_yield_report(p_municipality, p_breed, p_only_completed)</code></td><td><code>COUNT, SUM, MIN, MAX, AVG</code></td><td><code>LIKE, AND, OR, NOT</code></td></tr>
+            <tr><td>5</td><td><code>sp_get_device_inference_performance(p_device_status, p_max_latency_ms)</code></td><td><code>COUNT, AVG, MIN, MAX</code></td><td><code>OR, HAVING AVG(...) <=</code></td></tr>
+            <tr><td>6</td><td><code>sp_get_anomaly_frequency_analysis(p_category, p_high_or_med, p_start, p_end)</code></td><td><code>COUNT, AVG, MIN, MAX</code></td><td><code>BETWEEN, OR, IN</code></td></tr>
+            <tr><td>7</td><td><code>sp_get_user_registration_and_audit_summary(p_start, p_end, p_keyword)</code></td><td><code>COUNT(DISTINCT), MIN, MAX</code></td><td><code>LEFT JOIN ... LIKE, BETWEEN</code></td></tr>
+            <tr><td>8</td><td><code>sp_get_economic_penoy_energy_roi(p_breed_code, p_electricity_rate_php)</code></td><td><code>COUNT(DISTINCT), SUM</code></td><td><code>OR, AND NOT (ARCHIVED)</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="slide-footer">
+        <span>All 8 procedures defined in <code>ovalens_dbms_complete_mysql.sql</code> lines 1208–1428</span>
+        <span>12 / 16</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 13: STORED PROCEDURES IN ACTION (SQL CODE + LIVE OUTPUT) -->
+    <section class="slide" data-title="Stored Procedures Code & Output" data-notes="Walk through sp_get_revenue_by_period line by line: point out COUNT(DISTINCT), SUM, AVG, MIN, MAX and how AND NOT (p_exclude_unpaid = 1 AND ho.payment_status = 'UNPAID') dynamically toggles unpaid orders. Then point to the verified ROI, anomaly, and audit outputs.">
+      <div class="slide-accent"></div>
+      <div class="slide-header">
+        <h2>Stored Procedures in Action: Verbatim SQL &amp; Live Outputs</h2>
+        <span class="header-meta">Dynamic Queries · Verified Results</span>
+      </div>
+      <div class="slide-body">
         <div class="cols-split" style="flex: 1;">
-          <div>
-            <table class="simple">
-              <thead><tr><th>#</th><th>Procedure</th><th>Filters</th></tr></thead>
-              <tbody>
-                <tr><td>1</td><td><code>sp_get_revenue_by_period</code></td><td>Date range, product, unpaid flag</td></tr>
-                <tr><td>2</td><td><code>sp_get_batch_candling_diagnostics</code></td><td>Keyword, min confidence</td></tr>
-                <tr><td>3</td><td><code>sp_get_operator_workload_summary</code></td><td>Role, date range, min sessions</td></tr>
-                <tr><td>4</td><td><code>sp_get_breeder_farm_yield_report</code></td><td>Municipality, breed, completed flag</td></tr>
-                <tr><td>5</td><td><code>sp_get_device_inference_performance</code></td><td>Device status, max latency</td></tr>
-                <tr><td>6</td><td><code>sp_get_anomaly_frequency_analysis</code></td><td>Category, severity, date range</td></tr>
-                <tr><td>7</td><td><code>sp_get_user_registration_and_audit_summary</code></td><td>Reg date range, action keyword</td></tr>
-                <tr><td>8</td><td><code>sp_get_economic_penoy_energy_roi</code></td><td>Breed filter, PHP / kWh rate</td></tr>
-              </tbody>
-            </table>
+          <div style="display:flex; flex-direction:column; gap:12px;">
+            <pre class="sql-code sm"><span class="kw">CREATE PROCEDURE</span> <span class="fn">sp_get_revenue_by_period</span>(
+  <span class="kw">IN</span> p_start_date DATE, <span class="kw">IN</span> p_end_date DATE,
+  <span class="kw">IN</span> p_product_type VARCHAR(32), <span class="kw">IN</span> p_exclude_unpaid TINYINT(1)
+)
+<span class="kw">BEGIN</span>
+  <span class="kw">SELECT</span> boa.product_type, <span class="fn">COUNT</span>(<span class="kw">DISTINCT</span> ho.order_id) <span class="kw">AS</span> orders,
+         <span class="fn">SUM</span>(boa.quantity * boa.unit_price_php) <span class="kw">AS</span> revenue_php,
+         <span class="fn">AVG</span>(boa.quantity * boa.unit_price_php) <span class="kw">AS</span> avg_val,
+         <span class="fn">MIN</span>(boa.unit_price_php), <span class="fn">MAX</span>(boa.unit_price_php)
+  <span class="kw">FROM</span> harvest_orders ho
+  <span class="kw">JOIN</span> batch_order_allocations boa <span class="kw">ON</span> boa.order_id = ho.order_id
+  <span class="kw">WHERE</span> <span class="fn">DATE</span>(ho.order_date) <span class="kw">BETWEEN</span> p_start_date <span class="kw">AND</span> p_end_date
+    <span class="kw">AND</span> ho.order_status <span class="kw">IN</span> (<span class="str">'APPROVED'</span>, <span class="str">'RELEASED'</span>)
+    <span class="kw">AND</span> (p_product_type = <span class="str">'ALL'</span> <span class="kw">OR</span> boa.product_type = p_product_type)
+    <span class="kw">AND NOT</span> (p_exclude_unpaid = 1 <span class="kw">AND</span> ho.payment_status = <span class="str">'UNPAID'</span>)
+  <span class="kw">GROUP BY</span> boa.product_type;
+<span class="kw">END</span>;</pre>
+            <pre class="sql-code sm"><span class="cm">-- Sample Interactive Defense Calls</span>
+<span class="kw">CALL</span> sp_get_revenue_by_period(<span class="str">'2026-06-01'</span>, <span class="str">'2026-08-31'</span>, <span class="str">'ALL'</span>, 1);
+<span class="kw">CALL</span> sp_get_anomaly_frequency_analysis(<span class="str">'ALL'</span>, 1, <span class="str">'2026-06-01'</span>, <span class="str">'2026-08-31'</span>);
+<span class="kw">CALL</span> sp_get_economic_penoy_energy_roi(<span class="str">'ALL'</span>, 12.50);</pre>
           </div>
 
-          <div class="col-rule" style="display:flex; flex-direction:column; gap:18px;">
+          <div class="col-rule" style="display:flex; flex-direction:column; gap:14px;">
             <div>
-              <div class="sec-head"><span>Live Output: Economic ROI (₱12.50 / kWh)</span></div>
-              <table class="simple">
-                <thead><tr><th>Breed</th><th class="num">Penoy</th><th class="num">Hatched</th><th class="num">Total Yield</th></tr></thead>
+              <div class="sec-head"><span>Economic ROI (₱12.50 / kWh)</span></div>
+              <table class="simple compact">
+                <thead><tr><th>Breed</th><th class="num">Penoy</th><th class="num">Hatched</th><th class="num">Salvage</th><th class="num">Total Yield</th></tr></thead>
                 <tbody>
-                  <tr><td><code>KAYUMANGGI</code></td><td class="num">2</td><td class="num">2,070</td><td class="num c-green">₱86,973.00</td></tr>
-                  <tr><td><code>KHAKI</code></td><td class="num">4</td><td class="num">1,246</td><td class="num c-green">₱56,136.50</td></tr>
-                  <tr><td><code>ITIM</code></td><td class="num">4</td><td class="num">1,181</td><td class="num c-green">₱44,944.00</td></tr>
+                  <tr><td><code>KAYUMANGGI</code></td><td class="num">2</td><td class="num">2,070</td><td class="num">₱28.00</td><td class="num c-green">₱86,973.00</td></tr>
+                  <tr><td><code>KHAKI</code></td><td class="num">4</td><td class="num">1,246</td><td class="num">₱56.00</td><td class="num c-green">₱56,136.50</td></tr>
+                  <tr><td><code>ITIM</code></td><td class="num">4</td><td class="num">1,181</td><td class="num">₱56.00</td><td class="num c-green">₱44,944.00</td></tr>
                 </tbody>
               </table>
             </div>
+
             <div>
-              <div class="sec-head"><span>Live Output: Users &amp; Audits (May–Jul 2026)</span></div>
-              <table class="simple">
-                <thead><tr><th>Role</th><th class="num">Registered</th><th class="num">Active</th><th class="num">Audit Events</th></tr></thead>
+              <div class="sec-head"><span>Users &amp; Audits (May–Jul 2026)</span></div>
+              <table class="simple compact">
+                <thead><tr><th>Role</th><th class="num">Registered</th><th class="num">Active</th><th class="num">Audits</th></tr></thead>
                 <tbody>
                   <tr><td><code>OPERATOR</code></td><td class="num">6</td><td class="num">5</td><td class="num">3</td></tr>
                   <tr><td><code>ADMIN</code></td><td class="num">2</td><td class="num">2</td><td class="num">10</td></tr>
                   <tr><td><code>MANAGER</code></td><td class="num">2</td><td class="num">2</td><td class="num">9</td></tr>
+                  <tr><td><code>QA_INSPECTOR</code></td><td class="num">2</td><td class="num">2</td><td class="num">3</td></tr>
                 </tbody>
               </table>
+            </div>
+
+            <div style="font-size:12.5px; color:var(--ink-2); border-top:1px solid var(--rule); padding-top:8px;">
+              <strong>Anomaly Breakdown (Med/High):</strong> <code>LOW_TRANSLUCENCY</code> (18), <code>MISALIGNED_AIRCELL</code> (5), <code>BLOOD_RING</code> (4), <code>HAIRLINE_CRACK</code> (3).
             </div>
           </div>
         </div>
       </div>
       <div class="slide-footer">
         <span>Sample calls in <code>06_verification_and_demo_queries.sql</code> §4</span>
-        <span>10 / 12</span>
+        <span>13 / 16</span>
       </div>
     </section>
 
-    <!-- SLIDE 11: 7 TRIGGERS (VISUAL LIFECYCLE) -->
-    <section class="slide" data-title="Seven Automated Triggers" data-notes="Explain BEFORE vs AFTER triggers simply by event timing: BEFORE INSERT prepares & guards incoming rows; UPDATE triggers prevent overflow and auto-log overrides; BEFORE DELETE blocks deleting completed or referenced batches.">
+    <!-- SLIDE 14: 7 TRIGGERS (EXACT NAMES, TABLES & TIMING) -->
+    <section class="slide" data-title="Seven Automated Triggers" data-notes="Present the 7 triggers by exact SQL name, target table, and event timing (BEFORE/AFTER INSERT, UPDATE, DELETE). Highlight how BEFORE triggers sanitize or block with SQLSTATE 45000, while AFTER UPDATE writes an immutable audit trail.">
       <div class="slide-accent"></div>
       <div class="slide-header">
         <h2>Seven Automated Triggers: Validation, Logging &amp; Guards</h2>
         <span class="header-meta">Excellent Band: 5–7 Triggers</span>
       </div>
-      <div class="slide-body" style="justify-content: space-between;">
-        <div class="cols-3">
-          <!-- INSERT -->
-          <div>
-            <div class="sec-head"><span class="c-navy">BEFORE INSERT (4)</span><span class="sec-sub">Gatekeepers</span></div>
-            <div class="row-list">
-              <div class="row-item"><div><div class="row-name">1. User Validation</div><div class="row-desc">Cleans email/code &amp; blocks invalid or duplicate users.</div></div></div>
-              <div class="row-item"><div><div class="row-name">2. Hatch Auto-Schedule</div><div class="row-desc">Computes <code>target_hatch_date</code> (+28d) from breed days.</div></div></div>
-              <div class="row-item"><div><div class="row-name">3. Low-Confidence Gate</div><div class="row-desc">Forces <code>MANUAL_REVIEW</code> when scan &lt; station threshold.</div></div></div>
-              <div class="row-item"><div><div class="row-name">4. Day-10 Checkpoint</div><div class="row-desc">Allows only <em>Itik Pinas</em> batches at exact Day 10.</div></div></div>
-            </div>
-          </div>
+      <div class="slide-body">
+        <table class="simple compact">
+          <thead><tr><th>#</th><th>Exact Trigger Name</th><th>Event &amp; Target Table</th><th>Automated Rule / Integrity Action</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>1</td>
+              <td><code>trg_users_before_insert_validate</code></td>
+              <td><span class="c-navy" style="font-weight:600;">BEFORE INSERT</span> <code>users</code></td>
+              <td>Normalizes <code>email</code>/<code>employee_code</code>; blocks short names, bad emails, or duplicates.</td>
+            </tr>
+            <tr>
+              <td>2</td>
+              <td><code>trg_batches_before_insert_schedule</code></td>
+              <td><span class="c-navy" style="font-weight:600;">BEFORE INSERT</span> <code>batches</code></td>
+              <td>Blocks <code>initial_egg_count &lt;= 0</code>; auto-computes <code>target_hatch_date</code> (+28/35d).</td>
+            </tr>
+            <tr>
+              <td>3</td>
+              <td><code>trg_egg_scans_before_insert_routing_guard</code></td>
+              <td><span class="c-navy" style="font-weight:600;">BEFORE INSERT</span> <code>egg_scans</code></td>
+              <td>Validates <code>0..1</code> confidence; forces <code>MANUAL_REVIEW</code> below station threshold.</td>
+            </tr>
+            <tr>
+              <td>4</td>
+              <td><code>trg_sessions_before_insert_checkpoint</code></td>
+              <td><span class="c-navy" style="font-weight:600;">BEFORE INSERT</span> <code>candling_sessions</code></td>
+              <td>Rejects non-<em>Itik Pinas</em> breeds or sessions where <code>DATEDIFF(started_at, set_date) &lt;&gt; 10</code>.</td>
+            </tr>
+            <tr>
+              <td>5</td>
+              <td><code>trg_egg_scans_after_update_override_audit</code></td>
+              <td><span class="c-green" style="font-weight:600;">AFTER UPDATE</span> <code>egg_scans</code></td>
+              <td>Logs every QA class or routing change into <code>audit_logs</code> (created rows 23–25).</td>
+            </tr>
+            <tr>
+              <td>6</td>
+              <td><code>trg_batches_before_update_integrity</code></td>
+              <td><span class="c-amber" style="font-weight:600;">BEFORE UPDATE</span> <code>batches</code></td>
+              <td>Blocks <code>hatched + unhatched &gt; initial</code> and blocks reverting <code>COMPLETED</code> batches.</td>
+            </tr>
+            <tr>
+              <td>7</td>
+              <td><code>trg_batches_before_delete_guard</code></td>
+              <td><span class="c-red" style="font-weight:600;">BEFORE DELETE</span> <code>batches</code></td>
+              <td>Blocks deleting <code>COMPLETED/ARCHIVED</code> batches or those linked to sessions/orders.</td>
+            </tr>
+          </tbody>
+        </table>
 
-          <!-- UPDATE -->
-          <div class="col-rule">
-            <div class="sec-head"><span class="c-green">BEFORE / AFTER UPDATE (2)</span><span class="sec-sub">State &amp; Audit</span></div>
-            <div class="row-list">
-              <div class="row-item"><div><div class="row-name">5. Override Audit Trail (<code>AFTER</code>)</div><div class="row-desc">Whenever QA overrides a scan, auto-writes a record to <code>audit_logs</code> (created rows 23–25).</div></div></div>
-              <div class="row-item"><div><div class="row-name">6. Hatch Count Integrity (<code>BEFORE</code>)</div><div class="row-desc">Blocks <code>hatched + unhatched &gt; initial</code> and prevents reversing <code>COMPLETED</code> stage.</div></div></div>
-            </div>
-          </div>
+        <div style="border-top:1px solid var(--rule); padding-top:10px; display:flex; justify-content:space-between; font-size:13px; color:var(--ink-2);">
+          <span><strong>Why <code>BEFORE</code> vs <code>AFTER</code>?</strong> <code>BEFORE</code> can mutate <code>NEW.*</code> columns or abort with <code>SIGNAL SQLSTATE '45000'</code>; <code>AFTER</code> logs only committed updates.</span>
+          <span>6 Guards · 1 Audit Logger</span>
+        </div>
+      </div>
+      <div class="slide-footer">
+        <span>All 7 triggers defined in <code>ovalens_dbms_complete_mysql.sql</code> lines 330–486</span>
+        <span>14 / 16</span>
+      </div>
+    </section>
 
-          <!-- DELETE -->
-          <div class="col-rule">
-            <div class="sec-head"><span class="c-red">BEFORE DELETE (1)</span><span class="sec-sub">Protection</span></div>
-            <div class="row-list">
-              <div class="row-item">
-                <div>
-                  <div class="row-name">7. Protected Batch Guard</div>
-                  <div class="row-desc">Blocks deleting any <code>COMPLETED</code> or <code>ARCHIVED</code> batch, or any batch linked to candling sessions or harvest orders.</div>
-                </div>
-              </div>
-            </div>
-          </div>
+    <!-- SLIDE 15: TRIGGERS IN ACTION (VERBATIM SQL + NEGATIVE GUARD PROOFS) -->
+    <section class="slide" data-title="Triggers Code & Guard Proofs" data-notes="Show exact trigger code side by side: Trigger 3 modifies NEW.routing_action before storage, while Trigger 5 writes audit_logs AFTER UPDATE. Below are the 4 negative SQLSTATE 45000 tests and the real audit rows created on install.">
+      <div class="slide-accent"></div>
+      <div class="slide-header">
+        <h2>Triggers in Action: SQL Implementation &amp; Guard Proofs</h2>
+        <span class="header-meta">SQLSTATE '45000' · Live Audit Trail</span>
+      </div>
+      <div class="slide-body" style="gap: 14px;">
+        <div class="cols-2">
+          <pre class="sql-code sm"><span class="cm">-- Trigger 3: BEFORE INSERT ON egg_scans (Mutates NEW.*)</span>
+<span class="kw">SELECT</span> ed.sort_confidence <span class="kw">INTO</span> v_threshold
+<span class="kw">FROM</span> candling_sessions cs <span class="kw">JOIN</span> edge_devices ed <span class="kw">ON</span> ed.device_id = cs.device_id
+<span class="kw">WHERE</span> cs.session_id = <span class="kw">NEW</span>.session_id;
+
+<span class="kw">IF NEW</span>.confidence &lt; 0 <span class="kw">OR NEW</span>.confidence &gt; 1 <span class="kw">THEN</span>
+  <span class="kw">SIGNAL SQLSTATE</span> <span class="str">'45000'</span> <span class="kw">SET MESSAGE_TEXT</span> = <span class="str">'Invalid confidence'</span>;
+<span class="kw">END IF</span>;
+<span class="kw">IF NEW</span>.confidence &lt; v_threshold <span class="kw">THEN</span> <span class="kw">SET NEW</span>.routing_action = <span class="str">'MANUAL_REVIEW'</span>;
+<span class="kw">ELSEIF NEW</span>.routing_action &lt;&gt; <span class="str">'MANUAL_REVIEW'</span> <span class="kw">THEN</span>
+  <span class="kw">SET NEW</span>.routing_action = <span class="fn">IF</span>(<span class="kw">NEW</span>.final_class = <span class="str">'FERTILE'</span>, <span class="str">'ACCEPT'</span>, <span class="str">'REJECT'</span>);
+<span class="kw">END IF</span>;</pre>
+
+          <pre class="sql-code sm"><span class="cm">-- Trigger 5: AFTER UPDATE ON egg_scans (Immutable Audit)</span>
+<span class="kw">IF OLD</span>.final_class &lt;&gt; <span class="kw">NEW</span>.final_class
+   <span class="kw">OR OLD</span>.routing_action &lt;&gt; <span class="kw">NEW</span>.routing_action <span class="kw">THEN</span>
+  <span class="kw">INSERT INTO</span> audit_logs (
+    user_id, action_code, target_table, target_record_id, change_summary
+  ) <span class="kw">VALUES</span> (
+    <span class="kw">NEW</span>.overridden_by, <span class="str">'MANUAL_CLASSIFICATION_OVERRIDE'</span>,
+    <span class="str">'egg_scans'</span>, <span class="fn">CAST</span>(<span class="kw">NEW</span>.scan_id <span class="kw">AS CHAR</span>),
+    <span class="fn">CONCAT</span>(<span class="str">'Scan '</span>, <span class="kw">NEW</span>.scan_uuid, <span class="str">': '</span>,
+           <span class="kw">OLD</span>.final_class, <span class="str">' -&gt; '</span>, <span class="kw">NEW</span>.final_class)
+  );
+<span class="kw">END IF</span>;</pre>
         </div>
 
-        <div class="cols-2" style="border-top:1px solid var(--rule); padding-top:16px; align-items:start;">
-          <pre class="sql-code"><span class="cm">-- 4 Live Guard Demos (All Blocked with SQLSTATE '45000')</span>
+        <div class="cols-2" style="border-top:1px solid var(--rule); padding-top:12px; align-items:start;">
+          <pre class="sql-code sm"><span class="cm">-- 4 Live Guard Demos (All Blocked with SQLSTATE '45000')</span>
 <span class="kw">INSERT INTO</span> users(..., email, ...) <span class="kw">VALUES</span> (..., <span class="str">'invalid'</span>, ...);
 <span class="kw">INSERT INTO</span> candling_sessions(..., started_at) <span class="kw">VALUES</span> (..., <span class="str">'2026-06-10'</span>);
 <span class="kw">UPDATE</span> batches <span class="kw">SET</span> hatched_count = 9999 <span class="kw">WHERE</span> batch_id = 13;
 <span class="kw">DELETE FROM</span> batches <span class="kw">WHERE</span> batch_id = 1;</pre>
           <div>
             <div class="sec-head"><span>Trigger 5 Output: Automatic Override Audit Entries</span></div>
-            <table class="simple">
+            <table class="simple compact">
               <thead><tr><th>Log</th><th>QA Inspector</th><th>Recorded Override</th></tr></thead>
               <tbody>
                 <tr><td>#23</td><td>Clarissa Lim</td><td>Scan 18 → <code>INFERTILE (REJECT)</code></td></tr>
@@ -1089,11 +1296,11 @@
       </div>
       <div class="slide-footer">
         <span>All 4 negative tests verified passing in <code>test_integrity_guards</code></span>
-        <span>11 / 12</span>
+        <span>15 / 16</span>
       </div>
     </section>
 
-    <!-- SLIDE 12: DEFENSE RUNBOOK & TEAM SPLIT -->
+    <!-- SLIDE 16: DEFENSE RUNBOOK & TEAM SPLIT -->
     <section class="slide" data-title="Live Demo Plan & Team Split" data-notes="Review the 3-presenter assignment for tomorrow's defense and keep the XAMPP commands and rollback transaction test ready on screen.">
       <div class="slide-accent"></div>
       <div class="slide-header">
@@ -1151,8 +1358,8 @@ python -m pytest backend/tests/test_dbms_course_submission.py -v</pre>
         </div>
       </div>
       <div class="slide-footer">
-        <span>Documentation: <code>DATABASE_OBJECT_DOCUMENTATION.md</code> · <code>README_STUDY_GUIDE.md</code> · <code>OvaLens_DBMS_Presentation.pdf</code></span>
-        <span>12 / 12</span>
+        <span>Documentation: <code>DATABASE_OBJECT_DOCUMENTATION.md</code> · <code>OvaLens_DBMS_Presentation.pdf</code> · <code>.pptx</code></span>
+        <span>16 / 16</span>
       </div>
     </section>
 

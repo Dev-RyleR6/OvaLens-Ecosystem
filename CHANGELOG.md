@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Firmware**: [TASK-NEW-FW-APP-01] preserve explicit egg/servo port assignments, add the COM5/COM7 hardware launcher, and display deployed controller status replies (2026-10-02).
 
 ### Added
+- **Docs**: expand DBMS defense presentation (HTML, PDF, PPTX) with triggers, stored procedures, DDL, and rubric checklist (2026-12-09)
 - **Docs**: add Crow's Foot notation to DBMS presentation ERD (2026-12-09)
 - **Docs**: add minimalist DBMS defense presentation slides and PDF (2026-12-09)
 - **Docs**: [TASK-NEW-DBMS-COURSE-01] finalize DBMS capstone database implementation, ERD, and object documentation (2026-12-08)

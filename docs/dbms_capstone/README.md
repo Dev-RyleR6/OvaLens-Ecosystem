@@ -8,7 +8,7 @@ OvaLens records where duck eggs came from, which incubator held each batch, what
 
 | File | What to review |
 | --- | --- |
-| [Defense presentation (HTML slides)](presentation.html) · [PDF export](OvaLens_DBMS_Presentation.pdf) | 12-slide minimalist presentation with interactive 15-table ERD, schema tiers, record/M:N charts, and speaker notes. |
+| [Defense presentation (HTML slides)](presentation.html) · [PDF export](OvaLens_DBMS_Presentation.pdf) · [PowerPoint (.pptx)](OvaLens_DBMS_Presentation.pptx) | 16-slide minimalist presentation covering the 10 rubric criteria, DDL types, interactive Crow's Foot ERD, 7 views, 8 stored procedures, 7 triggers, and live defense runbook with speaker notes. |
 | [Installation and seed SQL](ovalens_dbms_complete_mysql.sql) | Creates the database, keys and constraints, loads the June–August 2026 teaching dataset, and installs all views, procedures and triggers. |
 | [Database object documentation](DATABASE_OBJECT_DOCUMENTATION.md) | Complete data dictionary for all 15 tables (columns, types, defaults, constraints, FKs), 7 views, 8 stored procedures and 7 triggers. |
 | [Entity-relationship diagram (PDF)](../diagrams/database_erds/ovalens_dbms_erd.pdf) | Printable relationship map and attribute catalog, including optional foreign keys and composite keys. |
