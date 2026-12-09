@@ -624,7 +624,18 @@
             <span><i class="dot" style="background:#800000;"></i>Parent (7)</span>
             <span><i class="dot" style="background:#1e3a8a;"></i>Child (5)</span>
             <span><i class="dot" style="background:#357a38;"></i>Associative M:N (3)</span>
-            <span>Solid line = Required FK (<code>1</code>) · Dashed = Optional FK (<code>0..1</code>)</span>
+            <span style="display:inline-flex; align-items:center; gap:5px;">
+              <svg width="24" height="14" viewBox="0 0 24 14" aria-hidden="true"><line x1="2" y1="7" x2="22" y2="7" stroke="#475569" stroke-width="1.5"/><line x1="13" y1="2" x2="13" y2="12" stroke="#800000" stroke-width="1.5"/><line x1="17" y1="2" x2="17" y2="12" stroke="#800000" stroke-width="1.5"/></svg>
+              One (<code>1</code>)
+            </span>
+            <span style="display:inline-flex; align-items:center; gap:5px;">
+              <svg width="26" height="14" viewBox="0 0 26 14" aria-hidden="true"><line x1="2" y1="7" x2="24" y2="7" stroke="#64748b" stroke-width="1.5" stroke-dasharray="3 2"/><circle cx="11" cy="7" r="3.2" fill="#ffffff" stroke="#b45309" stroke-width="1.5"/><line x1="19" y1="2" x2="19" y2="12" stroke="#b45309" stroke-width="1.5"/></svg>
+              Zero or One (<code>0..1</code>)
+            </span>
+            <span style="display:inline-flex; align-items:center; gap:5px;">
+              <svg width="26" height="14" viewBox="0 0 26 14" aria-hidden="true"><line x1="2" y1="7" x2="24" y2="7" stroke="#475569" stroke-width="1.5"/><circle cx="9" cy="7" r="3.2" fill="#ffffff" stroke="#1e3a8a" stroke-width="1.5"/><line x1="15" y1="7" x2="24" y2="2" stroke="#1e3a8a" stroke-width="1.5"/><line x1="15" y1="7" x2="24" y2="12" stroke="#1e3a8a" stroke-width="1.5"/></svg>
+              Zero or Many (<code>0..*</code>)
+            </span>
           </div>
           <span>Click any table to highlight its connections</span>
         </div>
@@ -1309,32 +1320,79 @@ python -m pytest backend/tests/test_dbms_course_submission.py -v</pre>
     const getBoxH = (ent) => detailed ? Math.max(ent.h, 36 + ent.cols.length * 14.5) : ent.h;
     const getBoxY = (ent) => detailed ? ent.y * 1.07 : ent.y;
 
+    function drawCrowsFoot(ns, g, x, y, outwardDir, card) {
+      // outwardDir: unit direction pointing AWAY from the entity border along the line
+      const dirMap = { right: [1, 0], left: [-1, 0], down: [0, 1], up: [0, -1] };
+      const [dx, dy] = dirMap[outwardDir];
+      const px = -dy, py = dx; // perpendicular vector
+      const color = card === "0..1" ? "#b45309" : card === "1" ? "#800000" : "#1e3a8a";
+
+      const addLine = (ax, ay, bx, by) => {
+        const ln = document.createElementNS(ns, "line");
+        ln.setAttribute("x1", ax); ln.setAttribute("y1", ay);
+        ln.setAttribute("x2", bx); ln.setAttribute("y2", by);
+        ln.setAttribute("stroke", color);
+        ln.setAttribute("stroke-width", "1.5");
+        ln.setAttribute("stroke-linecap", "round");
+        g.appendChild(ln);
+      };
+      const addCircle = (dist) => {
+        const c = document.createElementNS(ns, "circle");
+        c.setAttribute("cx", x + dx * dist);
+        c.setAttribute("cy", y + dy * dist);
+        c.setAttribute("r", "3.2");
+        c.setAttribute("fill", "#ffffff");
+        c.setAttribute("stroke", color);
+        c.setAttribute("stroke-width", "1.5");
+        g.appendChild(c);
+      };
+      const addTick = (dist) => {
+        addLine(
+          x + dx * dist + px * 4.8, y + dy * dist + py * 4.8,
+          x + dx * dist - px * 4.8, y + dy * dist - py * 4.8
+        );
+      };
+
+      if (card === "1") {
+        addTick(5);
+        addTick(9.5);
+      } else if (card === "0..1") {
+        addTick(5);
+        addCircle(12);
+      } else if (card === "0..*") {
+        const stemX = x + dx * 8.5, stemY = y + dy * 8.5;
+        addLine(stemX, stemY, x + px * 4.8, y + py * 4.8);
+        addLine(stemX, stemY, x - px * 4.8, y - py * 4.8);
+        addCircle(13);
+      }
+    }
+
     EDGES.forEach(([pId, cId, pCard, cCard, fkLabel, idx]) => {
       const p = getEntity(pId), c = getEntity(cId);
       const py = getBoxY(p), ph = getBoxH(p);
       const cy = getBoxY(c), ch = getBoxH(c);
 
-      let x1, y1, x2, y2, pathD, lx1, ly1, lx2, ly2;
+      let x1, y1, x2, y2, pathD, pOut, cOut;
 
       if (pId === "users" && cId === "batches") {
         x1 = p.x; y1 = py + 28; x2 = c.x; y2 = cy + ph - 22;
-        const gx = 288;
+        const gx = 286;
         pathD = `M ${x1} ${y1} L ${gx} ${y1} L ${gx} ${y2} L ${x2} ${y2}`;
-        lx1 = x1 - 24; ly1 = y1 - 5; lx2 = x2 - 24; ly2 = y2 - 5;
+        pOut = "left"; cOut = "left";
       } else if (pId === "batches" && cId === "candling_sessions") {
         x1 = p.x; y1 = py + ph * 0.65; x2 = c.x; y2 = cy + 36;
-        const gx = 270;
+        const gx = 268;
         pathD = `M ${x1} ${y1} L ${gx} ${y1} L ${gx} ${y2} L ${x2} ${y2}`;
-        lx1 = x1 - 14; ly1 = y1 - 5; lx2 = x2 - 24; ly2 = y2 - 5;
+        pOut = "left"; cOut = "left";
       } else if (pId === "users" && cId === "harvest_orders") {
         x1 = p.x + p.w; y1 = py + ph - 18; x2 = c.x + c.w; y2 = cy + ch * 0.72;
-        const gx = 564;
+        const gx = 574;
         pathD = `M ${x1} ${y1} L ${gx} ${y1} L ${gx} ${y2} L ${x2} ${y2}`;
-        lx1 = x1 + 6; ly1 = y1 - 5; lx2 = x2 + 6; ly2 = y2 - 5;
+        pOut = "right"; cOut = "right";
       } else if (pId === "candling_anomaly_types" && cId === "scan_anomaly_detections") {
         x1 = p.x + p.w / 2; y1 = py + ph; x2 = c.x + c.w / 2; y2 = cy;
         pathD = `M ${x1} ${y1} L ${x2} ${y2}`;
-        lx1 = x1 + 7; ly1 = y1 + 15; lx2 = x2 + 7; ly2 = y2 - 8;
+        pOut = "down"; cOut = "up";
       } else {
         x1 = p.x + p.w; x2 = c.x;
         const pf = (pId === "batches" && cId === "batch_order_allocations") ? 0.30 :
@@ -1353,9 +1411,9 @@ python -m pytest backend/tests/test_dbms_course_submission.py -v</pre>
                    (pId === "candling_sessions" && cId === "egg_scans") ? 0.34 :
                    (pId === "users" && cId === "egg_scans") ? 0.80 : 0.52;
         y1 = py + ph * pf; y2 = cy + ch * cf;
-        const midX = x1 + (x2 - x1) * (0.28 + ((idx % 7) * 0.085));
+        const midX = x1 + (x2 - x1) * (0.31 + ((idx % 7) * 0.062));
         pathD = `M ${x1} ${y1} L ${midX} ${y1} L ${midX} ${y2} L ${x2} ${y2}`;
-        lx1 = x1 + 6; ly1 = y1 - 5; lx2 = x2 - 24; ly2 = y2 - 5;
+        pOut = "right"; cOut = "left";
       }
 
       const g = document.createElementNS(ns, "g");
@@ -1370,19 +1428,8 @@ python -m pytest backend/tests/test_dbms_course_submission.py -v</pre>
       if (pCard === "0..1") path.setAttribute("stroke-dasharray", "4 3");
       g.appendChild(path);
 
-      const t1 = document.createElementNS(ns, "text");
-      t1.setAttribute("x", lx1); t1.setAttribute("y", ly1);
-      t1.setAttribute("font-size", "10.5"); t1.setAttribute("font-weight", "700");
-      t1.setAttribute("fill", pCard === "0..1" ? "#b45309" : "#800000");
-      t1.textContent = pCard;
-      g.appendChild(t1);
-
-      const t2 = document.createElementNS(ns, "text");
-      t2.setAttribute("x", lx2); t2.setAttribute("y", ly2);
-      t2.setAttribute("font-size", "10.5"); t2.setAttribute("font-weight", "700");
-      t2.setAttribute("fill", "#1e3a8a");
-      t2.textContent = cCard;
-      g.appendChild(t2);
+      drawCrowsFoot(ns, g, x1, y1, pOut, pCard);
+      drawCrowsFoot(ns, g, x2, y2, cOut, cCard);
 
       edgeGroup.appendChild(g);
     });
