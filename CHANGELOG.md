@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Docs**: eliminate ERD box/connector overlaps and align straight edges in DBMS presentation HTML and PDF (2026-12-11)
 - **Edge**: restore unified ESP32 station and capture flow (2026-11-19)
 - **Edge**: [TASK-NEW-EDGE-HARDWAREONLY-01] remove operator simulation and fabricated predictions (2026-11-13)
 - **Dashboard**: align devices cockpit and edge telemetry with unified v4 single-esp32 hardware (2026-11-10)

@@ -244,7 +244,7 @@
     flex: 1; border: 1px solid var(--rule); border-radius: 6px;
     background: #ffffff; overflow: hidden; min-height: 0;
   }
-  .erd-stage svg { width: 100%; height: 100%; display: block; }
+  .erd-stage svg, #erdModalBody svg { width: 100%; height: 100%; display: block; }
   .erd-inspector {
     border-top: 1px solid var(--rule); padding-top: 10px;
     font-size: 13px; color: var(--ink);
@@ -1443,103 +1443,102 @@ python -m pytest backend/tests/test_dbms_course_submission.py -v</pre>
 
 <script>
 (function () {
-  // Entities positioned in 4 crisp columns:
-  // Slide ERD shows clean readable Key Summary (PK, FKs, row count)
-  // Full Attribute Modal shows full column catalog!
+  // Entities positioned in 4 crisp columns with explicit non-overlapping geometry
+  // for both the Summary Slide ERD (detailed=false) and Full Attribute Modal (detailed=true).
   const ENTITIES = [
-    // Col 1: Setup Parents
+    // Col 1: Setup Parents (x: 16, w: 236 -> right edge 252)
     {
-      id: "duck_breeds", tier: "parent", rows: 7, x: 16, y: 14, w: 222, h: 86,
+      id: "duck_breeds", tier: "parent", rows: 7, x: 16, y: 14, dy: 14, w: 236, h: 88,
       keys: [["PK", "breed_id"], ["UK", "breed_code, breed_name"], ["", "7 breeds · ₱ rates & days"]],
       cols: [["PK","breed_id","uint"],["UK","breed_code","varchar(24)"],["UK","breed_name","varchar(80)"],["","incubation_days","utinyint"],["","baseline_fertility_pct","dec(5,2)"],["","penoy / duckling_php","dec(8,2)"]],
       note: "7 breeds; active Day-10 sessions restrict to ITIM, KHAKI, KAYUMANGGI."
     },
     {
-      id: "breeder_farms", tier: "parent", rows: 8, x: 16, y: 118, w: 222, h: 86,
+      id: "breeder_farms", tier: "parent", rows: 8, x: 16, y: 124, dy: 161, w: 236, h: 88,
       keys: [["PK", "farm_id"], ["UK", "farm_code, farm_name"], ["", "8 Negros farms"]],
       cols: [["PK","farm_id","uint"],["UK","farm_code","varchar(24)"],["UK","farm_name","varchar(128)"],["","municipality","varchar(80)"],["","flock_size / accredited","uint / bool"]],
       note: "8 Negros Oriental breeder farms (7 accredited, 1 trial lot)."
     },
     {
-      id: "incubators", tier: "parent", rows: 10, x: 16, y: 222, w: 222, h: 86,
+      id: "incubators", tier: "parent", rows: 10, x: 16, y: 234, dy: 288.5, w: 236, h: 88,
       keys: [["PK", "incubator_id"], ["UK", "incubator_code"], ["", "10 setter / hatchers"]],
       cols: [["PK","incubator_id","uint"],["UK","incubator_code","varchar(24)"],["","unit_type","SETTER|HATCHER|COMBO"],["","egg_capacity / watts","uint"],["","target_temp / humidity","dec"]],
       note: "10 thermal cabinets with capacity, wattage, and temperature/humidity bounds."
     },
     {
-      id: "edge_devices", tier: "parent", rows: 6, x: 16, y: 326, w: 222, h: 86,
+      id: "edge_devices", tier: "parent", rows: 6, x: 16, y: 349, dy: 419.75, w: 236, h: 88,
       keys: [["PK", "device_id"], ["UK", "device_code, ip?"], ["", "sort_confidence ≥ 0.70"]],
       cols: [["PK","device_id","uint"],["UK","device_code","varchar(32)"],["UK?","ip_address","varchar(45)"],["","hardware_platform","varchar(64)"],["","status","ONLINE|OFFLINE|SCAN"],["","sort_confidence","dec >= 0.70"]],
       note: "6 sorting stations; Trigger 3 reads sort_confidence for MANUAL_REVIEW."
     },
     {
-      id: "buyers", tier: "parent", rows: 10, x: 16, y: 430, w: 222, h: 86,
+      id: "buyers", tier: "parent", rows: 10, x: 16, y: 456, dy: 563.75, w: 236, h: 88,
       keys: [["PK", "buyer_id"], ["UK", "buyer_code, business_name"], ["", "10 commercial buyers"]],
       cols: [["PK","buyer_id","uint"],["UK","buyer_code","varchar(24)"],["UK","business_name","varchar(128)"],["","buyer_type","ENUM(4)"],["","municipality / contact","varchar"]],
       note: "10 commercial buyers for Day-10 Penoy salvage and Day-28 ducklings."
     },
 
-    // Col 2: Primary Child Entities & Staff
+    // Col 2: Primary Child Entities & Staff (x: 348, w: 250 -> right edge 598)
     {
-      id: "batches", tier: "child", rows: 24, x: 314, y: 14, w: 238, h: 130,
+      id: "batches", tier: "child", rows: 24, x: 348, y: 14, dy: 14, w: 250, h: 128,
       keys: [["PK", "batch_id"], ["UK", "batch_code"], ["FK", "breed_id, farm_id"], ["FK", "incubator_id, created_by?"], ["", "egg counts & stage"]],
       cols: [["PK","batch_id","uint"],["UK","batch_code","varchar(32)"],["FK","breed_id","uint (1)"],["FK","farm_id","uint (1)"],["FK","incubator_id","uint (1)"],["FK?","created_by","uint (0..1)"],["","initial_egg_count","uint"],["","set / target_hatch_date","datetime"],["","current_stage / status","ENUM"],["","hatched / unhatched","uint"]],
       note: "24 batches; Triggers 2, 6, 7 auto-schedule hatch dates and guard integrity."
     },
     {
-      id: "users", tier: "parent", rows: 12, x: 314, y: 164, w: 238, h: 108,
+      id: "users", tier: "parent", rows: 12, x: 348, y: 184, dy: 245, w: 250, h: 118,
       keys: [["PK", "user_id"], ["UK", "employee_code, email"], ["", "role · is_active"], ["", "12 hatchery personnel"]],
       cols: [["PK","user_id","uint"],["UK","employee_code","varchar(20)"],["UK","email","varchar(255)"],["","full_name","varchar(128)"],["","role","ADMIN|MGR|OP|QA"],["","is_active / registered","bool / dt"]],
       note: "12 hatchery staff; 4 optional FKs (0..1) preserve history via SET NULL."
     },
     {
-      id: "candling_sessions", tier: "child", rows: 25, x: 314, y: 292, w: 238, h: 108,
+      id: "candling_sessions", tier: "child", rows: 25, x: 348, y: 322, dy: 398, w: 250, h: 108,
       keys: [["PK", "session_id"], ["UK", "session_code"], ["FK", "batch_id, device_id"], ["", "DAY_10 · started / ended_at"]],
       cols: [["PK","session_id","uint"],["UK","session_code","varchar(32)"],["FK","batch_id","uint (1)"],["FK","device_id","uint (1)"],["","candling_stage","DAY_10"],["","started_at / ended_at?","datetime"]],
       note: "25 Day-10 sessions; totals computed live by vw_session_scan_totals."
     },
     {
-      id: "harvest_orders", tier: "child", rows: 22, x: 314, y: 420, w: 238, h: 108,
+      id: "harvest_orders", tier: "child", rows: 22, x: 348, y: 448, dy: 556, w: 250, h: 104,
       keys: [["PK", "order_id"], ["UK", "order_number"], ["FK", "buyer_id, approved_by?"], ["", "order & payment_status"]],
       cols: [["PK","order_id","uint"],["UK","order_number","varchar(32)"],["FK","buyer_id","uint (1)"],["FK?","approved_by","uint (0..1)"],["","order_date","datetime"],["","order / payment_status","ENUM"]],
       note: "22 commercial orders across PENDING, APPROVED, and RELEASED states."
     },
 
-    // Col 3: Junctions, Audit & Scans
+    // Col 3: Junctions, Audit & Scans (x: 718, w: 264 -> right edge 982)
     {
-      id: "batch_order_allocations", tier: "assoc", rows: 75, x: 632, y: 14, w: 248, h: 104,
+      id: "batch_order_allocations", tier: "assoc", rows: 75, x: 718, y: 14, dy: 14, w: 264, h: 104,
       keys: [["PK,FK", "order_id, batch_id"], ["PK", "product_type (PENOY|DUCK)"], ["", "quantity · unit_price_php"]],
       cols: [["PK,FK","order_id","uint (1)"],["PK,FK","batch_id","uint (1)"],["PK","product_type","PENOY | DUCK"],["","quantity","uint > 0"],["","unit_price_php","dec(8,2) > 0"]],
       note: "75 M:N allocation rows; batch_id 1→15, 2→10, 3→20, 4→18 distinct orders."
     },
     {
-      id: "audit_logs", tier: "child", rows: 25, x: 632, y: 138, w: 248, h: 102,
+      id: "audit_logs", tier: "child", rows: 25, x: 718, y: 140, dy: 162, w: 264, h: 102,
       keys: [["PK", "log_id (bigint)"], ["FK?", "user_id"], ["", "action_code · target · logged_at"]],
       cols: [["PK","log_id","ubigint"],["FK?","user_id","uint (0..1)"],["","action_code","varchar(64)"],["","target_table / record","varchar(64)"],["","summary / logged_at","varchar / dt"]],
       note: "25 audit logs (22 seed + 3 auto-inserted by Trigger 5 on overrides)."
     },
     {
-      id: "session_operator_assignments", tier: "assoc", rows: 81, x: 632, y: 260, w: 248, h: 102,
+      id: "session_operator_assignments", tier: "assoc", rows: 81, x: 718, y: 264, dy: 310, w: 264, h: 104,
       keys: [["PK,FK", "session_id, user_id"], ["", "shift_role (LEAD|LOADER|QA)"], ["", "minutes_on_duty"]],
       cols: [["PK,FK","session_id","uint (1)"],["PK,FK","user_id","uint (1)"],["","shift_role","LEAD|LOADER|QA"],["","minutes_on_duty","usmallint"],["","assigned_at","datetime"]],
       note: "81 M:N shift assignments; user_id 1→15, 2→10, 3→20, 4→18 sessions."
     },
     {
-      id: "egg_scans", tier: "child", rows: 30, x: 632, y: 382, w: 248, h: 146,
+      id: "egg_scans", tier: "child", rows: 30, x: 718, y: 390, dy: 458, w: 264, h: 160,
       keys: [["PK", "scan_id"], ["UK", "scan_uuid · (session, seq)"], ["FK", "session_id, overridden_by?"], ["", "final_class · confidence"], ["", "routing_action · is_overridden"]],
       cols: [["PK","scan_id","uint"],["UK","scan_uuid","char(36)"],["FK,UK","session_id","uint (1)"],["UK","sequence_number","uint"],["","final_class","FERTILE|INFERTILE"],["","confidence / inf_ms","dec / uint"],["","routing_action","ACCEPT|REJECT|REV"],["","is_overridden","bool"],["FK?","overridden_by","uint (0..1)"]],
       note: "30 scans in 3NF (references session_id only); UK(session_id, sequence_number)."
     },
 
-    // Col 4: Anomaly Catalog & M:N Detections
+    // Col 4: Anomaly Catalog & M:N Detections (x: 1036, w: 228 -> right edge 1264)
     {
-      id: "candling_anomaly_types", tier: "parent", rows: 8, x: 954, y: 92, w: 230, h: 106,
+      id: "candling_anomaly_types", tier: "parent", rows: 8, x: 1036, y: 96, dy: 136, w: 228, h: 110,
       keys: [["PK", "anomaly_type_id"], ["UK", "anomaly_code, name"], ["", "category · severity · routing"]],
       cols: [["PK","anomaly_type_id","uint"],["UK","anomaly_code","varchar(32)"],["UK","anomaly_name","varchar(100)"],["","biological_category","ENUM(5)"],["","severity","NONE|LOW|MED|HIGH"],["","recommended_routing","ENUM(3)"]],
       note: "8 optical & morphological candling markers."
     },
     {
-      id: "scan_anomaly_detections", tier: "assoc", rows: 79, x: 954, y: 316, w: 230, h: 106,
+      id: "scan_anomaly_detections", tier: "assoc", rows: 79, x: 1036, y: 336, dy: 436, w: 228, h: 110,
       keys: [["PK,FK", "scan_id, anomaly_type_id"], ["", "detection_confidence"], ["", "bbox_x, bbox_y, bbox_w, bbox_h"]],
       cols: [["PK,FK","scan_id","uint (1)"],["PK,FK","anomaly_type_id","uint (1)"],["","detection_confidence","dec(5,4)"],["","bbox_x / bbox_y","dec(5,4)"],["","bbox_w / bbox_h","dec(5,4)"]],
       note: "79 M:N detections; anomaly_type_id 1→15, 2→10, 3→20, 4→18 scans."
@@ -1566,13 +1565,34 @@ python -m pytest backend/tests/test_dbms_course_submission.py -v</pre>
     ["candling_anomaly_types", "scan_anomaly_detections", "1", "0..*", "anomaly_type_id", 16, "RESTRICT", "M:N link (anomaly catalog <-> detections): ties markers like VASCULAR_WEB to scans; blocks deleting used types."]
   ];
 
+  // Explicit port slots & dedicated orthogonal track X coordinates (zero symbol or line overlap)
+  const EDGE_ROUTES = {
+    0:  { pSide: "right", pSlot: [0, 1], cSide: "left",  cSlot: [0, 4], trackX: 274 },
+    1:  { pSide: "right", pSlot: [0, 1], cSide: "left",  cSlot: [1, 4], trackX: 288 },
+    2:  { pSide: "right", pSlot: [0, 1], cSide: "left",  cSlot: [2, 4], trackX: 302 },
+    3:  { pSide: "up",    pSlot: [0, 1], cSide: "down",  cSlot: [0, 1] },
+    4:  { pSide: "left",  pSlot: [3, 4], cSide: "left",  cSlot: [0, 2], trackX: 324 },
+    5:  { pSide: "right", pSlot: [0, 1], cSide: "left",  cSlot: [1, 2], trackX: 288 },
+    6:  { pSide: "right", pSlot: [0, 1], cSide: "left",  cSlot: [0, 1], trackX: 300 },
+    7:  { pSide: "right", pSlot: [3, 4], cSide: "right", cSlot: [0, 2], trackX: 618 },
+    8:  { pSide: "right", pSlot: [0, 4], cSide: "left",  cSlot: [0, 1], trackX: 632 },
+    9:  { pSide: "right", pSlot: [0, 2], cSide: "left",  cSlot: [1, 2], trackX: 656 },
+    10: { pSide: "right", pSlot: [1, 4], cSide: "left",  cSlot: [0, 2], trackX: 644 },
+    11: { pSide: "right", pSlot: [1, 2], cSide: "left",  cSlot: [0, 2], trackX: 668 },
+    12: { pSide: "right", pSlot: [2, 4], cSide: "left",  cSlot: [1, 2], trackX: 680 },
+    13: { pSide: "right", pSlot: [1, 2], cSide: "left",  cSlot: [1, 2], trackX: 696 },
+    14: { pSide: "right", pSlot: [0, 1], cSide: "left",  cSlot: [0, 2], trackX: 630 },
+    15: { pSide: "right", pSlot: [0, 1], cSide: "left",  cSlot: [0, 1], trackX: 1009 },
+    16: { pSide: "down",  pSlot: [0, 1], cSide: "up",    cSlot: [0, 1] }
+  };
+
   const TIER_ACCENT = { parent: "#800000", child: "#1e3a8a", assoc: "#357a38" };
   function getEntity(id) { return ENTITIES.find(e => e.id === id); }
 
   function buildErdSvg(detailed) {
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("viewBox", detailed ? "0 0 1200 620" : "0 0 1200 545");
+    svg.setAttribute("viewBox", detailed ? "0 0 1280 700" : "0 0 1280 568");
     svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
 
     const edgeGroup = document.createElementNS(ns, "g");
@@ -1580,8 +1600,21 @@ python -m pytest backend/tests/test_dbms_course_submission.py -v</pre>
     svg.appendChild(edgeGroup);
     svg.appendChild(nodeGroup);
 
-    const getBoxH = (ent) => detailed ? Math.max(ent.h, 36 + ent.cols.length * 14.5) : ent.h;
-    const getBoxY = (ent) => detailed ? ent.y * 1.07 : ent.y;
+    const getBoxH = (ent) => detailed ? Math.max(ent.h, 34 + ent.cols.length * 15.5) : ent.h;
+    const getBoxY = (ent) => detailed ? ent.dy : ent.y;
+
+    function getPortPoint(ent, side, slot) {
+      const by = getBoxY(ent), bh = getBoxH(ent);
+      const [idx, count] = slot;
+      if (side === "left" || side === "right") {
+        const px = side === "left" ? ent.x : ent.x + ent.w;
+        const py = by + 30 + ((bh - 40) * (idx + 0.5)) / count;
+        return [px, py];
+      }
+      const px = ent.x + (ent.w * (idx + 0.5)) / count;
+      const py = side === "up" ? by : by + bh;
+      return [px, py];
+    }
 
     function drawCrowsFoot(ns, g, x, y, outwardDir, card) {
       // outwardDir: unit direction pointing AWAY from the entity border along the line
@@ -1632,52 +1665,13 @@ python -m pytest backend/tests/test_dbms_course_submission.py -v</pre>
 
     EDGES.forEach(([pId, cId, pCard, cCard, fkLabel, idx]) => {
       const p = getEntity(pId), c = getEntity(cId);
-      const py = getBoxY(p), ph = getBoxH(p);
-      const cy = getBoxY(c), ch = getBoxH(c);
-
-      let x1, y1, x2, y2, pathD, pOut, cOut;
-
-      if (pId === "users" && cId === "batches") {
-        x1 = p.x; y1 = py + 28; x2 = c.x; y2 = cy + ph - 22;
-        const gx = 286;
-        pathD = `M ${x1} ${y1} L ${gx} ${y1} L ${gx} ${y2} L ${x2} ${y2}`;
-        pOut = "left"; cOut = "left";
-      } else if (pId === "batches" && cId === "candling_sessions") {
-        x1 = p.x; y1 = py + ph * 0.65; x2 = c.x; y2 = cy + 36;
-        const gx = 268;
-        pathD = `M ${x1} ${y1} L ${gx} ${y1} L ${gx} ${y2} L ${x2} ${y2}`;
-        pOut = "left"; cOut = "left";
-      } else if (pId === "users" && cId === "harvest_orders") {
-        x1 = p.x + p.w; y1 = py + ph - 18; x2 = c.x + c.w; y2 = cy + ch * 0.72;
-        const gx = 574;
-        pathD = `M ${x1} ${y1} L ${gx} ${y1} L ${gx} ${y2} L ${x2} ${y2}`;
-        pOut = "right"; cOut = "right";
-      } else if (pId === "candling_anomaly_types" && cId === "scan_anomaly_detections") {
-        x1 = p.x + p.w / 2; y1 = py + ph; x2 = c.x + c.w / 2; y2 = cy;
-        pathD = `M ${x1} ${y1} L ${x2} ${y2}`;
-        pOut = "down"; cOut = "up";
-      } else {
-        x1 = p.x + p.w; x2 = c.x;
-        const pf = (pId === "batches" && cId === "batch_order_allocations") ? 0.30 :
-                   (pId === "users" && cId === "audit_logs") ? 0.25 :
-                   (pId === "users" && cId === "session_operator_assignments") ? 0.60 :
-                   (pId === "users" && cId === "egg_scans") ? 0.85 :
-                   (pId === "candling_sessions" && cId === "session_operator_assignments") ? 0.36 :
-                   (pId === "candling_sessions" && cId === "egg_scans") ? 0.72 : 0.5;
-        const cf = (pId === "duck_breeds" && cId === "batches") ? 0.24 :
-                   (pId === "breeder_farms" && cId === "batches") ? 0.45 :
-                   (pId === "incubators" && cId === "batches") ? 0.68 :
-                   (pId === "harvest_orders" && cId === "batch_order_allocations") ? 0.32 :
-                   (pId === "batches" && cId === "batch_order_allocations") ? 0.68 :
-                   (pId === "candling_sessions" && cId === "session_operator_assignments") ? 0.68 :
-                   (pId === "users" && cId === "session_operator_assignments") ? 0.32 :
-                   (pId === "candling_sessions" && cId === "egg_scans") ? 0.34 :
-                   (pId === "users" && cId === "egg_scans") ? 0.80 : 0.52;
-        y1 = py + ph * pf; y2 = cy + ch * cf;
-        const midX = x1 + (x2 - x1) * (0.31 + ((idx % 7) * 0.062));
-        pathD = `M ${x1} ${y1} L ${midX} ${y1} L ${midX} ${y2} L ${x2} ${y2}`;
-        pOut = "right"; cOut = "left";
-      }
+      const route = EDGE_ROUTES[idx];
+      const [x1, y1] = getPortPoint(p, route.pSide, route.pSlot);
+      const [x2, y2] = getPortPoint(c, route.cSide, route.cSlot);
+      const pOut = route.pSide, cOut = route.cSide;
+      const pathD = (route.trackX !== undefined && Math.abs(y1 - y2) > 0.5)
+        ? `M ${x1} ${y1} L ${route.trackX} ${y1} L ${route.trackX} ${y2} L ${x2} ${y2}`
+        : `M ${x1} ${y1} L ${x2} ${y2}`;
 
       const g = document.createElementNS(ns, "g");
       g.setAttribute("class", "erd-edge");
@@ -1769,7 +1763,7 @@ python -m pytest backend/tests/test_dbms_course_submission.py -v</pre>
           g.appendChild(ln);
         });
       } else {
-        const rowH = Math.min(14.5, (h - 28) / ent.cols.length);
+        const rowH = 15.5;
         ent.cols.forEach(([key, col, type], i) => {
           const ry = y + 38 + i * rowH;
           if (key) {
