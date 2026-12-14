@@ -25,6 +25,7 @@ import {
   AuthResponse,
   BatchForecastResponse,
   NotificationFeedResponse,
+  EdgeCalibrationPatch,
 } from '../types';
 
 const api = axios.create({
@@ -212,7 +213,10 @@ export const apiClient = {
     }
   },
 
-  updateDeviceCalibration: async (deviceId: string, data: Partial<Device>): Promise<Device> => {
+  updateDeviceCalibration: async (
+    deviceId: string,
+    data: Partial<Device> & { edge_calibration?: EdgeCalibrationPatch; stage_for_edge?: boolean }
+  ): Promise<Device> => {
     const res = await api.patch<Device>(`/devices/${deviceId}`, data);
     return res.data;
   },
@@ -242,7 +246,7 @@ export const apiClient = {
   },
 
   // Audit Logs
-  getAuditLogs: async (params?: { action?: string; limit?: number }): Promise<AuditLog[]> => {
+  getAuditLogs: async (params?: { action?: string; entity_type?: string; limit?: number }): Promise<AuditLog[]> => {
     const res = await api.get<AuditLog[]>('/audit-logs', { params });
     return res.data;
   },

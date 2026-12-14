@@ -27,6 +27,9 @@ test('status badges keep biological classes separate from review and account rol
     ['status', 'CANDLING_DUE', 'Candling due', 'status-warning'],
     ['status', 'ACTIVE', 'Active', 'status-success'],
     ['status', 'INACTIVE', 'Suspended', 'status-neutral'],
+    ['severity', 'INFO', 'Info', 'status-neutral'],
+    ['severity', 'WARNING', 'Warning', 'status-warning'],
+    ['severity', 'SECURITY', 'Security', 'status-danger'],
   ]) {
     const badge = Badge({ type, value });
     assert.equal(badge.props.children, label);

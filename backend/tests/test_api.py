@@ -1357,3 +1357,87 @@ def test_notifications_derive_real_alerts_and_persist_per_user_read_state():
             db.query(DeviceModel).filter(DeviceModel.device_id == device_id).delete(synchronize_session=False)
             db.query(BatchModel).filter(BatchModel.batch_id.in_([upcoming_id, due_id])).delete(synchronize_session=False)
             db.commit()
+
+
+def test_staged_calibration_update_accept_and_decline():
+    from uuid import uuid4
+    from app.core.config import settings
+    from app.core.database import SessionLocal
+    from app.models.audit import AuditLogModel
+    from app.models.device import DeviceModel
+
+    device_id = f"CAL-TEST-{uuid4()}"
+    edge_headers = {"X-API-Key": settings.API_KEY}
+    login = client.post("/api/v1/auth/login", json={"email": "admin@ovalens.fu.edu.ph", "password": "Admin@123"})
+    assert login.status_code == 200
+    admin_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    try:
+        reg = client.post("/api/v1/devices/register", headers=edge_headers, json={
+            "device_id": device_id,
+            "device_name": "Calibration Sync Test Station",
+        })
+        assert reg.status_code == 200
+
+        # 1. Admin stages a calibration update (including unified hardware fields)
+        staged = client.patch(f"/api/v1/devices/{device_id}", headers=admin_headers, json={
+            "conveyor_speed_cm_s": 14.0,
+            "conveyor_dist_cm": 28.0,
+            "servo_pulse_ms": 300,
+            "edge_calibration": {"speed_us": 2800, "infertile_angle": 135, "sort_confidence": 0.75},
+            "stage_for_edge": True,
+        })
+        assert staged.status_code == 200
+        sync = staged.json()["calibration_sync"]
+        assert sync["status"] == "PENDING"
+        assert sync["revision"] == 1
+        assert sync["requested"]["speed_us"] == 2800
+
+        # 2. Heartbeat delivers pending calibration_sync to the edge station
+        hb = client.post(f"/api/v1/devices/{device_id}/heartbeat", headers=edge_headers, json={"status": "ONLINE"})
+        assert hb.status_code == 200
+        assert hb.json()["calibration_sync"]["status"] == "PENDING"
+        assert hb.json()["calibration_sync"]["revision"] == 1
+
+        # 3. Edge operator declines rev 1 with a reason
+        declined = client.post(f"/api/v1/devices/{device_id}/calibration-decision", headers=edge_headers, json={
+            "revision": 1,
+            "decision": "DECLINED",
+            "operator_name": "Pedro Penduko",
+            "reason": "Hardware belt tuned locally",
+        })
+        assert declined.status_code == 200
+        assert declined.json()["calibration_sync"]["status"] == "DECLINED"
+        assert declined.json()["calibration_sync"]["responded_by"] == "Pedro Penduko"
+        assert declined.json()["calibration_sync"]["response_reason"] == "Hardware belt tuned locally"
+
+        # 4. Admin stages rev 2, stale rev 1 decision is rejected with 409
+        staged2 = client.patch(f"/api/v1/devices/{device_id}", headers=admin_headers, json={
+            "conveyor_speed_cm_s": 15.0,
+            "conveyor_dist_cm": 30.0,
+            "servo_pulse_ms": 310,
+            "edge_calibration": {"speed_us": 3000},
+        })
+        assert staged2.status_code == 200
+        assert staged2.json()["calibration_sync"]["revision"] == 2
+        stale = client.post(f"/api/v1/devices/{device_id}/calibration-decision", headers=edge_headers, json={
+            "revision": 1,
+            "decision": "ACCEPTED",
+        })
+        assert stale.status_code == 409
+
+        # 5. Edge operator accepts rev 2
+        accepted = client.post(f"/api/v1/devices/{device_id}/calibration-decision", headers=edge_headers, json={
+            "revision": 2,
+            "decision": "ACCEPTED",
+            "operator_name": "Clarissa Lim",
+            "applied_calibration": {"speed_us": 3000, "conveyor_speed_cm_s": 15.0},
+        })
+        assert accepted.status_code == 200
+        assert accepted.json()["calibration_sync"]["status"] == "ACCEPTED"
+        assert accepted.json()["calibration_sync"]["responded_by"] == "Clarissa Lim"
+    finally:
+        with SessionLocal() as db:
+            db.query(AuditLogModel).filter(AuditLogModel.entity_id == device_id).delete(synchronize_session=False)
+            db.query(DeviceModel).filter(DeviceModel.device_id == device_id).delete(synchronize_session=False)
+            db.commit()

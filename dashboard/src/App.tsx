@@ -12,6 +12,7 @@ const AnalyticsPage = React.lazy(() => import('./pages/AnalyticsPage').then(modu
 const DevicesPage = React.lazy(() => import('./pages/DevicesPage').then(module => ({ default: module.DevicesPage })));
 const UsersPage = React.lazy(() => import('./pages/UsersPage').then(module => ({ default: module.UsersPage })));
 const SettingsPage = React.lazy(() => import('./pages/SettingsPage').then(module => ({ default: module.SettingsPage })));
+const AuditLogsPage = React.lazy(() => import('./pages/AuditLogsPage').then(module => ({ default: module.AuditLogsPage })));
 import { RoleProtectedRoute } from './components/RoleProtectedRoute';
 
 const ProtectedLayout: React.FC = () => {
@@ -55,6 +56,14 @@ const ProtectedLayout: React.FC = () => {
               <Route path="/devices" element={<DevicesPage />} />
               
               {/* RBAC Protected Administration Routes */}
+              <Route
+                path="/logs"
+                element={
+                  <RoleProtectedRoute allowedRoles={['ADMIN', 'MANAGER']} moduleName="Activity & Audit Logs">
+                    <AuditLogsPage />
+                  </RoleProtectedRoute>
+                }
+              />
               <Route
                 path="/users"
                 element={

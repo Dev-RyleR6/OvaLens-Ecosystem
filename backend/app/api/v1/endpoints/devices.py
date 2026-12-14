@@ -1,12 +1,19 @@
 from datetime import datetime, timezone
 from typing import List, Optional, Any, Dict
-from fastapi import APIRouter, Depends, HTTPException, status, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, status, Response
 from sqlalchemy.orm import Session
 import requests
 
 from app.core.database import get_db
+from app.models.audit import AuditLogModel
 from app.models.device import DeviceModel, DeviceStatus
-from app.schemas.device import DeviceRegister, DeviceHeartbeat, DeviceResponse, DeviceCalibrationUpdate
+from app.schemas.device import (
+    DeviceRegister,
+    DeviceHeartbeat,
+    DeviceResponse,
+    DeviceCalibrationUpdate,
+    CalibrationDecisionPayload,
+)
 from app.api.deps import verify_api_key, get_current_user, require_manager_or_admin
 
 router = APIRouter(prefix="/devices", tags=["Edge Devices"])
@@ -154,17 +161,114 @@ def register_device(
 def update_device_calibration(
     device_id: str,
     payload: DeviceCalibrationUpdate,
+    request: Request,
     db: Session = Depends(get_db),
     current_user = Depends(require_manager_or_admin),
 ):
     device = db.query(DeviceModel).filter(DeviceModel.device_id == device_id).first()
     if not device:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found.")
-    for key, value in payload.model_dump().items():
-        setattr(device, key, value)
+    device.conveyor_speed_cm_s = payload.conveyor_speed_cm_s
+    device.conveyor_dist_cm = payload.conveyor_dist_cm
+    device.servo_pulse_ms = payload.servo_pulse_ms
+
+    if payload.stage_for_edge:
+        existing_sync = dict(device.calibration_sync or {})
+        next_revision = int(existing_sync.get("revision") or 0) + 1
+        requested = {
+            "conveyor_speed_cm_s": float(payload.conveyor_speed_cm_s),
+            "conveyor_dist_cm": float(payload.conveyor_dist_cm),
+            "servo_pulse_ms": int(payload.servo_pulse_ms),
+        }
+        if payload.edge_calibration is not None:
+            requested.update(payload.edge_calibration.model_dump(exclude_none=True))
+
+        device.calibration_sync = {
+            "revision": next_revision,
+            "status": "PENDING",
+            "requested": requested,
+            "requested_by": current_user.email,
+            "requested_at": datetime.now(timezone.utc).isoformat(),
+            "responded_by": None,
+            "responded_at": None,
+            "response_reason": None,
+            "applied_calibration": None,
+        }
+        client_ip = request.client.host if request.client else None
+        db.add(AuditLogModel(
+            user_id=current_user.user_id,
+            action="DEVICE_CALIBRATION_STAGED",
+            entity_type="DEVICE",
+            entity_id=device_id,
+            details={"revision": next_revision, "requested": requested, "severity": "WARNING"},
+            ip_address=client_ip,
+        ))
+
     db.commit()
     db.refresh(device)
-    # This updates the database only; no hardware acknowledgement is implied.
+    # Staging updates the backend record; physical execution still requires local Edge approval.
+    return device
+
+
+@router.post("/{device_id}/calibration-decision", response_model=DeviceResponse, summary="Record Edge operator accept/decline decision for staged calibration")
+def record_calibration_decision(
+    device_id: str,
+    payload: CalibrationDecisionPayload,
+    request: Request,
+    db: Session = Depends(get_db),
+    api_key: str = Depends(verify_api_key),
+):
+    device = db.query(DeviceModel).filter(DeviceModel.device_id == device_id).first()
+    if not device:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Device '{device_id}' not found.")
+
+    current_sync = dict(device.calibration_sync or {})
+    if not current_sync or "revision" not in current_sync:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No pending calibration update exists for this station.")
+
+    if int(current_sync["revision"]) != payload.revision:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Staged calibration revision mismatch (current {current_sync['revision']}, received {payload.revision}).",
+        )
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    responded_by = (payload.operator_name or "").strip() or "Edge operator"
+    reason = (payload.reason or "").strip() or None
+
+    current_sync["status"] = payload.decision
+    current_sync["responded_by"] = responded_by
+    current_sync["responded_at"] = now_iso
+    current_sync["response_reason"] = reason
+    current_sync["applied_calibration"] = payload.applied_calibration if payload.decision == "ACCEPTED" else None
+    device.calibration_sync = current_sync
+
+    if payload.decision == "ACCEPTED" and isinstance(payload.applied_calibration, dict):
+        applied = payload.applied_calibration
+        if isinstance(applied.get("conveyor_speed_cm_s"), (int, float)) and applied["conveyor_speed_cm_s"] > 0:
+            device.conveyor_speed_cm_s = applied["conveyor_speed_cm_s"]
+        if isinstance(applied.get("conveyor_dist_cm"), (int, float)) and applied["conveyor_dist_cm"] > 0:
+            device.conveyor_dist_cm = applied["conveyor_dist_cm"]
+        if isinstance(applied.get("servo_pulse_ms"), int) and applied["servo_pulse_ms"] > 0:
+            device.servo_pulse_ms = applied["servo_pulse_ms"]
+
+    client_ip = request.client.host if request.client else None
+    db.add(AuditLogModel(
+        action=f"DEVICE_CALIBRATION_{payload.decision}",
+        entity_type="DEVICE",
+        entity_id=device_id,
+        details={
+            "revision": payload.revision,
+            "decision": payload.decision,
+            "operator": responded_by,
+            "reason": reason,
+            "severity": "INFO" if payload.decision == "ACCEPTED" else "WARNING",
+        },
+        ip_address=client_ip,
+    ))
+
+    db.commit()
+    db.refresh(device)
     return device
 
 

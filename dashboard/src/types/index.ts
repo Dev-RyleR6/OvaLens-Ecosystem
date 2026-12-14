@@ -282,6 +282,34 @@ export interface DeviceTelemetry {
   timestamp?: number;
 }
 
+export interface EdgeCalibrationPatch {
+  holder_steps?: number;
+  sorter_steps?: number;
+  gate_clearance_steps?: number;
+  speed_us?: number;
+  settle_ms?: number;
+  hold_ms?: number;
+  passage_ms?: number;
+  neutral_angle?: number;
+  fertile_angle?: number;
+  infertile_angle?: number;
+  reject_lead_ms?: number;
+  reject_sweep_ms?: number;
+  sort_confidence?: number;
+}
+
+export interface CalibrationSyncState {
+  revision: number;
+  status: 'PENDING' | 'ACCEPTED' | 'DECLINED';
+  requested: Record<string, any>;
+  requested_by?: string | null;
+  requested_at?: string | null;
+  responded_by?: string | null;
+  responded_at?: string | null;
+  response_reason?: string | null;
+  applied_calibration?: Record<string, any> | null;
+}
+
 export interface Device {
   device_id: string;
   device_name: string;
@@ -295,6 +323,7 @@ export interface Device {
   servo_pulse_ms: number;
   edge_url?: string;
   telemetry?: DeviceTelemetry;
+  calibration_sync?: CalibrationSyncState | null;
   created_at: string;
 }
 

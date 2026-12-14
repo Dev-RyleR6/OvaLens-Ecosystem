@@ -87,3 +87,76 @@ def test_scan_replay_cannot_starve_heartbeat(monkeypatch):
         release.set()
         sync.stop()
     assert not sync._heartbeat_thread.is_alive()
+
+
+def test_heartbeat_captures_pending_calibration_and_submits_decisions(monkeypatch):
+    def json_response(payload, code=200):
+        result = response(code)
+        result.json.return_value = payload
+        return result
+
+    pending_payload = {
+        "status": "ONLINE",
+        "calibration_sync": {
+            "revision": 3,
+            "status": "PENDING",
+            "requested": {"speed_us": 2800, "sort_confidence": 0.75},
+            "requested_by": "admin@ovalens.fu.edu.ph",
+        },
+    }
+    post = Mock(side_effect=[
+        json_response(pending_payload, 200),
+        requests.Timeout(),  # offline when operator declines
+        json_response({"status": "ok"}, 200),  # flush queued decision on next heartbeat
+        json_response({"status": "ONLINE", "calibration_sync": {"revision": 3, "status": "DECLINED"}}, 200),
+    ])
+    monkeypatch.setattr(requests, "post", post)
+    sync = worker()
+
+    # 1. Heartbeat receives pending calibration
+    sync._send_heartbeat()
+    assert sync.pending_calibration["revision"] == 3
+    assert sync.pending_calibration["requested"]["speed_us"] == 2800
+
+    # 2. Operator declines while offline -> queued locally, prompt clears immediately
+    sent = sync.submit_calibration_decision(3, "DECLINED", operator_name="Pedro", reason="Locally tuned")
+    assert sent is False
+    assert sync.pending_calibration is None
+    assert len(sync._pending_calibration_decisions) == 1
+
+    # 3. Next heartbeat flushes queued decision before polling heartbeat
+    sync._send_heartbeat()
+    assert len(sync._pending_calibration_decisions) == 0
+    assert sync.pending_calibration is None
+    assert post.call_args_list[2].args[0].endswith("/STATION-TEST/calibration-decision")
+    assert post.call_args_list[2].kwargs["json"]["decision"] == "DECLINED"
+    assert post.call_args_list[2].kwargs["json"]["reason"] == "Locally tuned"
+
+
+def test_station_apply_calibration_update_validates_and_persists(tmp_path):
+    from src.core.settings import SettingsStore
+    from src.core.station import EdgeStation
+
+    store = SettingsStore(tmp_path / "edge_settings.json")
+    station = EdgeStation(Mock(), Mock(), Mock(), "STATION-TEST", store=store)
+    station.calibrated = True
+
+    applied = station.apply_calibration_update({
+        "speed_us": 2900,
+        "infertile_angle": 135,
+        "sort_confidence": 0.78,
+        "conveyor_speed_cm_s": 14.5,
+    })
+    assert applied["speed_us"] == 2900
+    assert applied["infertile_angle"] == 135
+    assert applied["sort_confidence"] == 0.78
+    assert station.calibrated is False  # Requires fresh physical verification
+    reloaded = store.load()
+    assert reloaded.calibration.speed_us == 2900
+    assert reloaded.calibration.infertile_angle == 135
+    assert reloaded.detection.sort_confidence == 0.78
+
+    # Reject invalid values (below 0.70 sort floor)
+    import pytest
+    with pytest.raises(ValueError):
+        station.apply_calibration_update({"sort_confidence": 0.50})

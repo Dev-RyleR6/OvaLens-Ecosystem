@@ -107,6 +107,8 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         self._camera_panel = None
         self._scan_busy = False
         self._stopping = False
+        self._deferred_calibration_revision: Optional[int] = None
+        self._calibration_update_dialog = None
 
         # Operational parameters from startup config
         cfg = startup_config or {}
@@ -764,6 +766,32 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
                 command=lambda c=classification: self._resolve_station_review(c), text_color_disabled=FUTheme.TEXT_MUTED)
             button.pack(side="right", padx=6, pady=10)
             self.review_buttons.append(button)
+
+        self.calibration_update_row = ctk.CTkFrame(
+            self.station_strip, fg_color=FUTheme.PANEL_LIGHT,
+            border_width=1, border_color=FUTheme.BORDER_CONTROL, corner_radius=8
+        )
+        self.calibration_update_label = ctk.CTkLabel(
+            self.calibration_update_row, text="", font=(FUTheme.FONT_FAMILY, 13, "bold"),
+            text_color=FUTheme.TEXT_PRIMARY, anchor="w"
+        )
+        self.calibration_update_label.pack(side="left", padx=16, pady=10, fill="x", expand=True)
+        self.calibration_later_btn = ctk.CTkButton(
+            self.calibration_update_row, text="Later", width=90, height=36,
+            font=(FUTheme.FONT_FAMILY, 13), fg_color="transparent",
+            text_color=FUTheme.TEXT_SECONDARY, hover_color=FUTheme.PANEL_ACCENT,
+            border_width=1, border_color=FUTheme.BORDER_CONTROL,
+            command=self._defer_pending_calibration
+        )
+        self.calibration_later_btn.pack(side="right", padx=(6, 12), pady=8)
+        self.calibration_review_btn = ctk.CTkButton(
+            self.calibration_update_row, text="Review update", width=136, height=36,
+            font=(FUTheme.FONT_FAMILY, 13, "bold"), fg_color=FUTheme.PRIMARY_MAROON,
+            hover_color=FUTheme.HOVER_MAROON, text_color=FUTheme.TEXT_WHITE,
+            text_color_disabled=FUTheme.TEXT_MUTED,
+            command=self.open_calibration_update_dialog
+        )
+        self.calibration_review_btn.pack(side="right", padx=6, pady=8)
 
 
     def _refresh_pause_control(self):
@@ -2130,6 +2158,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         if self.camera.last_error and self.camera.last_error != getattr(self, "_last_camera_error", None):
             self._log("[CAMERA ERROR] " + self.camera.last_error)
         self._last_camera_error = self.camera.last_error
+        self._refresh_pending_calibration_banner()
         self.after(1000, self._update_status_loop)
 
     def _log(self, message: str):
@@ -2402,6 +2431,210 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             btn_row, text="Save Calibration", fg_color=FUTheme.PRIMARY_MAROON,
             hover_color=FUTheme.HOVER_MAROON, text_color=FUTheme.TEXT_WHITE, command=save, height=36
         ).pack(side="right", fill="x", expand=True, padx=(10, 0))
+
+    def _station_busy_for_calibration(self) -> bool:
+        station = getattr(self, "station", None)
+        return bool(
+            self.is_session_active
+            or self.is_auto_cycle_running
+            or self._scan_busy
+            or self._stopping
+            or getattr(self, "_setup_busy", False)
+            or (station is not None and getattr(station, "active", False))
+        )
+
+    def _refresh_pending_calibration_banner(self):
+        if not hasattr(self, "calibration_update_row"):
+            return
+        pending = getattr(self.sync_worker, "pending_calibration", None)
+        rev = pending.get("revision") if isinstance(pending, dict) and pending.get("status") == "PENDING" else None
+        visible = isinstance(rev, int) and rev != self._deferred_calibration_revision
+        busy = self._station_busy_for_calibration() if visible else False
+        sig = (visible, rev, busy)
+        if sig == getattr(self, "_last_cal_banner_sig", None):
+            return
+        self._last_cal_banner_sig = sig
+        if visible:
+            by = pending.get("requested_by") or "dashboard"
+            if busy:
+                self.calibration_update_label.configure(
+                    text=f"Upcoming calibration update (rev #{rev} from {by}) — finish sorting to review"
+                )
+                self.calibration_review_btn.configure(state="disabled")
+            else:
+                self.calibration_update_label.configure(
+                    text=f"Upcoming calibration update (rev #{rev} from {by}) is ready to review"
+                )
+                self.calibration_review_btn.configure(state="normal")
+            self.calibration_update_row.pack(fill="x", padx=12, pady=(0, 8))
+        else:
+            self.calibration_update_row.pack_forget()
+
+    def _defer_pending_calibration(self):
+        pending = getattr(self.sync_worker, "pending_calibration", None)
+        if isinstance(pending, dict) and isinstance(pending.get("revision"), int):
+            self._deferred_calibration_revision = pending["revision"]
+            self._log(f"[CALIBRATION] Deferred dashboard update rev #{pending['revision']} until later.")
+        self._refresh_pending_calibration_banner()
+
+    def _current_calibration_value(self, key: str) -> Any:
+        station = getattr(self, "station", None)
+        if station is not None and getattr(station, "settings", None) is not None:
+            if key == "sort_confidence":
+                return getattr(station.settings.detection, "sort_confidence", None)
+            if hasattr(station.settings.calibration, key):
+                return getattr(station.settings.calibration, key)
+        return getattr(self, key, None)
+
+    @_building_dialog
+    def open_calibration_update_dialog(self):
+        pending = getattr(self.sync_worker, "pending_calibration", None)
+        if not isinstance(pending, dict) or pending.get("status") != "PENDING":
+            return
+        if self._station_busy_for_calibration():
+            self._log("[BLOCKED] Stop or finish the active session before reviewing calibration.")
+            return
+        existing = getattr(self, "_calibration_update_dialog", None)
+        if existing is not None and existing.winfo_exists():
+            existing.lift()
+            return
+
+        rev = int(pending["revision"])
+        requested = dict(pending.get("requested") or {})
+        requested_by = pending.get("requested_by") or "Dashboard administrator"
+
+        dialog = ctk.CTkToplevel(self)
+        self._calibration_update_dialog = dialog
+        dialog.title(f"Calibration Update (Rev #{rev})")
+        dialog.geometry("680x540")
+        dialog.configure(fg_color=FUTheme.BG_LIGHT)
+        dialog.transient(self)
+        dialog.grab_set()
+        self._center_window(dialog, 680, 540)
+
+        card = ctk.CTkFrame(dialog, fg_color=FUTheme.PANEL_LIGHT, corner_radius=8, border_width=1, border_color=FUTheme.BORDER)
+        card.pack(fill="both", expand=True, padx=16, pady=16)
+
+        ctk.CTkLabel(
+            card, text=f"Upcoming Calibration Update (Rev #{rev})",
+            font=(FUTheme.FONT_FAMILY, 16, "bold"), text_color=FUTheme.TEXT_PRIMARY, anchor="w"
+        ).pack(fill="x", padx=20, pady=(16, 2))
+        ctk.CTkLabel(
+            card, text=f"Proposed by {requested_by}. Accepting updates local settings and requires Prepare station before sorting.",
+            font=(FUTheme.FONT_FAMILY, 13), text_color=FUTheme.TEXT_SECONDARY, anchor="w", wraplength=600, justify="left"
+        ).pack(fill="x", padx=20, pady=(0, 12))
+
+        labels = {
+            "conveyor_speed_cm_s": "Conveyor speed (cm/s)",
+            "conveyor_dist_cm": "Sensor to gate distance (cm)",
+            "servo_pulse_ms": "Servo pulse duration (ms)",
+            "holder_steps": "Holder spacing (steps)",
+            "sorter_steps": "Chamber to gate centre (steps)",
+            "gate_clearance_steps": "Gate clearance (steps)",
+            "speed_us": "STEP half-period (us)",
+            "settle_ms": "Capture settling time (ms)",
+            "hold_ms": "Result hold time (ms)",
+            "passage_ms": "Gate passage wait (ms)",
+            "neutral_angle": "Neutral angle (deg)",
+            "fertile_angle": "Fertile angle (deg)",
+            "infertile_angle": "Infertile angle (deg)",
+            "reject_lead_ms": "Reject sweep lead (ms)",
+            "reject_sweep_ms": "Reject sweep duration (ms)",
+            "sort_confidence": "Sort confidence threshold",
+        }
+
+        diff_frame = ctk.CTkScrollableFrame(card, fg_color=FUTheme.BG_LIGHT, border_width=1, border_color=FUTheme.BORDER)
+        diff_frame.pack(fill="both", expand=True, padx=20, pady=(0, 10))
+        for key, new_val in requested.items():
+            cur_val = self._current_calibration_value(key)
+            row = ctk.CTkFrame(diff_frame, fg_color="transparent")
+            row.pack(fill="x", padx=10, pady=4)
+            ctk.CTkLabel(
+                row, text=labels.get(key, key), font=(FUTheme.FONT_FAMILY, 13, "bold"),
+                text_color=FUTheme.TEXT_PRIMARY, anchor="w"
+            ).pack(side="left", fill="x", expand=True)
+            cur_txt = "—" if cur_val is None else str(cur_val)
+            ctk.CTkLabel(
+                row, text=f"{cur_txt}  ->  {new_val}", font=(FUTheme.FONT_FAMILY, 13),
+                text_color=FUTheme.PRIMARY_MAROON if cur_val != new_val else FUTheme.TEXT_MUTED, anchor="e"
+            ).pack(side="right")
+
+        reason_var = tk.StringVar(value="")
+        ctk.CTkLabel(
+            card, text="Reason if declining (optional):", font=(FUTheme.FONT_FAMILY, 12),
+            text_color=FUTheme.TEXT_MUTED, anchor="w"
+        ).pack(fill="x", padx=20)
+        reason_entry = ctk.CTkEntry(
+            card, textvariable=reason_var, placeholder_text="e.g. Hardware belt tuned locally",
+            fg_color=FUTheme.PANEL_LIGHT_ALT, text_color=FUTheme.TEXT_PRIMARY
+        )
+        reason_entry.pack(fill="x", padx=20, pady=(4, 10))
+
+        err_label = ctk.CTkLabel(card, text="", font=(FUTheme.FONT_FAMILY, 12), text_color=FUTheme.REJECT_RED, anchor="w")
+        err_label.pack(fill="x", padx=20)
+
+        btn_row = ctk.CTkFrame(card, fg_color="transparent")
+        btn_row.pack(fill="x", padx=20, pady=(6, 16))
+
+        def active_operator():
+            op = (getattr(self, "operator_name", "") or "").strip()
+            return None if not op or op == "Choose operator" else op
+
+        def on_decline():
+            reason = reason_var.get().strip() or None
+            if self.sync_worker:
+                self.sync_worker.submit_calibration_decision(
+                    rev, "DECLINED", operator_name=active_operator(), reason=reason
+                )
+            self._log(f"[CALIBRATION] Declined dashboard calibration update rev #{rev}.")
+            self._refresh_pending_calibration_banner()
+            self._animate_modal_close(dialog)
+
+        def on_later():
+            self._deferred_calibration_revision = rev
+            self._log(f"[CALIBRATION] Deferred calibration update rev #{rev}.")
+            self._refresh_pending_calibration_banner()
+            self._animate_modal_close(dialog)
+
+        def on_accept():
+            if self._station_busy_for_calibration():
+                err_label.configure(text="Finish or stop the active session before applying calibration.")
+                return
+            try:
+                applied = dict(requested)
+                if getattr(self, "station", None) is not None:
+                    applied = self.station.apply_calibration_update(requested)
+                if "conveyor_speed_cm_s" in requested and requested["conveyor_speed_cm_s"] is not None:
+                    self.conveyor_speed_cm_s = float(requested["conveyor_speed_cm_s"])
+                if "conveyor_dist_cm" in requested and requested["conveyor_dist_cm"] is not None:
+                    self.conveyor_dist_cm = float(requested["conveyor_dist_cm"])
+                if "servo_pulse_ms" in requested and requested["servo_pulse_ms"] is not None:
+                    self.servo_pulse_ms = int(requested["servo_pulse_ms"])
+                if self.sync_worker:
+                    self.sync_worker.submit_calibration_decision(
+                        rev, "ACCEPTED", operator_name=active_operator(), applied_calibration=applied
+                    )
+                self._log(f"[CALIBRATION] Accepted & saved update rev #{rev}. Run Prepare station before sorting.")
+                self._refresh_pending_calibration_banner()
+                self._animate_modal_close(dialog)
+            except Exception as exc:
+                err_label.configure(text=str(exc))
+
+        ctk.CTkButton(
+            btn_row, text="Decline", width=105, height=40,
+            fg_color="transparent", border_width=1, border_color=FUTheme.REJECT_RED,
+            text_color=FUTheme.REJECT_RED, hover_color=FUTheme.PANEL_ACCENT, command=on_decline
+        ).pack(side="left")
+        ctk.CTkButton(
+            btn_row, text="Later", width=95, height=40,
+            fg_color="transparent", border_width=1, border_color=FUTheme.BORDER_CONTROL,
+            text_color=FUTheme.TEXT_SECONDARY, hover_color=FUTheme.PANEL_ACCENT, command=on_later
+        ).pack(side="left", padx=(8, 0))
+        ctk.CTkButton(
+            btn_row, text="Accept & Apply", height=40,
+            fg_color=FUTheme.PRIMARY_MAROON, hover_color=FUTheme.HOVER_MAROON,
+            text_color=FUTheme.TEXT_WHITE, command=on_accept
+        ).pack(side="right", fill="x", expand=True, padx=(12, 0))
 
     def toggle_fullscreen(self, event=None):
         """Toggle borderless kiosk fullscreen for industrial touchscreens."""

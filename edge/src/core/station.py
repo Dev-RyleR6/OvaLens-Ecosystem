@@ -1,6 +1,7 @@
 """Application service shared by the operator UI and idle settings UI."""
 import threading
 import time
+from typing import Any, Dict
 import uuid
 from .settings import EdgeSettings, SettingsStore
 from .sorting_cycle import SortingCycle
@@ -193,6 +194,46 @@ class EdgeStation:
                 self.store.save(settings)
             self.settings_error = ""
             return report
+
+    def apply_calibration_update(self, requested: Dict[str, Any]) -> Dict[str, Any]:
+        """Validate and persist an operator-accepted calibration update when idle."""
+        with self._lock:
+            self.require_idle()
+            settings = EdgeSettings.from_dict(self.settings.snapshot())
+            int_fields = (
+                "holder_steps", "sorter_steps", "gate_clearance_steps", "speed_us",
+                "settle_ms", "hold_ms", "passage_ms", "neutral_angle",
+                "fertile_angle", "infertile_angle", "reject_lead_ms", "reject_sweep_ms",
+            )
+            for field in int_fields:
+                if field in requested and requested[field] is not None:
+                    setattr(settings.calibration, field, int(requested[field]))
+            if "sort_confidence" in requested and requested["sort_confidence"] is not None:
+                settings.detection.sort_confidence = float(requested["sort_confidence"])
+            settings.validate()
+            self.calibrated = False
+            self.settings = settings
+            self.store.save(settings)
+            self.settings_error = ""
+            applied = {
+                "holder_steps": settings.calibration.holder_steps,
+                "sorter_steps": settings.calibration.sorter_steps,
+                "gate_clearance_steps": settings.calibration.gate_clearance_steps,
+                "speed_us": settings.calibration.speed_us,
+                "settle_ms": settings.calibration.settle_ms,
+                "hold_ms": settings.calibration.hold_ms,
+                "passage_ms": settings.calibration.passage_ms,
+                "neutral_angle": settings.calibration.neutral_angle,
+                "fertile_angle": settings.calibration.fertile_angle,
+                "infertile_angle": settings.calibration.infertile_angle,
+                "reject_lead_ms": settings.calibration.reject_lead_ms,
+                "reject_sweep_ms": settings.calibration.reject_sweep_ms,
+                "sort_confidence": settings.detection.sort_confidence,
+            }
+            for legacy_key in ("conveyor_speed_cm_s", "conveyor_dist_cm", "servo_pulse_ms"):
+                if legacy_key in requested and requested[legacy_key] is not None:
+                    applied[legacy_key] = requested[legacy_key]
+            return applied
 
     def apply_camera_controls(self, camera_settings, save=False, live_preview=False):
         """Tune only the current camera; no serial commands or model reconfiguration."""

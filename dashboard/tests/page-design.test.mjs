@@ -192,14 +192,27 @@ test('finalizing hatch results preserves counts and scrolls within the viewport'
 test('dashboard routes share a unified page shell width and vertical spacing rhythm', async () => {
   const appSource = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8');
   assert.match(appSource, /<div key=\{location\.pathname\} className="batch-page-shell mx-auto min-w-0">/);
-  for (const name of ['OverviewPage', 'BatchesPage', 'ScanExplorerPage', 'AnalyticsPage', 'UsersPage', 'SettingsPage']) {
+  for (const name of ['OverviewPage', 'BatchesPage', 'ScanExplorerPage', 'AnalyticsPage', 'AuditLogsPage', 'UsersPage', 'SettingsPage']) {
     const pageSource = await readFile(new URL(`../src/pages/${name}.tsx`, import.meta.url), 'utf8');
     assert.match(pageSource, /className="[^"]*space-y-6[^"]*pb-8|className="[^"]*pb-8[^"]*space-y-6/, name);
   }
   const devicesCss = await readFile(new URL('../src/pages/DevicesPage.css', import.meta.url), 'utf8');
   assert.match(devicesCss, /\.sorter-devices\s*\{[^}]*gap:\s*1\.5rem;[^}]*padding-bottom:\s*2rem;/s);
-  for (const name of ['BatchesPage', 'ScanExplorerPage', 'UsersPage']) {
+  for (const name of ['BatchesPage', 'ScanExplorerPage', 'AuditLogsPage', 'UsersPage']) {
     const pageSource = await readFile(new URL(`../src/pages/${name}.tsx`, import.meta.url), 'utf8');
     assert.match(pageSource, /className="table-pagination"/, name);
   }
+});
+
+test('audit logs page follows operational shell, RBAC, and detail inspection standards', async () => {
+  const source = await readFile(new URL('../src/pages/AuditLogsPage.tsx', import.meta.url), 'utf8');
+  const appSource = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  const sidebarSource = await readFile(new URL('../src/components/Sidebar.tsx', import.meta.url), 'utf8');
+  assert.match(appSource, /path="\/logs"[\s\S]*?allowedRoles=\{\['ADMIN', 'MANAGER'\]\}/);
+  assert.match(sidebarSource, /to: '\/logs', label: 'Audit logs'/);
+  assert.match(source, /apiClient\.getAuditLogs\(/);
+  assert.match(source, /aria-pressed=\{viewMode === 'TABLE'\}/);
+  assert.match(source, /aria-pressed=\{viewMode === 'GRID'\}/);
+  assert.match(source, /role="region"[^>]*aria-label="Audit logs table, scroll horizontally on smaller screens"/);
+  assert.match(source, /<Sheet[\s\S]*?isOpen=\{selectedLog !== null\}/);
 });

@@ -7,11 +7,22 @@ import { DataUnavailableState } from '../components/ui/DataUnavailableState';
 import { EmptyState } from '../components/ui/EmptyState';
 import { useAuth } from '../context/AuthContext';
 import { deviceAvailability } from '../lib/deviceStatus';
-import type { Device } from '../types';
+import type { CalibrationSyncState, Device, EdgeCalibrationPatch } from '../types';
 import './DevicesPage.css';
 
 type Availability = ReturnType<typeof deviceAvailability>;
-type Calibration = { speed: number; distance: number; pulse: number };
+type Calibration = {
+  speed: number;
+  distance: number;
+  pulse: number;
+  speedUs: string;
+  settleMs: string;
+  holdMs: string;
+  fertileAngle: string;
+  infertileAngle: string;
+  neutralAngle: string;
+  sortConfidence: string;
+};
 type Feedback = { tone: 'success' | 'warning' | 'danger'; text: string };
 
 const stationStatus: Record<Availability, string> = {
@@ -41,11 +52,52 @@ function Fact({ label, children }: { label: string; children?: ReactNode }) {
 }
 
 function readCalibration(device: Device): Calibration {
+  const rig = device.telemetry?.iot_rig;
+  const model = device.telemetry?.ai_model;
   return {
     speed: device.conveyor_speed_cm_s,
     distance: device.conveyor_dist_cm,
     pulse: device.servo_pulse_ms,
+    speedUs: rig?.stepper_speed_us != null ? String(rig.stepper_speed_us) : '',
+    settleMs: rig?.settle_ms != null ? String(rig.settle_ms) : '',
+    holdMs: rig?.hold_ms != null ? String(rig.hold_ms) : '',
+    fertileAngle: rig?.fertile_angle != null ? String(rig.fertile_angle) : '',
+    infertileAngle: rig?.infertile_angle != null ? String(rig.infertile_angle) : '',
+    neutralAngle: rig?.neutral_angle != null ? String(rig.neutral_angle) : '',
+    sortConfidence: model?.sort_confidence != null ? String(model.sort_confidence) : '',
   };
+}
+
+function buildEdgeCalibrationPatch(calibration: Calibration): EdgeCalibrationPatch | undefined {
+  const patch: EdgeCalibrationPatch = {};
+  const addInt = (key: keyof EdgeCalibrationPatch, raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    const val = Number(trimmed);
+    if (Number.isInteger(val)) (patch as Record<string, number>)[key] = val;
+  };
+  addInt('speed_us', calibration.speedUs);
+  addInt('settle_ms', calibration.settleMs);
+  addInt('hold_ms', calibration.holdMs);
+  addInt('fertile_angle', calibration.fertileAngle);
+  addInt('infertile_angle', calibration.infertileAngle);
+  addInt('neutral_angle', calibration.neutralAngle);
+  if (calibration.sortConfidence.trim()) {
+    const sc = Number(calibration.sortConfidence.trim());
+    if (Number.isFinite(sc)) patch.sort_confidence = sc;
+  }
+  return Object.keys(patch).length > 0 ? patch : undefined;
+}
+
+function calibrationSyncBadge(sync?: CalibrationSyncState | null) {
+  if (!sync) return null;
+  if (sync.status === 'PENDING') {
+    return <span className="status-badge status-warning status-small">Pending on station (rev #{sync.revision})</span>;
+  }
+  if (sync.status === 'ACCEPTED') {
+    return <span className="status-badge status-success status-small">Applied on station (rev #{sync.revision})</span>;
+  }
+  return <span className="status-badge status-danger status-small">Declined on station (rev #{sync.revision})</span>;
 }
 
 function formatUptime(seconds?: number) {
@@ -261,6 +313,8 @@ export function DevicesPage() {
         conveyor_speed_cm_s: calibration.speed,
         conveyor_dist_cm: calibration.distance,
         servo_pulse_ms: calibration.pulse,
+        edge_calibration: buildEdgeCalibrationPatch(calibration),
+        stage_for_edge: true,
       });
       setDevices(previous => previous.map(device => device.device_id === deviceId
         ? {
@@ -268,12 +322,16 @@ export function DevicesPage() {
           conveyor_speed_cm_s: saved.conveyor_speed_cm_s,
           conveyor_dist_cm: saved.conveyor_dist_cm,
           servo_pulse_ms: saved.servo_pulse_ms,
+          calibration_sync: saved.calibration_sync ?? device.calibration_sync,
         }
         : device));
       setDrafts(previous => ({ ...previous, [deviceId]: undefined }));
       setSaveFeedback(previous => ({
         ...previous,
-        [deviceId]: { tone: 'success', text: 'Calibration record saved.' },
+        [deviceId]: {
+          tone: 'success',
+          text: `Calibration update rev #${saved.calibration_sync?.revision ?? 1} staged for the Edge operator to accept or decline.`,
+        },
       }));
     } catch {
       setSaveFeedback(previous => ({
@@ -313,7 +371,15 @@ export function DevicesPage() {
       calibration.speed !== storedCalibration.speed
       || calibration.distance !== storedCalibration.distance
       || calibration.pulse !== storedCalibration.pulse
+      || calibration.speedUs !== storedCalibration.speedUs
+      || calibration.settleMs !== storedCalibration.settleMs
+      || calibration.holdMs !== storedCalibration.holdMs
+      || calibration.fertileAngle !== storedCalibration.fertileAngle
+      || calibration.infertileAngle !== storedCalibration.infertileAngle
+      || calibration.neutralAngle !== storedCalibration.neutralAngle
+      || calibration.sortConfidence !== storedCalibration.sortConfidence
     );
+    const calSync = device.calibration_sync;
     const delay = calibration.speed > 0 ? Math.round(calibration.distance / calibration.speed * 1000) : undefined;
     const permissionId = 'sorter-calibration-permission';
     const telemetry = device.telemetry;
@@ -327,7 +393,7 @@ export function DevicesPage() {
     const saveResult = saveFeedback[id];
     const boardState = telemetry?.iot_rig?.board_state;
 
-    function updateCalibration(field: keyof Calibration, value: number) {
+    function updateCalibration<K extends keyof Calibration>(field: K, value: Calibration[K]) {
       setDrafts(previous => ({ ...previous, [id]: { ...(previous[id] ?? calibration), [field]: value } }));
       setSaveFeedback(previous => ({ ...previous, [id]: undefined }));
     }
@@ -490,10 +556,31 @@ export function DevicesPage() {
             <div className="sorter-section-bar">
               <div>
                 <h3 id="sorter-calibration-title">Conveyor calibration</h3>
-                <p className="sorter-muted">Saved to the backend record. Apply and test physical motion in the edge app.</p>
+                <p className="sorter-muted">Saved to the backend and staged as an upcoming update for the Edge operator to accept or decline when idle.</p>
               </div>
-              {hasUnsavedCalibration && <span className="status-badge status-warning status-small">Unsaved edits</span>}
+              <div className="flex flex-wrap items-center gap-2">
+                {hasUnsavedCalibration && <span className="status-badge status-warning status-small">Unsaved edits</span>}
+                {calibrationSyncBadge(calSync)}
+              </div>
             </div>
+
+            {calSync && (
+              <p
+                role="status"
+                className="sorter-feedback sorter-sync-notice"
+                data-tone={calSync.status === 'ACCEPTED' ? 'success' : calSync.status === 'DECLINED' ? 'danger' : 'warning'}
+              >
+                {calSync.status === 'PENDING' && (
+                  <>Update rev #{calSync.revision} staged by {calSync.requested_by || 'manager'} — awaiting local Edge operator approval when idle.</>
+                )}
+                {calSync.status === 'ACCEPTED' && (
+                  <>Update rev #{calSync.revision} accepted and applied on station by {calSync.responded_by || 'Edge operator'}{calSync.responded_at ? ` at ${new Date(calSync.responded_at).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}.</>
+                )}
+                {calSync.status === 'DECLINED' && (
+                  <>Update rev #{calSync.revision} declined by {calSync.responded_by || 'Edge operator'}{calSync.response_reason ? `: "${calSync.response_reason}"` : '.'} Station kept its local settings.</>
+                )}
+              </p>
+            )}
 
             <form className="sorter-calibration" onSubmit={event => {
               event.preventDefault();
@@ -561,6 +648,78 @@ export function DevicesPage() {
                 </label>
               </div>
 
+              <details className="sorter-hw-disclosure">
+                <summary>Station hardware &amp; sort threshold overrides (optional)</summary>
+                <div className="sorter-hw-grid">
+                  <div>
+                    <label htmlFor={`cal-speed-us-${id}`}>STEP half-period (µs, 200–5000)</label>
+                    <input
+                      id={`cal-speed-us-${id}`}
+                      type="number" min={200} max={5000} step={50}
+                      value={calibration.speedUs}
+                      disabled={!canCalibrate || savingDeviceId === id}
+                      aria-describedby={!canCalibrate ? permissionId : undefined}
+                      onChange={event => updateCalibration('speedUs', event.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor={`cal-settle-${id}`}>Capture settle (ms, 0–10000)</label>
+                    <input
+                      id={`cal-settle-${id}`}
+                      type="number" min={0} max={10000} step={50}
+                      value={calibration.settleMs}
+                      disabled={!canCalibrate || savingDeviceId === id}
+                      aria-describedby={!canCalibrate ? permissionId : undefined}
+                      onChange={event => updateCalibration('settleMs', event.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor={`cal-hold-${id}`}>Result hold (ms, 0–10000)</label>
+                    <input
+                      id={`cal-hold-${id}`}
+                      type="number" min={0} max={10000} step={50}
+                      value={calibration.holdMs}
+                      disabled={!canCalibrate || savingDeviceId === id}
+                      aria-describedby={!canCalibrate ? permissionId : undefined}
+                      onChange={event => updateCalibration('holdMs', event.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor={`cal-fertile-${id}`}>Fertile angle (0–180°)</label>
+                    <input
+                      id={`cal-fertile-${id}`}
+                      type="number" min={0} max={180} step={1}
+                      value={calibration.fertileAngle}
+                      disabled={!canCalibrate || savingDeviceId === id}
+                      aria-describedby={!canCalibrate ? permissionId : undefined}
+                      onChange={event => updateCalibration('fertileAngle', event.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor={`cal-infertile-${id}`}>Infertile angle (0–180°)</label>
+                    <input
+                      id={`cal-infertile-${id}`}
+                      type="number" min={0} max={180} step={1}
+                      value={calibration.infertileAngle}
+                      disabled={!canCalibrate || savingDeviceId === id}
+                      aria-describedby={!canCalibrate ? permissionId : undefined}
+                      onChange={event => updateCalibration('infertileAngle', event.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor={`cal-sort-conf-${id}`}>Sort confidence (0.70–0.99)</label>
+                    <input
+                      id={`cal-sort-conf-${id}`}
+                      type="number" min={0.70} max={0.99} step={0.01}
+                      value={calibration.sortConfidence}
+                      disabled={!canCalibrate || savingDeviceId === id}
+                      aria-describedby={!canCalibrate ? permissionId : undefined}
+                      onChange={event => updateCalibration('sortConfidence', event.target.value)}
+                    />
+                  </div>
+                </div>
+              </details>
+
               <div className="sorter-calibration-footer">
                 <div className="sorter-delay-readout">
                   <span>Estimated travel delay</span>
@@ -582,7 +741,7 @@ export function DevicesPage() {
                     </button>
                   )}
                   <button type="submit" className="primary-action" disabled={!canCalibrate || savingDeviceId !== null}>
-                    {savingDeviceId === id ? 'Saving…' : 'Save calibration record'}
+                    {savingDeviceId === id ? 'Sending…' : 'Save & send update to station'}
                   </button>
                 </div>
               </div>

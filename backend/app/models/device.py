@@ -27,6 +27,7 @@ class DeviceModel(Base):
     servo_pulse_ms = Column(Integer, nullable=False, default=250)
     edge_url = Column(String(255), nullable=True)
     telemetry = Column(JSON, nullable=True)
+    calibration_sync = Column(JSON, nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
     sessions = relationship("CandlingSessionModel", back_populates="device")

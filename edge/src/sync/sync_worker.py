@@ -47,6 +47,9 @@ class BackgroundSyncWorker:
         self.model_version = model_version
         self.device_status = "ONLINE"
         self.heartbeat_error = None
+        self.pending_calibration: Optional[Dict[str, Any]] = None
+        self._pending_calibration_decisions: List[Dict[str, Any]] = []
+        self._calibration_lock = threading.Lock()
         self._heartbeat_thread: Optional[threading.Thread] = None
 
     def start(self):
@@ -68,10 +71,81 @@ class BackgroundSyncWorker:
             self._send_heartbeat()
             self._stop_event.wait(15.0)
 
+    def _flush_calibration_decisions(self):
+        if not self.api_key or not self.device_id:
+            return
+        with self._calibration_lock:
+            queued = list(self._pending_calibration_decisions)
+        if not queued:
+            return
+        headers = {"Content-Type": "application/json", "X-API-Key": self.api_key}
+        url = f"{self.api_base_url}/api/v1/devices/{quote(self.device_id, safe='')}/calibration-decision"
+        remaining = []
+        for idx, item in enumerate(queued):
+            try:
+                resp = requests.post(url, json=item, headers=headers, timeout=3.0)
+                if resp.status_code in (200, 400, 404, 409):
+                    continue
+                remaining.append(item)
+            except requests.RequestException:
+                remaining.extend(queued[idx:])
+                break
+        with self._calibration_lock:
+            current = list(self._pending_calibration_decisions)
+            extra = [x for x in current if x not in queued]
+            self._pending_calibration_decisions = remaining + extra
+
+    def submit_calibration_decision(
+        self,
+        revision: int,
+        decision: str,
+        operator_name: Optional[str] = None,
+        reason: Optional[str] = None,
+        applied_calibration: Optional[Dict[str, Any]] = None,
+    ) -> bool:
+        """Report local operator Accept/Decline choice to backend, queueing on transient offline errors."""
+        payload: Dict[str, Any] = {
+            "revision": int(revision),
+            "decision": decision,
+        }
+        if operator_name:
+            payload["operator_name"] = operator_name
+        if reason:
+            payload["reason"] = reason
+        if applied_calibration is not None:
+            payload["applied_calibration"] = applied_calibration
+
+        with self._calibration_lock:
+            if (isinstance(self.pending_calibration, dict)
+                    and self.pending_calibration.get("revision") == int(revision)):
+                self.pending_calibration = None
+
+        if not self.api_key or not self.device_id:
+            with self._calibration_lock:
+                self._pending_calibration_decisions.append(payload)
+            return False
+
+        headers = {"Content-Type": "application/json", "X-API-Key": self.api_key}
+        url = f"{self.api_base_url}/api/v1/devices/{quote(self.device_id, safe='')}/calibration-decision"
+        try:
+            resp = requests.post(url, json=payload, headers=headers, timeout=3.0)
+            if resp.status_code == 200:
+                return True
+            if resp.status_code in (400, 404, 409):
+                return False
+            with self._calibration_lock:
+                self._pending_calibration_decisions.append(payload)
+            return False
+        except requests.RequestException:
+            with self._calibration_lock:
+                self._pending_calibration_decisions.append(payload)
+            return False
+
     def _send_heartbeat(self):
         if not self.api_key or not self.device_id:
             self.heartbeat_error = "Device heartbeat requires API_KEY and DEVICE_ID."
             return
+        self._flush_calibration_decisions()
         headers = {"X-API-Key": self.api_key}
         url = f"{self.api_base_url}/api/v1/devices/{quote(self.device_id, safe='')}/heartbeat"
         telemetry = {}
@@ -109,6 +183,18 @@ class BackgroundSyncWorker:
                 registration.raise_for_status()
                 response = requests.post(url, json=payload, headers=headers, timeout=3.0)
             response.raise_for_status()
+            body = response.json() if hasattr(response, "json") else None
+            if isinstance(body, dict):
+                sync_state = body.get("calibration_sync")
+                with self._calibration_lock:
+                    queued_revs = {item.get("revision") for item in self._pending_calibration_decisions}
+                    if (isinstance(sync_state, dict)
+                            and sync_state.get("status") == "PENDING"
+                            and isinstance(sync_state.get("revision"), int)
+                            and sync_state.get("revision") not in queued_revs):
+                        self.pending_calibration = sync_state
+                    else:
+                        self.pending_calibration = None
             self.heartbeat_error = None
         except requests.RequestException as exc:
             self.heartbeat_error = f"Device heartbeat failed: {type(exc).__name__}."

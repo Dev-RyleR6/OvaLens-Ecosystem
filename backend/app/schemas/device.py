@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, Literal
 from pydantic import BaseModel, Field, ConfigDict
 from app.models.device import DeviceStatus
 
@@ -26,12 +26,42 @@ class DeviceHeartbeat(BaseModel):
     telemetry: Optional[Dict[str, Any]] = None
 
 
+class EdgeCalibrationPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    holder_steps: Optional[int] = Field(None, ge=10, le=100000)
+    sorter_steps: Optional[int] = Field(None, ge=1, le=1000000)
+    gate_clearance_steps: Optional[int] = Field(None, ge=1, le=50000)
+    speed_us: Optional[int] = Field(None, ge=200, le=5000)
+    settle_ms: Optional[int] = Field(None, ge=0, le=10000)
+    hold_ms: Optional[int] = Field(None, ge=0, le=10000)
+    passage_ms: Optional[int] = Field(None, ge=0, le=10000)
+    neutral_angle: Optional[int] = Field(None, ge=0, le=180)
+    fertile_angle: Optional[int] = Field(None, ge=0, le=180)
+    infertile_angle: Optional[int] = Field(None, ge=0, le=180)
+    reject_lead_ms: Optional[int] = Field(None, ge=-500, le=1500)
+    reject_sweep_ms: Optional[int] = Field(None, ge=80, le=1000)
+    sort_confidence: Optional[float] = Field(None, ge=0.70, le=0.99, allow_inf_nan=False)
+
+
 class DeviceCalibrationUpdate(BaseModel):
     model_config = ConfigDict(from_attributes=True, extra="forbid")
 
     conveyor_speed_cm_s: float = Field(..., gt=0, le=100, allow_inf_nan=False)
     conveyor_dist_cm: float = Field(..., gt=0, le=999, allow_inf_nan=False)
     servo_pulse_ms: int = Field(..., ge=1, le=60000)
+    edge_calibration: Optional[EdgeCalibrationPatch] = None
+    stage_for_edge: bool = True
+
+
+class CalibrationDecisionPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    revision: int = Field(..., ge=1)
+    decision: Literal["ACCEPTED", "DECLINED"]
+    operator_name: Optional[str] = Field(None, max_length=128)
+    reason: Optional[str] = Field(None, max_length=255)
+    applied_calibration: Optional[Dict[str, Any]] = None
 
 
 class DeviceResponse(BaseModel):
@@ -49,4 +79,5 @@ class DeviceResponse(BaseModel):
     servo_pulse_ms: int
     edge_url: Optional[str] = None
     telemetry: Optional[Dict[str, Any]] = None
+    calibration_sync: Optional[Dict[str, Any]] = None
     created_at: datetime
