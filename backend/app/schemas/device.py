@@ -47,9 +47,9 @@ class EdgeCalibrationPatch(BaseModel):
 class DeviceCalibrationUpdate(BaseModel):
     model_config = ConfigDict(from_attributes=True, extra="forbid")
 
-    conveyor_speed_cm_s: float = Field(..., gt=0, le=100, allow_inf_nan=False)
-    conveyor_dist_cm: float = Field(..., gt=0, le=999, allow_inf_nan=False)
-    servo_pulse_ms: int = Field(..., ge=1, le=60000)
+    conveyor_speed_cm_s: Optional[float] = Field(None, gt=0, le=100, allow_inf_nan=False)
+    conveyor_dist_cm: Optional[float] = Field(None, gt=0, le=999, allow_inf_nan=False)
+    servo_pulse_ms: Optional[int] = Field(None, ge=1, le=60000)
     edge_calibration: Optional[EdgeCalibrationPatch] = None
     stage_for_edge: bool = True
 

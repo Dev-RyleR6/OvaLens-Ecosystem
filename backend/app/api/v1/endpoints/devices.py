@@ -177,20 +177,30 @@ def update_device_calibration(
     device = db.query(DeviceModel).filter(DeviceModel.device_id == device_id).with_for_update().first()
     if not device:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found.")
-    device.conveyor_speed_cm_s = payload.conveyor_speed_cm_s
-    device.conveyor_dist_cm = payload.conveyor_dist_cm
-    device.servo_pulse_ms = payload.servo_pulse_ms
+    if payload.conveyor_speed_cm_s is not None:
+        device.conveyor_speed_cm_s = payload.conveyor_speed_cm_s
+    if payload.conveyor_dist_cm is not None:
+        device.conveyor_dist_cm = payload.conveyor_dist_cm
+    if payload.servo_pulse_ms is not None:
+        device.servo_pulse_ms = payload.servo_pulse_ms
 
     if payload.stage_for_edge:
         existing_sync = dict(device.calibration_sync or {})
         next_revision = int(existing_sync.get("revision") or 0) + 1
-        requested = {
-            "conveyor_speed_cm_s": float(payload.conveyor_speed_cm_s),
-            "conveyor_dist_cm": float(payload.conveyor_dist_cm),
-            "servo_pulse_ms": int(payload.servo_pulse_ms),
-        }
+        requested: Dict[str, Any] = {}
+        if payload.conveyor_speed_cm_s is not None:
+            requested["conveyor_speed_cm_s"] = float(payload.conveyor_speed_cm_s)
+        if payload.conveyor_dist_cm is not None:
+            requested["conveyor_dist_cm"] = float(payload.conveyor_dist_cm)
+        if payload.servo_pulse_ms is not None:
+            requested["servo_pulse_ms"] = int(payload.servo_pulse_ms)
         if payload.edge_calibration is not None:
             requested.update(payload.edge_calibration.model_dump(exclude_none=True))
+        if not requested:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Provide at least one calibration parameter to stage.",
+            )
 
         device.calibration_sync = {
             "revision": next_revision,

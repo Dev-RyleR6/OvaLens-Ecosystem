@@ -1552,6 +1552,17 @@ def test_staged_calibration_update_accept_and_decline():
         assert accepted.status_code == 200
         assert accepted.json()["calibration_sync"]["status"] == "ACCEPTED"
         assert accepted.json()["calibration_sync"]["responded_by"] == "Clarissa Lim"
+
+        # 6. Staging only hardware/sort fields omits legacy cm/s keys and rejects empty payload
+        empty = client.patch(f"/api/v1/devices/{device_id}", headers=admin_headers, json={})
+        assert empty.status_code == 422
+        hw_only = client.patch(f"/api/v1/devices/{device_id}", headers=admin_headers, json={
+            "edge_calibration": {"neutral_angle": 90, "speed_us": 2600},
+            "stage_for_edge": True,
+        })
+        assert hw_only.status_code == 200
+        hw_req = hw_only.json()["calibration_sync"]["requested"]
+        assert hw_req == {"neutral_angle": 90, "speed_us": 2600}
     finally:
         with SessionLocal() as db:
             db.query(AuditLogModel).filter(AuditLogModel.entity_id == device_id).delete(synchronize_session=False)
