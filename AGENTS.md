@@ -240,6 +240,9 @@ All AI agents (including Codex, subagents, and human contributors) operating wit
      7. Stages all changes and creates a standardized Conventional Git commit.
 4. **New Feature Protocol**:
    - If developing a new capability or endpoint not yet cataloged, first register it under `4. Backlog for Potential New Features` in [`PROJECT_PLAN.md`](file:///d:/Ryle_Gabotero/side_projects/Capstone/PROJECT_PLAN.md), then claim and complete it using the `--task` flag.
+5. **Automatic Commit Per Verified Feature (No Prompt Needed)**:
+   - Immediately after every completed and verified feature or fix, stage only the files belonging to that task (`git add <files>`) and create a Conventional Commit on the active branch without waiting for the user to ask "commit".
+   - If using `scripts/verify_and_commit.py` after running targeted checks, pass `--staged-only` to avoid staging unrelated workspace files. Do not run `git push` unless explicitly requested.
 
 ---
 
