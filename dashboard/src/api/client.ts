@@ -282,7 +282,10 @@ export const apiClient = {
   },
 
   // Reports
-  downloadCSVUrl: (batchId: string) => `/api/v1/reports/batch/${batchId}/csv`,
+  downloadBatchCSV: async (batchId: string): Promise<Blob> => {
+    const res = await api.get<Blob>(`/reports/batch/${encodeURIComponent(batchId)}/csv`, { responseType: 'blob' });
+    return res.data;
+  },
 };
 
 export default apiClient;

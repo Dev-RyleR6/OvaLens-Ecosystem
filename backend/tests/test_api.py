@@ -600,15 +600,37 @@ def test_analytics_economic_yield():
 
 
 def test_pdf_and_csv_reports():
-    # Test CSV
-    csv_resp = client.get("/api/v1/reports/batch/BATCH-2026-08-KAY-01/csv")
-    assert csv_resp.status_code == 200
-    assert "Scan ID,Batch ID" in csv_resp.text
+    from datetime import datetime, timezone
+    from uuid import uuid4
 
-    # Test PDF
-    pdf_resp = client.get("/api/v1/reports/batch/BATCH-2026-08-KAY-01/pdf")
-    assert pdf_resp.status_code == 200
-    assert pdf_resp.headers["content-type"] == "application/pdf"
+    login = client.post("/api/v1/auth/login", json={"email": "admin@ovalens.fu.edu.ph", "password": "Admin@123"})
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    batch_code = f"BATCH-RPT-{uuid4().hex[:8].upper()}"
+
+    created = client.post("/api/v1/batches", headers=headers, json={
+        "batch_code": batch_code,
+        "breed": "KAYUMANGGI",
+        "incubator_id": "INC-RPT-1",
+        "initial_egg_count": 20,
+        "set_date": datetime.now(timezone.utc).isoformat(),
+    })
+    assert created.status_code == 200
+    batch_id = created.json()["batch_id"]
+    try:
+        assert client.get(f"/api/v1/reports/batch/{batch_id}/csv").status_code == 401
+        assert client.get(f"/api/v1/reports/batch/{batch_id}/pdf").status_code == 401
+
+        # Test CSV
+        csv_resp = client.get(f"/api/v1/reports/batch/{batch_id}/csv", headers=headers)
+        assert csv_resp.status_code == 200
+        assert "Scan ID,Batch ID" in csv_resp.text
+
+        # Test PDF
+        pdf_resp = client.get(f"/api/v1/reports/batch/{batch_id}/pdf", headers=headers)
+        assert pdf_resp.status_code == 200
+        assert pdf_resp.headers["content-type"] == "application/pdf"
+    finally:
+        client.delete(f"/api/v1/batches/{batch_id}", headers=headers)
 
 
 def test_settings_endpoint():
