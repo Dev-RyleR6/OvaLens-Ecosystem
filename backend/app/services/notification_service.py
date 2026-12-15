@@ -217,6 +217,12 @@ class NotificationService:
 
     @staticmethod
     def mark_read(db: Session, user_id: UUID, notification_key: str) -> int:
+        if notification_key.startswith("review:pending:"):
+            db.query(NotificationReadModel).filter(
+                NotificationReadModel.user_id == user_id,
+                NotificationReadModel.notification_key.like("review:pending:%"),
+                NotificationReadModel.notification_key != notification_key,
+            ).delete(synchronize_session=False)
         stmt = (
             pg_insert(NotificationReadModel)
             .values(user_id=user_id, notification_key=notification_key)
@@ -231,8 +237,17 @@ class NotificationService:
         now = datetime.now(timezone.utc)
         items = NotificationService._build_items(db, now)
         if not items:
+            db.query(NotificationReadModel).filter(
+                NotificationReadModel.user_id == user_id
+            ).delete(synchronize_session=False)
+            db.commit()
             return 0
-        rows = [{"user_id": user_id, "notification_key": item.notification_id} for item in items]
+        active_keys = [item.notification_id for item in items]
+        db.query(NotificationReadModel).filter(
+            NotificationReadModel.user_id == user_id,
+            ~NotificationReadModel.notification_key.in_(active_keys),
+        ).delete(synchronize_session=False)
+        rows = [{"user_id": user_id, "notification_key": key} for key in active_keys]
         stmt = (
             pg_insert(NotificationReadModel)
             .values(rows)

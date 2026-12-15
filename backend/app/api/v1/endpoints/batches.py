@@ -1,6 +1,6 @@
 from typing import List, Optional
 from fastapi import APIRouter, Depends, Query, status
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.batch import DuckBreed, BatchStatus, BatchModel
@@ -26,15 +26,20 @@ def list_batches(
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db)
 ):
-    batches = BatchService.list_batches(db, status=status, breed=breed, limit=limit, offset=offset)
-    return [BatchService.get_batch_summary(db, b.batch_id) for b in batches]
+    return BatchService.list_batch_summaries(db, status=status, breed=breed, limit=limit, offset=offset)
 
 
 @router.get("/active", response_model=List[BatchResponse], summary="List active incubation batches for Edge selection")
-def list_active_batches(db: Session = Depends(get_db)):
-    batches = db.query(BatchModel).filter(
-        BatchModel.status.in_([BatchStatus.INCUBATING, BatchStatus.CANDLING_DUE])
-    ).all()
+def list_active_batches(
+    include_ids: Optional[List[str]] = Query(None),
+    db: Session = Depends(get_db),
+):
+    filters = [BatchModel.status.in_([BatchStatus.INCUBATING, BatchStatus.CANDLING_DUE])]
+    if include_ids:
+        clean_ids = [bid.strip() for bid in include_ids if bid and bid.strip()]
+        if clean_ids:
+            filters.append(BatchModel.batch_id.in_(clean_ids[:100]))
+    batches = db.query(BatchModel).filter(or_(*filters)).all()
     if not batches:
         return []
     counts = {

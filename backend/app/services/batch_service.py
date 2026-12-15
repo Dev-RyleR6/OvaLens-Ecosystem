@@ -1,16 +1,18 @@
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple, Dict, Any
 from uuid import UUID
 from sqlalchemy.orm import Session
-from sqlalchemy import func, desc
+from sqlalchemy import func, desc, or_, case
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 
 from app.models.batch import BatchModel, BatchStage, BatchStatus, DuckBreed
 from app.models.session import CandlingSessionModel, CandlingStage
 from app.models.scan import EggScanModel, FertilityClass
 from app.models.settings import HatcherySettingsModel
 from app.models.audit import AuditLogModel
-from app.services.scan_metrics import scan_totals
+from app.services.scan_metrics import scan_totals, review_condition
 from app.core.session_metrics import session_metrics, total_scan_duration_seconds
 from app.schemas.batch import (
     BatchCreate, BatchUpdate, BatchSummaryResponse,
@@ -67,18 +69,23 @@ class BatchService:
 
     @staticmethod
     def create_batch(db: Session, payload: BatchCreate, user_id: Optional[UUID] = None) -> BatchModel:
-        # Check uniqueness of batch_code
-        existing = db.query(BatchModel).filter(BatchModel.batch_code == payload.batch_code).first()
+        code = payload.batch_code.strip()
+        batch_id = code.upper().replace(" ", "-")
+        # Guard both normalized batch_code and derived batch_id against case/delimiter collisions.
+        existing = (
+            db.query(BatchModel)
+            .filter(or_(func.lower(BatchModel.batch_code) == code.lower(), BatchModel.batch_id == batch_id))
+            .first()
+        )
         if existing:
-            raise DuplicateEntityException(f"Batch with code '{payload.batch_code}' already exists.")
+            raise DuplicateEntityException(f"Batch with code '{code}' already exists.")
 
         # Duck egg incubation is precisely 28 days
         target_hatch = payload.set_date + timedelta(days=28)
-        batch_id = payload.batch_code.upper().replace(" ", "-")
 
         batch = BatchModel(
             batch_id=batch_id,
-            batch_code=payload.batch_code,
+            batch_code=code,
             breed=payload.breed,
             incubator_id=payload.incubator_id,
             initial_egg_count=payload.initial_egg_count,
@@ -90,7 +97,11 @@ class BatchService:
             created_by=user_id
         )
         db.add(batch)
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise DuplicateEntityException(f"Batch with code '{code}' already exists.")
         db.refresh(batch)
         return batch
 
@@ -117,6 +128,77 @@ class BatchService:
         return query.order_by(desc(BatchModel.set_date), BatchModel.batch_id).offset(offset).limit(limit).all()
 
     @staticmethod
+    def list_batch_summaries(
+        db: Session,
+        status: Optional[BatchStatus] = None,
+        breed: Optional[DuckBreed] = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> List[BatchSummaryResponse]:
+        batches = BatchService.list_batches(db, status=status, breed=breed, limit=limit, offset=offset)
+        if not batches:
+            return []
+
+        batch_ids = [b.batch_id for b in batches]
+        review = review_condition()
+        scan_rows = (
+            db.query(
+                EggScanModel.batch_id.label("batch_id"),
+                func.count(EggScanModel.scan_id).label("scanned"),
+                func.coalesce(func.sum(case((EggScanModel.final_class == FertilityClass.FERTILE, 1), else_=0)), 0).label("fertile"),
+                func.coalesce(func.sum(case((EggScanModel.final_class == FertilityClass.INFERTILE, 1), else_=0)), 0).label("infertile"),
+                func.coalesce(func.sum(case((review, 1), else_=0)), 0).label("manual_review"),
+            )
+            .filter(EggScanModel.batch_id.in_(batch_ids))
+            .group_by(EggScanModel.batch_id)
+            .all()
+        )
+        totals_by_batch = {row.batch_id: row for row in scan_rows}
+
+        sessions_by_batch: Dict[str, List[CandlingSessionModel]] = defaultdict(list)
+        for sess in db.query(CandlingSessionModel).filter(CandlingSessionModel.batch_id.in_(batch_ids)).all():
+            sessions_by_batch[sess.batch_id].append(sess)
+
+        summaries: List[BatchSummaryResponse] = []
+        for batch in batches:
+            row = totals_by_batch.get(batch.batch_id)
+            total_scanned = int(row.scanned or 0) if row else 0
+            fertile = int(row.fertile or 0) if row else 0
+            infertile = int(row.infertile or 0) if row else 0
+            manual_review = int(row.manual_review or 0) if row else 0
+            fertility_rate = (fertile / total_scanned * 100.0) if total_scanned > 0 else 0.0
+            hatchability_rate = (batch.hatched_count / batch.initial_egg_count * 100.0) if batch.initial_egg_count > 0 else 0.0
+            elapsed, alert = BatchService._compute_milestone(batch.set_date, batch.current_stage)
+            scan_duration = total_scan_duration_seconds(sessions_by_batch.get(batch.batch_id, []))
+            summaries.append(
+                BatchSummaryResponse(
+                    batch_id=batch.batch_id,
+                    batch_code=batch.batch_code,
+                    breed=batch.breed,
+                    incubator_id=batch.incubator_id,
+                    initial_egg_count=batch.initial_egg_count,
+                    set_date=batch.set_date,
+                    target_hatch_date=batch.target_hatch_date,
+                    current_stage=batch.current_stage,
+                    status=batch.status,
+                    hatched_count=batch.hatched_count,
+                    unhatched_count=batch.unhatched_count,
+                    total_scanned=total_scanned,
+                    fertile_count=fertile,
+                    infertile_count=infertile,
+                    manual_review_count=manual_review,
+                    fertility_rate=round(fertility_rate, 2),
+                    hatchability_rate=round(hatchability_rate, 2),
+                    total_scan_duration_seconds=scan_duration,
+                    notes=batch.notes,
+                    elapsed_days=elapsed,
+                    milestone_alert=alert,
+                    candling_status=BatchService.candling_status(batch.current_stage, total_scanned),
+                )
+            )
+        return summaries
+
+    @staticmethod
     def update_batch(db: Session, batch_id: str, payload: BatchUpdate) -> BatchModel:
         batch = BatchService.get_batch(db, batch_id)
         if payload.incubator_id is not None:
@@ -126,11 +208,17 @@ class BatchService:
         if payload.status is not None:
             batch.status = payload.status
         if payload.hatched_count is not None:
+            if payload.hatched_count < 0 or payload.hatched_count > batch.initial_egg_count:
+                raise InvalidBatchStateTransitionException("Hatched count must be between 0 and initial egg count.")
             batch.hatched_count = payload.hatched_count
-            if batch.hatched_count > batch.initial_egg_count:
-                raise InvalidBatchStateTransitionException("Hatched count cannot exceed initial egg count.")
         if payload.unhatched_count is not None:
+            if payload.unhatched_count < 0:
+                raise InvalidBatchStateTransitionException("Unhatched count cannot be negative.")
             batch.unhatched_count = payload.unhatched_count
+        if batch.hatched_count + batch.unhatched_count > batch.initial_egg_count:
+            raise InvalidBatchStateTransitionException(
+                "Hatched and unhatched counts combined cannot exceed initial egg count."
+            )
 
         db.commit()
         db.refresh(batch)
@@ -205,6 +293,22 @@ class BatchService:
     @staticmethod
     def delete_batch(db: Session, batch_id: str) -> bool:
         batch = BatchService.get_batch(db, batch_id)
+        has_sessions = (
+            db.query(CandlingSessionModel.session_id)
+            .filter(CandlingSessionModel.batch_id == batch_id)
+            .first()
+            is not None
+        )
+        has_scans = (
+            db.query(EggScanModel.scan_id)
+            .filter(EggScanModel.batch_id == batch_id)
+            .first()
+            is not None
+        )
+        if has_sessions or has_scans:
+            raise InvalidBatchStateTransitionException(
+                f"Cannot delete batch '{batch_id}' because candling history exists; archive it instead."
+            )
         db.delete(batch)
         db.commit()
         return True

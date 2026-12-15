@@ -8,56 +8,125 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 
+def _add_constraint_if_missing(conn, table: str, name: str, clause: str) -> None:
+    conn.execute(
+        text(
+            f"""
+            DO $$
+            BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = :constraint_name
+                ) THEN
+                    EXECUTE 'ALTER TABLE {table} ADD CONSTRAINT ' || quote_ident(:constraint_name) || ' {clause}';
+                END IF;
+            END $$;
+            """
+        ),
+        {"constraint_name": name},
+    )
+
+
 def run_migrations(engine: Engine) -> None:
-    """Run idempotent schema updates on startup."""
+    """Run idempotent schema updates on startup under an advisory lock."""
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
-        conn.execute(text("ALTER TABLE candling_sessions ADD COLUMN IF NOT EXISTS operator_id UUID REFERENCES users(user_id) ON DELETE SET NULL;"))
-        # 1. Update routingaction enum to include MANUAL_REVIEW if not present
+        conn.execute(text("SELECT pg_advisory_lock(842901);"))
         try:
-            conn.execute(text("ALTER TYPE routingaction ADD VALUE IF NOT EXISTS 'MANUAL_REVIEW';"))
-        except Exception:
-            pass
+            conn.execute(text("ALTER TABLE candling_sessions ADD COLUMN IF NOT EXISTS operator_id UUID REFERENCES users(user_id) ON DELETE SET NULL;"))
+            # 1. Update routingaction enum to include MANUAL_REVIEW if not present
+            enum_exists = conn.execute(
+                text(
+                    """
+                    SELECT 1 FROM pg_enum e
+                    JOIN pg_type t ON e.enumtypid = t.oid
+                    WHERE t.typname = 'routingaction' AND e.enumlabel = 'MANUAL_REVIEW';
+                    """
+                )
+            ).scalar()
+            if not enum_exists:
+                conn.execute(text("ALTER TYPE routingaction ADD VALUE IF NOT EXISTS 'MANUAL_REVIEW';"))
 
-        # 2. Add manual_review_count to candling_sessions
-        conn.execute(text(
-            "ALTER TABLE candling_sessions ADD COLUMN IF NOT EXISTS manual_review_count INTEGER DEFAULT 0 NOT NULL;"
-        ))
+            # 2. Add manual_review_count to candling_sessions
+            conn.execute(text(
+                "ALTER TABLE candling_sessions ADD COLUMN IF NOT EXISTS manual_review_count INTEGER DEFAULT 0 NOT NULL;"
+            ))
 
-        # 3. Add override and physical tracking columns to egg_scans
-        conn.execute(text(
-            "ALTER TABLE egg_scans ADD COLUMN IF NOT EXISTS is_overridden BOOLEAN DEFAULT FALSE NOT NULL;"
-        ))
-        conn.execute(text(
-            "ALTER TABLE egg_scans ADD COLUMN IF NOT EXISTS override_reason TEXT;"
-        ))
-        conn.execute(text(
-            "ALTER TABLE egg_scans ADD COLUMN IF NOT EXISTS overridden_at TIMESTAMP WITH TIME ZONE;"
-        ))
-        conn.execute(text(
-            "ALTER TABLE egg_scans ADD COLUMN IF NOT EXISTS cradle_index INTEGER;"
-        ))
-        conn.execute(text(
-            "ALTER TABLE egg_scans ADD COLUMN IF NOT EXISTS aspect_ratio NUMERIC(4, 2);"
-        ))
-        conn.execute(text(
-            "ALTER TABLE egg_scans ADD COLUMN IF NOT EXISTS vascular_index NUMERIC(5, 3);"
-        ))
+            # 3. Add override and physical tracking columns to egg_scans
+            conn.execute(text(
+                "ALTER TABLE egg_scans ADD COLUMN IF NOT EXISTS is_overridden BOOLEAN DEFAULT FALSE NOT NULL;"
+            ))
+            conn.execute(text(
+                "ALTER TABLE egg_scans ADD COLUMN IF NOT EXISTS override_reason TEXT;"
+            ))
+            conn.execute(text(
+                "ALTER TABLE egg_scans ADD COLUMN IF NOT EXISTS overridden_at TIMESTAMP WITH TIME ZONE;"
+            ))
+            conn.execute(text(
+                "ALTER TABLE egg_scans ADD COLUMN IF NOT EXISTS cradle_index INTEGER;"
+            ))
+            conn.execute(text(
+                "ALTER TABLE egg_scans ADD COLUMN IF NOT EXISTS aspect_ratio NUMERIC(4, 2);"
+            ))
+            conn.execute(text(
+                "ALTER TABLE egg_scans ADD COLUMN IF NOT EXISTS vascular_index NUMERIC(5, 3);"
+            ))
 
-        # 4. Add edge_url, telemetry, and calibration_sync columns to devices
-        conn.execute(text(
-            "ALTER TABLE devices ADD COLUMN IF NOT EXISTS edge_url VARCHAR(255);"
-        ))
-        conn.execute(text(
-            "ALTER TABLE devices ADD COLUMN IF NOT EXISTS telemetry JSON;"
-        ))
-        conn.execute(text(
-            "ALTER TABLE devices ADD COLUMN IF NOT EXISTS calibration_sync JSON;"
-        ))
+            # 4. Add edge_url, telemetry, and calibration_sync columns to devices
+            conn.execute(text(
+                "ALTER TABLE devices ADD COLUMN IF NOT EXISTS edge_url VARCHAR(255);"
+            ))
+            conn.execute(text(
+                "ALTER TABLE devices ADD COLUMN IF NOT EXISTS telemetry JSON;"
+            ))
+            conn.execute(text(
+                "ALTER TABLE devices ADD COLUMN IF NOT EXISTS calibration_sync JSON;"
+            ))
 
-        # 5. Indexes for fast query filtering
-        conn.execute(text(
-            "CREATE INDEX IF NOT EXISTS idx_scans_routing_action ON egg_scans(routing_action);"
-        ))
-        conn.execute(text(
-            "CREATE INDEX IF NOT EXISTS idx_scans_is_overridden ON egg_scans(is_overridden);"
-        ))
+            # 5. Singleton key & invariants on hatchery_settings, batches, and egg_scans
+            conn.execute(text(
+                "ALTER TABLE hatchery_settings ADD COLUMN IF NOT EXISTS singleton_key INTEGER DEFAULT 1 NOT NULL;"
+            ))
+            # Retain only the newest row if duplicate settings rows existed from an earlier race.
+            conn.execute(text(
+                """
+                DELETE FROM hatchery_settings
+                WHERE setting_id NOT IN (
+                    SELECT setting_id FROM hatchery_settings
+                    ORDER BY updated_at DESC NULLS LAST, setting_id ASC
+                    LIMIT 1
+                );
+                """
+            ))
+            conn.execute(text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_hatchery_settings_singleton ON hatchery_settings(singleton_key);"
+            ))
+            _add_constraint_if_missing(conn, "hatchery_settings", "ck_settings_singleton", "CHECK (singleton_key = 1)")
+            _add_constraint_if_missing(
+                conn,
+                "hatchery_settings",
+                "ck_settings_economic_nonnegative",
+                "CHECK (penoy_unit_price_php >= 0 AND duckling_unit_price_php >= 0 AND electricity_kwh_rate_php >= 0 AND kwh_saved_per_culled_egg >= 0)",
+            )
+            _add_constraint_if_missing(conn, "hatchery_settings", "ck_settings_conf_range", "CHECK (confidence_threshold >= 0 AND confidence_threshold <= 1)")
+            _add_constraint_if_missing(conn, "hatchery_settings", "ck_settings_conveyor_positive", "CHECK (conveyor_speed_cm_s > 0 AND conveyor_distance_cm > 0)")
+
+            _add_constraint_if_missing(conn, "batches", "ck_batches_initial_positive", "CHECK (initial_egg_count > 0)")
+            _add_constraint_if_missing(conn, "batches", "ck_batches_hatch_nonnegative", "CHECK (hatched_count >= 0 AND unhatched_count >= 0)")
+            _add_constraint_if_missing(conn, "batches", "ck_batches_hatch_sum_bound", "CHECK (hatched_count + unhatched_count <= initial_egg_count)")
+
+            _add_constraint_if_missing(conn, "egg_scans", "ck_scans_confidence_range", "CHECK (confidence >= 0 AND confidence <= 1)")
+            _add_constraint_if_missing(conn, "egg_scans", "ck_scans_inference_nonnegative", "CHECK (inference_ms >= 0)")
+            _add_constraint_if_missing(conn, "egg_scans", "ck_scans_sequence_positive", "CHECK (sequence_number >= 1)")
+
+            # 6. Indexes for fast query filtering
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_scans_routing_action ON egg_scans(routing_action);"
+            ))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_scans_is_overridden ON egg_scans(is_overridden);"
+            ))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_scans_session_seq ON egg_scans(session_id, sequence_number);"
+            ))
+        finally:
+            conn.execute(text("SELECT pg_advisory_unlock(842901);"))

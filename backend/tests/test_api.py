@@ -1557,3 +1557,191 @@ def test_staged_calibration_update_accept_and_decline():
             db.query(AuditLogModel).filter(AuditLogModel.entity_id == device_id).delete(synchronize_session=False)
             db.query(DeviceModel).filter(DeviceModel.device_id == device_id).delete(synchronize_session=False)
             db.commit()
+
+
+def test_database_integrity_and_multisession_sync_constraints():
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+    from app.core.config import settings
+    from app.core.database import SessionLocal
+    from app.models.audit import AuditLogModel
+    from app.models.batch import BatchModel
+    from app.models.scan import EggScanModel
+    from app.models.session import CandlingSessionModel
+
+    admin_login = client.post("/api/v1/auth/login", json={"email": "admin@ovalens.fu.edu.ph", "password": "Admin@123"})
+    assert admin_login.status_code == 200
+    admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+    api_headers = {"X-API-Key": settings.API_KEY}
+
+    tag = uuid4().hex[:6].upper()
+    code_a = f"BATCH DB {tag}"
+    code_b = f"batch-db-{tag.lower()}"
+    batch_id_main = f"BATCH-DB-{tag}"
+    batch_id_empty = f"BATCH-EMPTY-{tag}"
+    session_1 = str(uuid4())
+    session_2 = str(uuid4())
+    now = datetime.now(timezone.utc)
+
+    try:
+        # 1. Batch code case/delimiter collision returns 409 instead of 500
+        create_a = client.post("/api/v1/batches", headers=admin_headers, json={
+            "batch_code": code_a,
+            "breed": "ITIM",
+            "incubator_id": "INC-DB-1",
+            "initial_egg_count": 50,
+            "set_date": (now - timedelta(days=5)).isoformat(),
+        })
+        assert create_a.status_code == 200
+        assert create_a.json()["batch_id"] == batch_id_main
+
+        create_b = client.post("/api/v1/batches", headers=admin_headers, json={
+            "batch_code": code_b,
+            "breed": "ITIM",
+            "incubator_id": "INC-DB-1",
+            "initial_egg_count": 50,
+            "set_date": (now - timedelta(days=5)).isoformat(),
+        })
+        assert create_b.status_code == 409
+
+        # 2. Batch hatch counts validate lower & sum bounds (422)
+        neg_upd = client.put(f"/api/v1/batches/{batch_id_main}", headers=admin_headers, json={"hatched_count": -1})
+        assert neg_upd.status_code == 422
+        sum_upd = client.put(f"/api/v1/batches/{batch_id_main}", headers=admin_headers, json={
+            "hatched_count": 30,
+            "unhatched_count": 25,
+        })
+        assert sum_upd.status_code == 422
+
+        # 3. Multi-session scans/sync updates BOTH sessions & rejects session/batch mismatch
+        for sid in (session_1, session_2):
+            assert client.post("/api/v1/sessions", headers=api_headers, json={
+                "session_id": sid,
+                "batch_id": batch_id_main,
+                "device_id": "STATION-01-RP5",
+                "operator_name": "DB Tester",
+                "stage": "DAY_10",
+                "started_at": now.isoformat(),
+            }).status_code == 200
+
+        multi_sync = client.post("/api/v1/scans/sync", headers=api_headers, json={
+            "scans": [
+                {
+                    "scan_id": str(uuid4()), "session_id": session_1, "batch_id": batch_id_main,
+                    "sequence_number": 1, "final_class": "FERTILE", "confidence": 0.95,
+                    "inference_ms": 12, "routing_action": "ACCEPT", "scanned_at": now.isoformat(),
+                },
+                {
+                    "scan_id": str(uuid4()), "session_id": session_2, "batch_id": batch_id_main,
+                    "sequence_number": 1, "final_class": "INFERTILE", "confidence": 0.90,
+                    "inference_ms": 18, "routing_action": "REJECT", "scanned_at": now.isoformat(),
+                },
+            ]
+        })
+        assert multi_sync.status_code == 200
+        assert client.get(f"/api/v1/sessions/{session_1}").json()["total_scanned"] == 1
+        assert client.get(f"/api/v1/sessions/{session_2}").json()["total_scanned"] == 1
+
+        mismatch = client.post("/api/v1/scans/sync", headers=api_headers, json={
+            "scans": [{
+                "scan_id": str(uuid4()), "session_id": session_1, "batch_id": batch_id_empty,
+                "sequence_number": 2, "final_class": "FERTILE", "confidence": 0.90,
+                "inference_ms": 10, "routing_action": "ACCEPT", "scanned_at": now.isoformat(),
+            }]
+        })
+        assert mismatch.status_code == 422
+
+        # 4. Batch with recorded history cannot be hard-deleted; empty batch can be deleted
+        assert client.delete(f"/api/v1/batches/{batch_id_main}", headers=admin_headers).status_code == 422
+        assert client.post("/api/v1/batches", headers=admin_headers, json={
+            "batch_code": batch_id_empty,
+            "breed": "KHAKI",
+            "incubator_id": "INC-DB-2",
+            "initial_egg_count": 20,
+            "set_date": (now - timedelta(days=2)).isoformat(),
+        }).status_code == 200
+        assert client.delete(f"/api/v1/batches/{batch_id_empty}", headers=admin_headers).status_code == 204
+    finally:
+        with SessionLocal() as db:
+            db.query(AuditLogModel).filter(AuditLogModel.entity_id.in_([batch_id_main, batch_id_empty])).delete(synchronize_session=False)
+            db.query(EggScanModel).filter(EggScanModel.batch_id == batch_id_main).delete(synchronize_session=False)
+            db.query(CandlingSessionModel).filter(CandlingSessionModel.batch_id == batch_id_main).delete(synchronize_session=False)
+            db.query(BatchModel).filter(BatchModel.batch_id.in_([batch_id_main, batch_id_empty])).delete(synchronize_session=False)
+            db.commit()
+
+
+def test_backup_snapshot_complete_and_transactional_restore():
+    import gzip
+    import json
+    import os
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+    from app.core.database import SessionLocal
+    from app.models.audit import AuditLogModel
+    from app.models.batch import BatchModel, BatchStage, BatchStatus, DuckBreed
+    from app.services.backup_service import BACKUP_DIR
+
+    admin_login = client.post("/api/v1/auth/login", json={"email": "admin@ovalens.fu.edu.ph", "password": "Admin@123"})
+    assert admin_login.status_code == 200
+    admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+
+    tag = uuid4().hex[:8].upper()
+    batch_id = f"BATCH-BKP-{tag}"
+    now = datetime.now(timezone.utc)
+    backup_filename = None
+
+    try:
+        with SessionLocal() as db:
+            db.add(BatchModel(
+                batch_id=batch_id,
+                batch_code=batch_id,
+                breed=DuckBreed.KAYUMANGGI,
+                incubator_id="INC-BKP",
+                initial_egg_count=45,
+                set_date=now - timedelta(days=6),
+                target_hatch_date=now + timedelta(days=22),
+                current_stage=BatchStage.SETTING,
+                status=BatchStatus.INCUBATING,
+                notes="Backup verify batch",
+            ))
+            db.commit()
+
+        created = client.post("/api/v1/settings/backups/create", headers=admin_headers)
+        assert created.status_code == 200
+        backup_filename = created.json()["filename"]
+        filepath = os.path.join(BACKUP_DIR, backup_filename)
+        with gzip.open(filepath, "rt", encoding="utf-8") as fh:
+            snapshot = json.load(fh)
+        assert snapshot["version"] == "2.1.0"
+        assert "audit_logs" in snapshot["data"]
+        assert "notification_reads" in snapshot["data"]
+        assert any("hashed_password" in u for u in snapshot["data"]["users"])
+        assert any(b["batch_id"] == batch_id and b["notes"] == "Backup verify batch" for b in snapshot["data"]["batches"])
+
+        # Delete batch directly from DB, then restore from backup archive
+        with SessionLocal() as db:
+            db.query(BatchModel).filter(BatchModel.batch_id == batch_id).delete()
+            db.commit()
+
+        restored = client.post(f"/api/v1/settings/backups/{backup_filename}/restore", headers=admin_headers)
+        assert restored.status_code == 200
+        assert restored.json()["restored_counts"]["batches"] >= 1
+        assert client.get(f"/api/v1/batches/{batch_id}").status_code == 200
+
+        # Active batch endpoint includes explicitly requested closed/cached IDs
+        with SessionLocal() as db:
+            row = db.get(BatchModel, batch_id)
+            row.status = BatchStatus.COMPLETED
+            row.current_stage = BatchStage.COMPLETED
+            db.commit()
+        active_with_id = client.get(f"/api/v1/batches/active?include_ids={batch_id}").json()
+        assert any(b["batch_id"] == batch_id and b["status"] == "COMPLETED" for b in active_with_id)
+    finally:
+        with SessionLocal() as db:
+            if backup_filename:
+                db.query(AuditLogModel).filter(AuditLogModel.entity_id == backup_filename).delete(synchronize_session=False)
+                fp = os.path.join(BACKUP_DIR, backup_filename)
+                if os.path.exists(fp):
+                    os.remove(fp)
+            db.query(BatchModel).filter(BatchModel.batch_id == batch_id).delete(synchronize_session=False)
+            db.commit()

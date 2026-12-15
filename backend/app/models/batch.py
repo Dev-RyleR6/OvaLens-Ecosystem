@@ -1,6 +1,6 @@
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Integer, DateTime, Enum, Text, ForeignKey
+from sqlalchemy import Column, String, Integer, DateTime, Enum, Text, ForeignKey, CheckConstraint
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import relationship
 from app.core.database import Base
@@ -48,3 +48,9 @@ class BatchModel(Base):
     creator = relationship("UserModel", back_populates="batches")
     sessions = relationship("CandlingSessionModel", back_populates="batch", cascade="all, delete-orphan")
     scans = relationship("EggScanModel", back_populates="batch", cascade="all, delete-orphan")
+
+    __table_args__ = (
+        CheckConstraint("initial_egg_count > 0", name="ck_batches_initial_positive"),
+        CheckConstraint("hatched_count >= 0 AND unhatched_count >= 0", name="ck_batches_hatch_nonnegative"),
+        CheckConstraint("hatched_count + unhatched_count <= initial_egg_count", name="ck_batches_hatch_sum_bound"),
+    )

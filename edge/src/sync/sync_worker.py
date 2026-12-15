@@ -463,7 +463,11 @@ class BackgroundSyncWorker:
         try:
             url = f"{self.api_base_url}/api/v1/batches/active"
             headers = {"X-API-Key": self.api_key}
-            resp = requests.get(url, headers=headers, timeout=3.0)
+            synced_ids = self.db.get_synced_batch_ids(limit=100) if hasattr(self.db, "get_synced_batch_ids") else []
+            kwargs: Dict[str, Any] = {"headers": headers, "timeout": 3.0}
+            if synced_ids:
+                kwargs["params"] = {"include_ids": synced_ids}
+            resp = requests.get(url, **kwargs)
             if resp.status_code == 200:
                 self.db.cache_batches(resp.json())
         except Exception:

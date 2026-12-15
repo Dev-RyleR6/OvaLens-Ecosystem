@@ -30,7 +30,7 @@ def get_device(
     db: Session = Depends(get_db),
     current_user = Depends(get_current_user)
 ):
-    device = db.query(DeviceModel).filter(DeviceModel.device_id == device_id).first()
+    device = db.query(DeviceModel).filter(DeviceModel.device_id == device_id).with_for_update().first()
     if not device:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Device '{device_id}' not found.")
     return device
@@ -47,6 +47,8 @@ def get_device_live(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Device '{device_id}' not found.")
 
     edge_url = device.edge_url or (f"http://{device.ip_address}:8008" if device.ip_address else "http://localhost:8008")
+    # Release any read transaction snapshot before probing Edge over HTTP.
+    db.rollback()
     
     # Actively probe the Edge App's real HTTP server
     try:
@@ -55,6 +57,10 @@ def get_device_live(
             payload = resp.json()
             live_data = payload.get("device", payload)
             
+            device = db.query(DeviceModel).filter(DeviceModel.device_id == device_id).with_for_update().first()
+            if not device:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Device '{device_id}' not found.")
+
             # Update database record with fresh live state
             device.telemetry = live_data
             if live_data.get("status"):
@@ -83,15 +89,18 @@ def get_device_live(
                 "device": device,
                 "telemetry": live_data
             }
+    except HTTPException:
+        raise
     except Exception:
         pass
 
+    device = db.query(DeviceModel).filter(DeviceModel.device_id == device_id).first()
     return {
         "device_id": device_id,
         "is_live": False,
         "edge_url": edge_url,
         "device": device,
-        "telemetry": device.telemetry or {}
+        "telemetry": (device.telemetry or {}) if device else {}
     }
 
 
@@ -101,7 +110,7 @@ def get_device_camera_preview(
     db: Session = Depends(get_db),
     current_user = Depends(get_current_user)
 ):
-    device = db.query(DeviceModel).filter(DeviceModel.device_id == device_id).first()
+    device = db.query(DeviceModel).filter(DeviceModel.device_id == device_id).with_for_update().first()
     if not device:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found.")
 
@@ -165,7 +174,7 @@ def update_device_calibration(
     db: Session = Depends(get_db),
     current_user = Depends(require_manager_or_admin),
 ):
-    device = db.query(DeviceModel).filter(DeviceModel.device_id == device_id).first()
+    device = db.query(DeviceModel).filter(DeviceModel.device_id == device_id).with_for_update().first()
     if not device:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found.")
     device.conveyor_speed_cm_s = payload.conveyor_speed_cm_s
@@ -218,7 +227,7 @@ def record_calibration_decision(
     db: Session = Depends(get_db),
     api_key: str = Depends(verify_api_key),
 ):
-    device = db.query(DeviceModel).filter(DeviceModel.device_id == device_id).first()
+    device = db.query(DeviceModel).filter(DeviceModel.device_id == device_id).with_for_update().first()
     if not device:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Device '{device_id}' not found.")
 

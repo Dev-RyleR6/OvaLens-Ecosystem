@@ -38,6 +38,7 @@ erDiagram
         INTEGER servo_pulse_ms "Default 250"
         VARCHAR_255 edge_url "Nullable"
         JSON telemetry "Nullable"
+        JSON calibration_sync "Nullable"
         TIMESTAMPTZ created_at
     }
 
@@ -118,6 +119,7 @@ erDiagram
 
     hatchery_settings {
         UUID setting_id PK "Singleton facility config"
+        INTEGER singleton_key UK "Unique, CHECK singleton_key = 1"
         VARCHAR_128 facility_name
         VARCHAR_128 institution
         NUMERIC_6_2 penoy_unit_price_php "Default 14.00"
@@ -141,13 +143,21 @@ erDiagram
 ```
 
 ### Key Constraints & Indexes (`backend/app/models/`)
+- **`batches`**:
+  - `ck_batches_initial_positive`: `initial_egg_count > 0`
+  - `ck_batches_hatch_nonnegative`: `hatched_count >= 0 AND unhatched_count >= 0`
+  - `ck_batches_hatch_sum_bound`: `hatched_count + unhatched_count <= initial_egg_count`
 - **`egg_scans`**:
   - `idx_scans_batch_scanned (batch_id, scanned_at)`
   - `idx_scans_session_class (session_id, final_class)`
+  - `idx_scans_session_seq (session_id, sequence_number)`
   - `idx_scans_class_conf (final_class, confidence)`
   - `idx_scans_routing_action (routing_action)`
   - `idx_scans_is_overridden (is_overridden)`
+  - `ck_scans_confidence_range`, `ck_scans_inference_nonnegative`, `ck_scans_sequence_positive`
   - Edge ingestion enforces idempotency via PostgreSQL `ON CONFLICT (scan_id) DO NOTHING`.
+- **`hatchery_settings`**:
+  - `uq_hatchery_settings_singleton (singleton_key)` + `ck_settings_singleton`, `ck_settings_economic_nonnegative`, `ck_settings_conf_range`, `ck_settings_conveyor_positive`
 - **`notification_reads`**:
   - `uq_notification_read_user_key (user_id, notification_key)`
 
@@ -177,6 +187,7 @@ erDiagram
         TEXT end_synced_at "Nullable"
         TEXT sync_last_attempt_at "Nullable"
         TEXT sync_error "Nullable"
+        INTEGER mark_batch_candled "Default 0"
     }
 
     local_scans {
@@ -217,6 +228,9 @@ erDiagram
         TEXT last_attempt_at "Nullable"
         TEXT sync_error "Nullable"
         INTEGER sync_blocked "Default 0"
+        TEXT current_stage "Default SETTING"
+        TEXT status "Default INCUBATING"
+        INTEGER remote_total_scanned "Default 0"
     }
 
     operator_cache {
@@ -263,7 +277,7 @@ erDiagram
 
 | Edge SQLite Table | Sync Direction | Target Backend Endpoint & Table |
 | :--- | :--- | :--- |
-| `local_batches` | Bidirectional | `POST /api/v1/batches` / `GET /api/v1/batches` $\leftrightarrow$ PostgreSQL `batches` |
+| `local_batches` | Bidirectional | `POST /api/v1/batches/register` / `GET /api/v1/batches/active?include_ids=...` $\leftrightarrow$ PostgreSQL `batches` |
 | `operator_cache` | Pull (Backend $\to$ Edge) | `GET /api/v1/users/operators` (or active roster) $\to$ cached offline |
 | `local_sessions` | Push (Edge $\to$ Backend) | `POST /api/v1/sessions` & completion update $\to$ PostgreSQL `candling_sessions` |
 | `local_scans` (`is_synced=0`) | Push (Edge $\to$ Backend) | `POST /api/v1/scans/sync` (up to 50/batch, idempotent `ON CONFLICT (scan_id) DO NOTHING`) $\to$ `egg_scans` |

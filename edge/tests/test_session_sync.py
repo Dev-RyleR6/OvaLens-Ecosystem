@@ -271,3 +271,48 @@ def test_session_end_syncs_batch_candling_confirmation_and_progress(tmp_path, mo
     worker._perform_sync()
     assert db.get_session_stats(sid)["end_synced_at"]
     assert backend.sessions[sid]["mark_batch_candled"] is True
+
+
+def test_fetch_active_batches_syncs_closed_status_for_cached_batches(tmp_path, monkeypatch):
+    db = LocalDatabaseManager(tmp_path / "scans.db")
+    set_day = (datetime.now(timezone.utc) - timedelta(days=12)).isoformat()
+    db.cache_batches([{
+        "batch_id": "BATCH-CLOSE-1",
+        "batch_code": "BATCH-CLOSE-1",
+        "breed": "ITIM",
+        "incubator_id": "INC-3",
+        "initial_egg_count": 40,
+        "set_date": set_day,
+        "notes": None,
+        "current_stage": "SETTING",
+        "status": "INCUBATING",
+        "total_scanned": 0,
+    }])
+
+    captured = {}
+
+    def fake_get(url, headers=None, params=None, timeout=None):
+        captured["url"] = url
+        captured["params"] = params
+        return SimpleNamespace(
+            status_code=200,
+            json=lambda: [{
+                "batch_id": "BATCH-CLOSE-1",
+                "batch_code": "BATCH-CLOSE-1",
+                "breed": "ITIM",
+                "incubator_id": "INC-3",
+                "initial_egg_count": 40,
+                "set_date": set_day,
+                "notes": None,
+                "current_stage": "COMPLETED",
+                "status": "COMPLETED",
+                "total_scanned": 40,
+            }],
+        )
+
+    monkeypatch.setattr("src.sync.sync_worker.requests.get", fake_get)
+    worker = BackgroundSyncWorker(db, api_key="test")
+    rows = worker.fetch_active_batches()
+    assert captured["params"] == {"include_ids": ["BATCH-CLOSE-1"]}
+    assert rows[0]["status"] == "COMPLETED"
+    assert rows[0]["current_stage"] == "COMPLETED"

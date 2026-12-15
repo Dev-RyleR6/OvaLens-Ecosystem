@@ -1,6 +1,6 @@
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Integer, DateTime, Enum, ForeignKey, Numeric, Text, Index, Boolean
+from sqlalchemy import Column, String, Integer, DateTime, Enum, ForeignKey, Numeric, Text, Index, Boolean, CheckConstraint
 from sqlalchemy.dialects.postgresql import UUID as PGUUID, JSONB
 from sqlalchemy.orm import relationship
 from app.core.database import Base
@@ -46,7 +46,11 @@ class EggScanModel(Base):
     __table_args__ = (
         Index("idx_scans_batch_scanned", "batch_id", "scanned_at"),
         Index("idx_scans_session_class", "session_id", "final_class"),
+        Index("idx_scans_session_seq", "session_id", "sequence_number"),
         Index("idx_scans_class_conf", "final_class", "confidence"),
         Index("idx_scans_routing_action", "routing_action"),
         Index("idx_scans_is_overridden", "is_overridden"),
+        CheckConstraint("confidence >= 0 AND confidence <= 1", name="ck_scans_confidence_range"),
+        CheckConstraint("inference_ms >= 0", name="ck_scans_inference_nonnegative"),
+        CheckConstraint("sequence_number >= 1", name="ck_scans_sequence_positive"),
     )

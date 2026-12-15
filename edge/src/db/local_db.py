@@ -41,7 +41,6 @@ class LocalDatabaseManager:
             conn = sqlite3.connect(self.db_path, timeout=10.0)
             try:
                 conn.row_factory = sqlite3.Row
-                conn.execute("PRAGMA journal_mode = WAL;")
                 conn.execute("PRAGMA synchronous = NORMAL;")
                 conn.execute("PRAGMA foreign_keys = ON;")
                 conn.execute("PRAGMA cache_size = -8000;")
@@ -106,6 +105,7 @@ class LocalDatabaseManager:
 
     def _init_db(self):
         with self._get_connection() as conn:
+            conn.execute("PRAGMA journal_mode = WAL;")
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS local_sessions (
                     session_id TEXT PRIMARY KEY,
@@ -389,6 +389,15 @@ class LocalDatabaseManager:
                 conn.execute("UPDATE local_batches SET sync_blocked=? WHERE batch_id=?;",
                              (0 if synced else int(blocked), batch_id))
             conn.commit()
+
+    def get_synced_batch_ids(self, limit: int = 100) -> List[str]:
+        with self._get_connection() as conn:
+            return [
+                row[0] for row in conn.execute(
+                    "SELECT batch_id FROM local_batches WHERE synced_at IS NOT NULL ORDER BY created_at DESC LIMIT ?;",
+                    (limit,),
+                )
+            ]
 
     def get_pending_batch_count(self):
         with self._get_connection() as conn:

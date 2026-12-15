@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -7,18 +8,29 @@ from app.models.settings import HatcherySettingsModel
 from app.models.audit import AuditLogModel
 from app.models.user import UserModel
 from app.schemas.settings import HatcherySettingsResponse, HatcherySettingsUpdate
-from app.api.deps import get_current_user, require_manager_or_admin
+from app.api.deps import get_current_user, require_admin, require_manager_or_admin
 
 router = APIRouter()
 
 
 def _get_or_create_settings(db: Session) -> HatcherySettingsModel:
-    settings = db.query(HatcherySettingsModel).first()
+    settings = (
+        db.query(HatcherySettingsModel)
+        .order_by(HatcherySettingsModel.updated_at.desc(), HatcherySettingsModel.setting_id.asc())
+        .first()
+    )
     if not settings:
-        settings = HatcherySettingsModel()
-        db.add(settings)
+        db.execute(
+            insert(HatcherySettingsModel)
+            .values(singleton_key=1)
+            .on_conflict_do_nothing(index_elements=["singleton_key"])
+        )
         db.commit()
-        db.refresh(settings)
+        settings = (
+            db.query(HatcherySettingsModel)
+            .order_by(HatcherySettingsModel.updated_at.desc(), HatcherySettingsModel.setting_id.asc())
+            .first()
+        )
     return settings
 
 
@@ -106,4 +118,34 @@ def download_backup(
         filename=clean_name,
         media_type="application/gzip"
     )
+
+
+@router.post("/backups/{filename}/restore", summary="Restore missing records from a database snapshot archive")
+def restore_backup(
+    filename: str,
+    db: Session = Depends(get_db),
+    current_user: UserModel = Depends(require_admin),
+):
+    import os
+    from fastapi import HTTPException
+    from app.services.backup_service import BackupService
+
+    clean_name = os.path.basename(filename)
+    backup_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../../backups"))
+    filepath = os.path.join(backup_dir, clean_name)
+
+    if not os.path.exists(filepath) or not clean_name.endswith(".json.gz"):
+        raise HTTPException(status_code=404, detail=f"Backup archive '{clean_name}' not found.")
+
+    result = BackupService.restore_database_snapshot(db, filepath)
+    audit = AuditLogModel(
+        user_id=current_user.user_id,
+        action="DATABASE_BACKUP_RESTORED",
+        entity_type="BACKUP",
+        entity_id=clean_name,
+        details={"filename": clean_name, "restored_counts": result["restored_counts"], "restored_by": current_user.email, "severity": "WARNING"},
+    )
+    db.add(audit)
+    db.commit()
+    return result
 

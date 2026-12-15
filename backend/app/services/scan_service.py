@@ -1,3 +1,4 @@
+from collections import defaultdict
 from typing import List
 from uuid import UUID
 from datetime import datetime, timezone
@@ -5,10 +6,12 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func, case
 from sqlalchemy.dialects.postgresql import insert
 
+from app.models.batch import BatchModel
+from app.models.device import DeviceModel
 from app.models.scan import EggScanModel, FertilityClass, RoutingAction
 from app.models.session import CandlingSessionModel, CandlingStage
 from app.schemas.scan import ScanSyncPayload, ScanSyncResponse
-from app.core.exceptions import EntityNotFoundException
+from app.core.exceptions import EntityNotFoundException, OvaLensAPIException
 
 
 class ScanService:
@@ -17,22 +20,67 @@ class ScanService:
         if not payload.scans:
             return ScanSyncResponse(total_received=0, synced_count=0, duplicates_ignored=0)
 
-        first_scan = payload.scans[0]
-        session_id = first_scan.session_id
+        grouped = defaultdict(list)
+        for item in payload.scans:
+            grouped[item.session_id].append(item)
 
-        # Verify session exists; if not (e.g. edge was offline during session start), auto-provision it
-        session = db.query(CandlingSessionModel).filter(CandlingSessionModel.session_id == session_id).first()
-        if not session:
-            session = CandlingSessionModel(
-                session_id=session_id,
-                batch_id=first_scan.batch_id,
-                device_id="STATION-01-RP5",
-                stage=CandlingStage.DAY_10,
-                operator_name="Edge Conveyor Operator",
-                started_at=first_scan.scanned_at
+        sessions_by_id = {
+            s.session_id: s
+            for s in db.query(CandlingSessionModel)
+            .filter(CandlingSessionModel.session_id.in_(list(grouped.keys())))
+            .with_for_update()
+            .all()
+        }
+
+        fallback_device = None
+        if len(sessions_by_id) < len(grouped):
+            fallback_device = (
+                db.get(DeviceModel, "STATION-01-RP5")
+                or db.query(DeviceModel).order_by(DeviceModel.created_at.asc()).first()
             )
-            db.add(session)
-            db.flush()
+            if fallback_device is None:
+                raise OvaLensAPIException(
+                    "Cannot provision candling session without a registered Edge device.",
+                    status_code=422,
+                    error_code="DEVICE_REQUIRED",
+                )
+
+        batch_ids = {item.batch_id for item in payload.scans}
+        existing_batches = {
+            b.batch_id
+            for b in db.query(BatchModel.batch_id).filter(BatchModel.batch_id.in_(list(batch_ids))).all()
+        }
+
+        for session_id, items in grouped.items():
+            expected_batch_id = items[0].batch_id
+            if any(item.batch_id != expected_batch_id for item in items):
+                raise OvaLensAPIException(
+                    "All scans for a session must reference the same batch_id.",
+                    status_code=422,
+                    error_code="SESSION_BATCH_MISMATCH",
+                )
+            session = sessions_by_id.get(session_id)
+            if session is None:
+                if expected_batch_id not in existing_batches:
+                    raise EntityNotFoundException(f"Batch '{expected_batch_id}' not found.")
+                earliest_scan = min(item.scanned_at for item in items)
+                session = CandlingSessionModel(
+                    session_id=session_id,
+                    batch_id=expected_batch_id,
+                    device_id=fallback_device.device_id,
+                    stage=CandlingStage.DAY_10,
+                    operator_name="Edge Conveyor Operator",
+                    started_at=earliest_scan,
+                )
+                db.add(session)
+                sessions_by_id[session_id] = session
+            elif session.batch_id != expected_batch_id:
+                raise OvaLensAPIException(
+                    f"Scan batch_id '{expected_batch_id}' does not match session batch '{session.batch_id}'.",
+                    status_code=422,
+                    error_code="SESSION_BATCH_MISMATCH",
+                )
+        db.flush()
 
         # Prepare scan records
         values_to_insert = [
@@ -62,20 +110,28 @@ class ScanService:
         synced_count = result.rowcount
         duplicates_ignored = len(payload.scans) - synced_count
 
-        # Recalculate and update session rollup totals atomically
-        aggregates = db.query(
-            func.count(EggScanModel.scan_id).label("total"),
-            func.coalesce(func.sum(case((EggScanModel.final_class == FertilityClass.FERTILE, 1), else_=0)), 0).label("fertile"),
-            func.coalesce(func.sum(case((EggScanModel.final_class == FertilityClass.INFERTILE, 1), else_=0)), 0).label("infertile"),
-            func.coalesce(func.sum(case((EggScanModel.routing_action == RoutingAction.MANUAL_REVIEW, 1), else_=0)), 0).label("manual_review"),
-            func.coalesce(func.avg(EggScanModel.inference_ms), 0.0).label("avg_lat")
-        ).filter(EggScanModel.session_id == session_id).first()
-
-        session.total_scanned = aggregates.total or 0
-        session.fertile_count = aggregates.fertile or 0
-        session.infertile_count = aggregates.infertile or 0
-        session.manual_review_count = aggregates.manual_review or 0
-        session.avg_inference_ms = round(float(aggregates.avg_lat or 0.0), 2)
+        # Recalculate and update session rollup totals atomically for every affected session
+        aggregates = (
+            db.query(
+                EggScanModel.session_id.label("session_id"),
+                func.count(EggScanModel.scan_id).label("total"),
+                func.coalesce(func.sum(case((EggScanModel.final_class == FertilityClass.FERTILE, 1), else_=0)), 0).label("fertile"),
+                func.coalesce(func.sum(case((EggScanModel.final_class == FertilityClass.INFERTILE, 1), else_=0)), 0).label("infertile"),
+                func.coalesce(func.sum(case((EggScanModel.routing_action == RoutingAction.MANUAL_REVIEW, 1), else_=0)), 0).label("manual_review"),
+                func.coalesce(func.avg(EggScanModel.inference_ms), 0.0).label("avg_lat"),
+            )
+            .filter(EggScanModel.session_id.in_(list(sessions_by_id.keys())))
+            .group_by(EggScanModel.session_id)
+            .all()
+        )
+        for agg in aggregates:
+            target_session = sessions_by_id.get(agg.session_id)
+            if target_session is not None:
+                target_session.total_scanned = agg.total or 0
+                target_session.fertile_count = agg.fertile or 0
+                target_session.infertile_count = agg.infertile or 0
+                target_session.manual_review_count = agg.manual_review or 0
+                target_session.avg_inference_ms = round(float(agg.avg_lat or 0.0), 2)
 
         db.commit()
 
@@ -84,7 +140,7 @@ class ScanService:
             total_received=len(payload.scans),
             synced_count=synced_count,
             duplicates_ignored=duplicates_ignored,
-            session_id=session_id
+            session_id=payload.scans[0].session_id
         )
 
     @staticmethod

@@ -15,7 +15,7 @@ class ScanSyncItem(BaseModel):
     scan_id: UUID
     session_id: UUID
     batch_id: str
-    sequence_number: int
+    sequence_number: int = Field(..., ge=1)
     final_class: FertilityClass
     confidence: float = Field(..., ge=0.0, le=1.0)
     inference_ms: int = Field(..., ge=0)
@@ -46,7 +46,7 @@ class ScanListItem(BaseModel):
     scan_id: UUID
     session_id: UUID
     batch_id: str
-    sequence_number: int
+    sequence_number: int = Field(..., ge=1)
     final_class: FertilityClass
     confidence: float
     inference_ms: int
@@ -69,7 +69,7 @@ class ScanDetailResponse(BaseModel):
     scan_id: UUID
     session_id: UUID
     batch_id: str
-    sequence_number: int
+    sequence_number: int = Field(..., ge=1)
     final_class: FertilityClass
     confidence: float
     inference_ms: int
