@@ -31,8 +31,15 @@ import { BatchAnalyticsModal } from '../components/BatchAnalyticsModal';
 import { FinalizeHatchModal } from '../components/FinalizeHatchModal';
 import { DataUnavailableState } from '../components/ui/DataUnavailableState';
 import { EmptyState } from '../components/ui/EmptyState';
+import { ConfirmationModal } from '../components/ui/ConfirmationModal';
 import { usePreferences } from '../hooks/usePreferences';
 import { Activity, Trash2, CheckCircle2, RefreshCw } from 'lucide-react';
+
+function escapeCsvCell(value: unknown): string {
+  const str = String(value ?? '');
+  const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
 
 type ViewMode = 'TABLE' | 'GRID';
 type SortField = 'batch_code' | 'set_date' | 'initial_egg_count' | 'fertility_rate';
@@ -80,6 +87,10 @@ export const BatchesPage: React.FC = () => {
   const [finalizeBatch, setFinalizeBatch] = useState<BatchSummary | null>(null);
   const [milestoneMsg, setMilestoneMsg] = useState<string | null>(null);
   const [isCheckingMilestones, setIsCheckingMilestones] = useState(false);
+  const [penoyUnitPrice, setPenoyUnitPrice] = useState(14.0);
+  const [isExportingCsv, setIsExportingCsv] = useState(false);
+  const [deleteTargets, setDeleteTargets] = useState<BatchSummary[]>([]);
+  const [isDeletingBatches, setIsDeletingBatches] = useState(false);
 
   // New Batch Form State
   const [batchCode, setBatchCode] = useState('');
@@ -101,6 +112,7 @@ export const BatchesPage: React.FC = () => {
       if (request !== batchRequest.current) return;
       setBatches(data || []);
       setSelectedBatch(current => current ? data.find(batch => batch.batch_id === current.batch_id) ?? current : null);
+      setSelectedBatchIds(prev => prev.filter(id => (data || []).some(batch => batch.batch_id === id)));
     } catch (err) {
       if (request !== batchRequest.current) return;
       console.error('Failed to fetch batches:', err);
@@ -115,6 +127,21 @@ export const BatchesPage: React.FC = () => {
     const timer = pollingInterval > 0 ? setInterval(() => { void fetchBatches(true); }, pollingInterval * 1000) : undefined;
     return () => { clearInterval(timer); batchRequest.current++; };
   }, [fetchBatches, pollingInterval]);
+
+  useEffect(() => {
+    let active = true;
+    apiClient.getSettings()
+      .then((settings) => {
+        const price = Number(settings?.penoy_unit_price_php ?? settings?.penoy_unit_price);
+        if (active && Number.isFinite(price) && price >= 0) {
+          setPenoyUnitPrice(price);
+        }
+      })
+      .catch(() => {
+        // Fallback to default ₱14.00 if settings cannot be fetched.
+      });
+    return () => { active = false; };
+  }, []);
 
   const selectedBatchId = selectedBatch?.batch_id;
   useEffect(() => {
@@ -224,14 +251,110 @@ export const BatchesPage: React.FC = () => {
     }
   };
 
-  const handleDeleteBatch = async (batchId: string, e?: React.MouseEvent) => {
+  const handleDeleteBatch = (batch: BatchSummary, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    if (!window.confirm(`Are you sure you want to delete batch '${batchId}'?`)) return;
-    try {
-      await apiClient.deleteBatch(batchId);
-      if (selectedBatch?.batch_id === batchId) setSelectedBatch(null);
+    setDeleteTargets([batch]);
+  };
+
+  const handleConfirmDeleteBatches = async () => {
+    if (deleteTargets.length === 0 || isDeletingBatches) return;
+    setIsDeletingBatches(true);
+    setActionError(null);
+    const failedCodes: string[] = [];
+    const deletedIds = new Set<string>();
+    for (const target of deleteTargets) {
+      try {
+        await apiClient.deleteBatch(target.batch_id);
+        deletedIds.add(target.batch_id);
+      } catch {
+        failedCodes.push(target.batch_code);
+      }
+    }
+    if (selectedBatch && deletedIds.has(selectedBatch.batch_id)) {
+      setSelectedBatch(null);
+      setIsDrawerOpen(false);
+    }
+    if (deletedIds.size > 0) {
+      setSelectedBatchIds(prev => prev.filter(id => !deletedIds.has(id)));
       void fetchBatches();
-    } catch { setActionError('The batch could not be deleted. Refresh the list and try again.'); }
+    }
+    if (failedCodes.length > 0) {
+      setActionError(`Could not delete ${failedCodes.join(', ')}. Refresh the list and try again.`);
+    }
+    setIsDeletingBatches(false);
+    setDeleteTargets([]);
+  };
+
+  const handleDownloadBatchCsv = async (batch: BatchSummary) => {
+    if (isExportingCsv) return;
+    setIsExportingCsv(true);
+    setActionError(null);
+    try {
+      const blob = await apiClient.downloadBatchCSV(batch.batch_id);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${batch.batch_code}_scans.csv`;
+      document.body.appendChild(link);
+      try {
+        link.click();
+      } finally {
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    } catch {
+      setActionError(`Could not export CSV for ${batch.batch_code}. Check your connection and try again.`);
+    } finally {
+      setIsExportingCsv(false);
+    }
+  };
+
+  const handleExportSelectedSummaryCsv = () => {
+    const selectedRows = batches.filter(b => selectedBatchIds.includes(b.batch_id));
+    if (selectedRows.length === 0) return;
+    const headers = [
+      'batch_code',
+      'breed',
+      'incubator_id',
+      'set_date',
+      'current_stage',
+      'status',
+      'initial_egg_count',
+      'total_scanned',
+      'fertile_count',
+      'infertile_count',
+      'fertility_rate',
+      'estimated_penoy_salvage_php',
+    ];
+    const lines = [
+      headers.map(escapeCsvCell).join(','),
+      ...selectedRows.map(b => [
+        b.batch_code,
+        b.breed,
+        b.incubator_id,
+        b.set_date,
+        b.current_stage,
+        b.status,
+        b.initial_egg_count,
+        b.total_scanned,
+        b.fertile_count,
+        b.infertile_count,
+        b.fertility_rate,
+        (b.infertile_count * penoyUnitPrice).toFixed(2),
+      ].map(escapeCsvCell).join(',')),
+    ];
+    const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `ovalens-selected-batches-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    try {
+      link.click();
+    } finally {
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
   };
 
   // Filtered & Sorted Batches
@@ -463,8 +586,37 @@ export const BatchesPage: React.FC = () => {
         <p role="status"><strong>{processedBatches.length}</strong> {processedBatches.length === 1 ? 'batch' : 'batches'}
           {selectedBatchIds.length > 0 && <span> · {selectedBatchIds.length} selected</span>}
         </p>
-        {(searchQuery || breedFilter !== 'ALL' || stageFilter !== 'ALL' || statusFilter !== 'ALL') &&
-          <button className="action-link" onClick={() => {setSearchQuery(''); setBreedFilter('ALL'); setStageFilter('ALL'); setStatusFilter('ALL'); setCurrentPage(1);}}>Clear filters</button>}
+        <div className="page-actions">
+          {selectedBatchIds.length > 0 && (
+            <>
+              <button
+                type="button"
+                className="secondary-action"
+                onClick={handleExportSelectedSummaryCsv}
+              >
+                <Download aria-hidden="true" className="w-4 h-4" />
+                <span>Export selected CSV</span>
+              </button>
+              <button
+                type="button"
+                className="secondary-action text-red-700"
+                onClick={() => setDeleteTargets(batches.filter(b => selectedBatchIds.includes(b.batch_id)))}
+              >
+                <Trash2 aria-hidden="true" className="w-4 h-4" />
+                <span>Delete selected</span>
+              </button>
+              <button
+                type="button"
+                className="action-link"
+                onClick={() => setSelectedBatchIds([])}
+              >
+                Clear selection
+              </button>
+            </>
+          )}
+          {(searchQuery || breedFilter !== 'ALL' || stageFilter !== 'ALL' || statusFilter !== 'ALL') &&
+            <button className="action-link" onClick={() => {setSearchQuery(''); setBreedFilter('ALL'); setStageFilter('ALL'); setStatusFilter('ALL'); setCurrentPage(1);}}>Clear filters</button>}
+        </div>
       </div>
 
       {/* View Mode: Table vs Grid */}
@@ -572,7 +724,7 @@ export const BatchesPage: React.FC = () => {
                             { label: 'Batch details', icon: <Layers aria-hidden="true" className="w-4 h-4" />, onSelect: () => { void handleSelectBatch(b); } },
                             { label: 'Candling record', icon: <FileText aria-hidden="true" className="w-4 h-4" />, onSelect: () => handleOpenCertificate(b) },
                             ...((b.current_stage === 'HATCHED' || b.current_stage === 'COMPLETED') ? [{ label: 'Record hatch', icon: <CheckCircle2 aria-hidden="true" className="w-4 h-4" />, onSelect: () => handleOpenFinalize(b) }] : []),
-                            { label: 'Delete batch', icon: <Trash2 aria-hidden="true" className="w-4 h-4" />, destructive: true, onSelect: () => { void handleDeleteBatch(b.batch_id); } },
+                            { label: 'Delete batch', icon: <Trash2 aria-hidden="true" className="w-4 h-4" />, destructive: true, onSelect: () => { handleDeleteBatch(b); } },
                           ]} />
                         </div>
                       </td>
@@ -636,7 +788,7 @@ export const BatchesPage: React.FC = () => {
               </div>
 
               <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="text-slate-500">Day 10 Salvage: <strong>₱{(b.infertile_count * 14.0).toFixed(2)}</strong></span>
+                <span className="text-slate-500">Day 10 Salvage: <strong>₱{(b.infertile_count * penoyUnitPrice).toFixed(2)}</strong></span>
                 <button
                   onClick={(e) => handleOpenCertificate(b, e)}
                   className="action-link"
@@ -941,14 +1093,15 @@ export const BatchesPage: React.FC = () => {
                 <span>View candling record</span>
               </button>
 
-              <a
-                href={apiClient.downloadCSVUrl(selectedBatch.batch_id)}
-                download
+              <button
+                type="button"
+                onClick={() => { void handleDownloadBatchCsv(selectedBatch); }}
+                disabled={isExportingCsv}
                 className="secondary-action"
               >
                 <Download aria-hidden="true" className="w-3.5 h-3.5" />
-                <span>Export CSV</span>
-              </a>
+                <span>{isExportingCsv ? 'Exporting…' : 'Export CSV'}</span>
+              </button>
             </div>
           </div>
         )}
@@ -959,6 +1112,18 @@ export const BatchesPage: React.FC = () => {
         isOpen={isCertificateOpen}
         onClose={() => setIsCertificateOpen(false)}
         batch={certificateBatch}
+        penoyUnitPrice={penoyUnitPrice}
+      />
+
+      <ConfirmationModal
+        isOpen={deleteTargets.length > 0}
+        onClose={() => { if (!isDeletingBatches) setDeleteTargets([]); }}
+        onConfirm={handleConfirmDeleteBatches}
+        title={deleteTargets.length === 1 ? `Delete ${deleteTargets[0].batch_code}?` : `Delete ${deleteTargets.length} selected batches?`}
+        description="This permanently deletes the selected incubation batch records and any associated sessions or scans."
+        confirmText={deleteTargets.length === 1 ? 'Delete batch' : `Delete ${deleteTargets.length} batches`}
+        variant="danger"
+        isLoading={isDeletingBatches}
       />
 
       {/* Deep Batch Analytics & Embryo Mortality Modal */}

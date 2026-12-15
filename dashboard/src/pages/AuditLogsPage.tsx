@@ -422,7 +422,11 @@ export const AuditLogsPage: React.FC = () => {
             <dt>Matching events</dt>
             <dd>{counts.matching.toLocaleString()}</dd>
             <dd className="text-xs text-slate-500 mt-2">
-              {hasFilters ? `Filtered from ${counts.loaded.toLocaleString()} loaded` : 'Latest 200 persisted entries'}
+              {hasFilters
+                ? `Filtered from ${counts.loaded.toLocaleString()} loaded`
+                : counts.loaded >= 200
+                  ? 'Showing most recent 200 entries (API limit)'
+                  : 'All loaded persisted entries'}
             </dd>
           </div>
           <div>

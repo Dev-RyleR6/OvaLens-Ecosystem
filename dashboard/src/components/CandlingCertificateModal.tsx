@@ -9,9 +9,15 @@ interface CandlingCertificateModalProps {
   isOpen: boolean;
   onClose: () => void;
   batch: BatchSummary | null;
+  penoyUnitPrice?: number;
 }
 
-export const CandlingCertificateModal: React.FC<CandlingCertificateModalProps> = ({ isOpen, onClose, batch }) => {
+export const CandlingCertificateModal: React.FC<CandlingCertificateModalProps> = ({
+  isOpen,
+  onClose,
+  batch,
+  penoyUnitPrice = 14,
+}) => {
   const { user } = useAuth();
   const lastBatchRef = React.useRef(batch);
   if (batch) lastBatchRef.current = batch;
@@ -41,7 +47,7 @@ export const CandlingCertificateModal: React.FC<CandlingCertificateModalProps> =
         <div className="table-scroll bordered-table" tabIndex={0} role="region" aria-label="Recorded classifications. Scroll horizontally for all columns.">
           <table className="min-w-[520px]"><caption className="sr-only">Saved classifications and estimated Penoy recovery</caption><thead><tr><th scope="col">Classification</th><th scope="col" className="text-right">Scans</th><th scope="col" className="text-right">Share</th><th scope="col">Recovery estimate</th></tr></thead>
             <tbody><tr><td><Badge type="fertility" value="FERTILE" /></td><td className="text-right">{fertileCount.toLocaleString()}</td><td className="text-right">{percentage(fertileCount)}</td><td>Retained for incubation</td></tr>
-              <tr><td><Badge type="fertility" value="INFERTILE" /></td><td className="text-right">{penoyCount.toLocaleString()}</td><td className="text-right">{percentage(penoyCount)}</td><td>{currency.format(penoyCount * 14)} at ₱14 per egg</td></tr>
+              <tr><td><Badge type="fertility" value="INFERTILE" /></td><td className="text-right">{penoyCount.toLocaleString()}</td><td className="text-right">{percentage(penoyCount)}</td><td>{currency.format(penoyCount * penoyUnitPrice)} at {currency.format(penoyUnitPrice)} per egg</td></tr>
               <tr className="bg-slate-50 font-medium"><th scope="row" className="text-sm">Total recorded scans</th><td className="text-right">{totalScanned.toLocaleString()}</td><td className="text-right">{totalScanned ? '100.0%' : '—'}</td><td>Physical sorting not verified</td></tr>
             </tbody>
           </table>

@@ -6,6 +6,7 @@ import { Badge } from '../components/Badge';
 import { DataUnavailableState } from '../components/ui/DataUnavailableState';
 import { EmptyState } from '../components/ui/EmptyState';
 import { useAuth } from '../context/AuthContext';
+import { usePreferences } from '../hooks/usePreferences';
 import { deviceAvailability } from '../lib/deviceStatus';
 import type { CalibrationSyncState, Device, EdgeCalibrationPatch } from '../types';
 import './DevicesPage.css';
@@ -210,6 +211,7 @@ function DeviceDiagnostics({ device }: { device: Device }) {
 
 export function DevicesPage() {
   const { user } = useAuth();
+  const { pollingInterval } = usePreferences();
   const canCalibrate = user?.role === 'ADMIN' || user?.role === 'MANAGER';
   const [devices, setDevices] = useState<Device[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState('');
@@ -247,7 +249,7 @@ export function DevicesPage() {
   useEffect(() => {
     mounted.current = true;
     void fetchDevices();
-    const poll = setInterval(() => { void fetchDevices(true); }, 15_000);
+    const poll = pollingInterval > 0 ? setInterval(() => { void fetchDevices(true); }, pollingInterval * 1000) : undefined;
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     const urls = snapshotUrls.current;
     return () => {
@@ -257,7 +259,7 @@ export function DevicesPage() {
       urls.forEach(url => URL.revokeObjectURL(url));
       urls.clear();
     };
-  }, [fetchDevices]);
+  }, [fetchDevices, pollingInterval]);
 
   const checkConnection = async (deviceId: string) => {
     setProbingDeviceId(deviceId);

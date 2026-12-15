@@ -139,7 +139,7 @@ export function ScanExplorerPage() {
 
   const fetchBatches = async () => {
     try {
-      const data = await apiClient.getBatches();
+      const data = await apiClient.getAllBatches();
       if (Array.isArray(data)) {
         setBatches(data);
       }

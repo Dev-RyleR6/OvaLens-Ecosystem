@@ -79,8 +79,6 @@ export const SettingsPage: React.FC = () => {
   const [ducklingPrice, setDucklingPrice] = useState(40.00);
   const [kwhRate, setKwhRate] = useState(12.50);
   const [kwhSavedPerEgg, setKwhSavedPerEgg] = useState(0.20);
-  const [conveyorSpeed, setConveyorSpeed] = useState(10.0);
-  const [conveyorDistance, setConveyorDistance] = useState(25.0);
 
   const [originalFacility, setOriginalFacility] = useState<any>(null);
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
@@ -147,8 +145,6 @@ export const SettingsPage: React.FC = () => {
         if (data.electricity_kwh_rate_php !== undefined) setKwhRate(data.electricity_kwh_rate_php);
         else if (data.kwh_rate_php !== undefined) setKwhRate(data.kwh_rate_php);
         if (data.kwh_saved_per_culled_egg !== undefined) setKwhSavedPerEgg(data.kwh_saved_per_culled_egg);
-        if (data.conveyor_speed_cm_s !== undefined) setConveyorSpeed(data.conveyor_speed_cm_s);
-        if (data.conveyor_distance_cm !== undefined) setConveyorDistance(data.conveyor_distance_cm);
 
         setOriginalFacility({
           facility_name: data.facility_name || 'Foundation University Automated Hatchery',
@@ -158,8 +154,6 @@ export const SettingsPage: React.FC = () => {
           duckling_unit_price_php: data.duckling_unit_price_php ?? data.duckling_unit_price ?? 40.00,
           electricity_kwh_rate_php: data.electricity_kwh_rate_php ?? data.kwh_rate_php ?? 12.50,
           kwh_saved_per_culled_egg: data.kwh_saved_per_culled_egg ?? 0.20,
-          conveyor_speed_cm_s: data.conveyor_speed_cm_s ?? 10.0,
-          conveyor_distance_cm: data.conveyor_distance_cm ?? 25.0,
         });
       }
     } catch (err) {
@@ -249,12 +243,6 @@ export const SettingsPage: React.FC = () => {
     if (originalFacility.institution !== institution) {
       diffs.push({ label: 'Institution Affiliation', oldValue: originalFacility.institution, newValue: institution });
     }
-    if (originalFacility.conveyor_speed_cm_s !== conveyorSpeed) {
-      diffs.push({ label: 'Conveyor Belt Speed', oldValue: `${originalFacility.conveyor_speed_cm_s} cm/s`, newValue: `${conveyorSpeed} cm/s` });
-    }
-    if (originalFacility.conveyor_distance_cm !== conveyorDistance) {
-      diffs.push({ label: 'Sensor to chute distance', oldValue: `${originalFacility.conveyor_distance_cm} cm`, newValue: `${conveyorDistance} cm` });
-    }
     return diffs;
   };
 
@@ -271,8 +259,6 @@ export const SettingsPage: React.FC = () => {
         duckling_unit_price_php: ducklingPrice,
         electricity_kwh_rate_php: kwhRate,
         kwh_saved_per_culled_egg: kwhSavedPerEgg,
-        conveyor_speed_cm_s: conveyorSpeed,
-        conveyor_distance_cm: conveyorDistance,
       });
       setOriginalFacility({
         facility_name: facilityName,
@@ -282,8 +268,6 @@ export const SettingsPage: React.FC = () => {
         duckling_unit_price_php: ducklingPrice,
         electricity_kwh_rate_php: kwhRate,
         kwh_saved_per_culled_egg: kwhSavedPerEgg,
-        conveyor_speed_cm_s: conveyorSpeed,
-        conveyor_distance_cm: conveyorDistance,
       });
       setIsConfirmOpen(false);
       setSaveSuccess(true);
@@ -631,10 +615,10 @@ export const SettingsPage: React.FC = () => {
 
           <section aria-labelledby="facility-sorter-heading" className="fu-card p-5 sm:p-6">
             <header className="mb-5 space-y-1 border-b border-border pb-4">
-              <h2 id="facility-sorter-heading" className="section-heading">AI Vision &amp; Conveyor Sorter Parameters</h2>
-              <p className="max-w-prose text-sm text-muted-foreground">Real-time classification confidence cutoff and physical actuator timing offsets.</p>
+              <h2 id="facility-sorter-heading" className="section-heading">AI Vision Baseline Parameters</h2>
+              <p className="max-w-prose text-sm text-muted-foreground">Facility-wide minimum confidence cutoff. Station-specific stepper timing and servo angles are calibrated per sorter in Sorter devices.</p>
             </header>
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-5">
+            <div className="max-w-md">
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <label htmlFor="settingspage-yolov8-confidence-threshold" className="text-sm font-medium text-foreground">
@@ -662,52 +646,6 @@ export const SettingsPage: React.FC = () => {
                 </div>
                 <p className="text-xs text-muted-foreground leading-relaxed">
                   Scans below this score trigger <strong className="font-semibold text-foreground">Manual Review</strong> diverter routing.
-                </p>
-              </div>
-
-              <div className="space-y-1.5">
-                <label htmlFor="settingspage-field-3" className="block text-sm font-medium text-foreground">
-                  Conveyor belt speed
-                </label>
-                <div className="relative">
-                  <input
-                    id="settingspage-field-3"
-                    type="number"
-                    step="0.5"
-                    min="1"
-                    value={conveyorSpeed}
-                    onChange={(e) => setConveyorSpeed(Number(e.target.value))}
-                    className="w-full min-h-11 pl-3.5 pr-14 py-2.5 text-sm bg-card border border-border rounded-lg text-foreground font-medium tabular-nums hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-colors shadow-xs"
-                  />
-                  <div aria-hidden="true" className="absolute inset-y-0 right-0 pr-3.5 flex items-center pointer-events-none text-xs text-muted-foreground font-medium">
-                    cm/s
-                  </div>
-                </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  Linear sorting belt translation speed for servo optical synchronization.
-                </p>
-              </div>
-
-              <div className="space-y-1.5">
-                <label htmlFor="settingspage-field-4" className="block text-sm font-medium text-foreground">
-                  Optical sensor to chute
-                </label>
-                <div className="relative">
-                  <input
-                    id="settingspage-field-4"
-                    type="number"
-                    step="1.0"
-                    min="5"
-                    value={conveyorDistance}
-                    onChange={(e) => setConveyorDistance(Number(e.target.value))}
-                    className="w-full min-h-11 pl-3.5 pr-12 py-2.5 text-sm bg-card border border-border rounded-lg text-foreground font-medium tabular-nums hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-colors shadow-xs"
-                  />
-                  <div aria-hidden="true" className="absolute inset-y-0 right-0 pr-3.5 flex items-center pointer-events-none text-xs text-muted-foreground font-medium">
-                    cm
-                  </div>
-                </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  Distance from optical trip-beam to physical penoy diverter chute flap.
                 </p>
               </div>
             </div>

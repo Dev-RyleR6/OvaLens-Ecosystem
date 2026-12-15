@@ -6,12 +6,14 @@ import { useAuth } from '../context/AuthContext';
 import { apiClient } from '../api/client';
 import { Device } from '../types';
 import { useDialogAccessibility } from '../hooks/useDialogAccessibility';
+import { usePreferences } from '../hooks/usePreferences';
 import { deviceAvailability } from '../lib/deviceStatus';
 
 interface SidebarProps { isOpen?: boolean; onClose?: () => void; }
 
 export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => {
   const { user } = useAuth();
+  const { pollingInterval } = usePreferences();
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [now, setNow] = useState(Date.now);
@@ -33,9 +35,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
       if (active) { setDevices(data); setNow(Date.now()); setUnavailable(false); }
     }).catch(() => { if (active) setUnavailable(true); });
     void refresh();
-    const timer = setInterval(() => { void refresh(); }, 15_000);
+    const timer = pollingInterval > 0 ? setInterval(() => { void refresh(); }, pollingInterval * 1000) : undefined;
     return () => { active = false; clearInterval(timer); };
-  }, []);
+  }, [pollingInterval]);
   const reporting = devices?.filter(device => ['ONLINE', 'SCANNING'].includes(deviceAvailability(device, now))).length ?? 0;
   const links = [
     { to: '/', label: 'Overview', icon: LayoutDashboard },
@@ -56,7 +58,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
         <nav aria-label="Main navigation" className="px-3 pb-4 space-y-1 flex-1 overflow-y-auto">
           {links.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end={to === '/'} onClick={onClose} className="nav-link"><Icon className="w-[18px] h-[18px] shrink-0" strokeWidth={1.75} aria-hidden="true" />{label}</NavLink>)}
         </nav>
-        <div className="sidebar-connections p-4 space-y-1.5"><NavLink to="/devices" onClick={onClose} className="sidebar-connection-link action-link w-full text-sm"><Radio className="w-4 h-4" aria-hidden="true" />Edge app connections<ChevronRight className="w-4 h-4 ml-auto" aria-hidden="true" /></NavLink><p className="sidebar-status text-sm font-medium" role="status">{unavailable ? 'Edge status unavailable' : devices === null ? 'Checking edge apps…' : devices.length === 0 ? 'No edge apps registered' : `${reporting} of ${devices.length} edge apps online`}</p><p className="sidebar-note text-xs leading-relaxed">Polls every 15s · 90s heartbeat timeout</p></div>
+        <div className="sidebar-connections p-4 space-y-1.5"><NavLink to="/devices" onClick={onClose} className="sidebar-connection-link action-link w-full text-sm"><Radio className="w-4 h-4" aria-hidden="true" />Edge app connections<ChevronRight className="w-4 h-4 ml-auto" aria-hidden="true" /></NavLink><p className="sidebar-status text-sm font-medium" role="status">{unavailable ? 'Edge status unavailable' : devices === null ? 'Checking edge apps…' : devices.length === 0 ? 'No edge apps registered' : `${reporting} of ${devices.length} edge apps online`}</p><p className="sidebar-note text-xs leading-relaxed">{pollingInterval > 0 ? `Polls every ${pollingInterval}s · 90s heartbeat timeout` : 'Auto-refresh off · 90s heartbeat timeout'}</p></div>
       </aside>
     </div>
   );
