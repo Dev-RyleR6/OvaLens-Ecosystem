@@ -122,6 +122,10 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         # Batch & Session Configuration (from startup config)
         self.current_session_id: Optional[str] = None
         self._batch_record_ready = False
+        self._current_batch_meta: dict = {}
+        self._batch_override_confirmed = False
+        self._batch_override_required = False
+        self._batch_prior_scanned = 0
         self.current_batch_id: str = str(cfg.get("batch_id", ""))
         self.current_batch_code = str(cfg.get("batch_code", self.current_batch_id or "Choose a batch"))
         self._startup_operator = cfg.get("operator")
@@ -1183,18 +1187,49 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             command=export_csv, height=36, corner_radius=8
         ).pack(fill="x", padx=14, pady=(0, 10))
 
+        prior_scanned = int(getattr(self, "_batch_prior_scanned", 0) or 0)
+        batch_original = int(getattr(self, "_batch_original_count", 0) or getattr(self, "target_egg_count", 0) or 0)
+        projected_total = max(prior_scanned + self.total_count, self.total_count)
+        default_complete = bool(batch_original > 0 and projected_total >= batch_original)
+
+        confirm_box = ctk.CTkFrame(content, fg_color=FUTheme.PANEL_LIGHT_ALT, corner_radius=10, border_width=1, border_color=FUTheme.BORDER)
+        confirm_box.pack(fill="x", padx=16, pady=(0, 14))
+        ctk.CTkLabel(
+            confirm_box, text="Day 10 Batch Candling Confirmation",
+            font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"), text_color=FUTheme.TEXT_PRIMARY,
+        ).pack(anchor="w", padx=14, pady=(10, 4))
+        ctk.CTkLabel(
+            confirm_box,
+            text=(
+                f"Batch total: {projected_total:,} / {batch_original:,} eggs scanned (this run: {self.total_count:,}).\n"
+                "Check below only if Day 10 candling is finished for the batch; leave unchecked for partial runs."
+            ),
+            font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION), text_color=FUTheme.TEXT_MUTED,
+            justify="left", wraplength=520,
+        ).pack(anchor="w", padx=14, pady=(0, 8))
+        confirm_batch_var = ctk.BooleanVar(master=dialog, value=default_complete)
+        ctk.CTkCheckBox(
+            confirm_box,
+            text="Mark Day 10 candling complete for this batch",
+            variable=confirm_batch_var,
+            text_color=FUTheme.TEXT_PRIMARY,
+            font=(FUTheme.FONT_FAMILY, 13, "bold"),
+        ).pack(anchor="w", padx=14, pady=(0, 12))
+        dialog._confirm_batch_var = confirm_batch_var
+
         # Bottom Actions Row
         btn_row = actions
         add_dialog_stop(btn_row, self)
 
         def confirm_end():
+            mark_candled = bool(confirm_batch_var.get())
             dialog.destroy()
             if self._closing or self.current_session_id != session_id:
                 return
             if automatic and cycle.status["state"] == "COMPLETE":
                 self._finalize_automatic_batch(cycle)
             else:
-                self.stop_or_cancel_session()
+                self.stop_or_cancel_session(mark_batch_candled=mark_candled)
 
         def resume():
             # Returning closes the dialog; it never sends a motion or resume command.
@@ -1215,7 +1250,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             command=resume, height=44, corner_radius=8, width=140
         , text_color_disabled=FUTheme.TEXT_MUTED).pack(side="right")
 
-    def stop_or_cancel_session(self, *, discard=False):
+    def stop_or_cancel_session(self, *, discard=False, mark_batch_candled=None):
         """Keep failed finalization retryable; cancel predictions independently of storage."""
         if self._stopping:
             return
@@ -1296,7 +1331,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
                     if remaining:
                         print(f"[STORAGE WARNING] Discarded run {session_id}; {remaining} local photo files remain.")
                 elif self.db.get_session_stats(session_id):
-                    return self.db.complete_session(session_id)
+                    return self.db.complete_session(session_id, mark_batch_candled=mark_batch_candled)
             return {}
 
         def finished(stats):
@@ -1310,6 +1345,13 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
                 self.infertile_count = stats["infertile_count"]
                 self.review_count = stats["manual_review_count"]
                 self._update_counters_ui()
+                if stats.get("batch_id") == self.current_batch_id:
+                    self._batch_prior_scanned = int(getattr(self, "_batch_prior_scanned", 0) or 0) + int(stats.get("total_scanned", 0) or 0)
+                    if mark_batch_candled:
+                        if isinstance(getattr(self, "_current_batch_meta", None), dict):
+                            self._current_batch_meta["current_stage"] = "DAY_10"
+                        self._batch_override_confirmed = False
+                        self._batch_override_required = True
             self.current_session_id = self._pending_finalization_id = None
             self._finalization_failed = False
             self._session_start_time = None
@@ -2280,12 +2322,16 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             return
         self._batch_setup_window = BatchSetupWindow(self)
 
-    def _apply_batch_selection(self, batch, operator, target):
+    def _apply_batch_selection(self, batch, operator, target, *, force_override=False):
         self.current_batch_id, self.current_breed = batch["batch_id"], batch["breed"]
         self.current_batch_code = batch["batch_code"]
         self.incubator_id, self.current_stage = batch["incubator_id"], "DAY_10"
         self.operator_name, self.target_egg_count = operator, target
         self._batch_record_ready = True
+        self._current_batch_meta = dict(batch)
+        self._batch_override_confirmed = bool(force_override)
+        self._batch_override_required = False
+        self._batch_prior_scanned = int(batch.get("total_scanned") or 0)
         if self.station:
             self.station.readiness.invalidate("Batch selected. Inspect the empty conveyor, then Prepare station.")
         self._station_prepared = False
@@ -2311,8 +2357,14 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
                 return
             self._apply_operator_state(operator_state)
             if isinstance(batch, dict) and getattr(self, "_batch_setup_window", None) is None:
+                from ..core.batches import assess_batch_availability
+                force_override = bool(prefs.get("force_override", False))
                 self._apply_batch_selection(batch, self.operator_name,
-                    prefs.get("egg_count", min(100000, batch["initial_egg_count"])))
+                    prefs.get("egg_count", min(100000, batch["initial_egg_count"])),
+                    force_override=force_override)
+                availability = assess_batch_availability(batch)
+                if availability["unavailable"] and not force_override:
+                    self._batch_override_required = True
             if isinstance(operator_state, dict) and self._startup_guided_setup:
                 if not self._batch_record_ready or not self.operator_id:
                     self.after(0, self.open_batch_setup_dialog)
@@ -2680,12 +2732,18 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         self._summary_loading = True
         generation = self._operation_generation
 
-        def loaded(stats):
+        def load_summary():
+            stats = self.db.get_session_stats(session_id)
+            progress = self.db.get_batch_progress(stats["batch_id"]) if stats and stats.get("batch_id") else None
+            return stats, progress
+
+        def loaded(result):
             self._summary_loading = False
             if self._closing or generation != self._operation_generation:
                 return
+            stats, progress = result
             if stats:
-                self._show_session_summary(stats)
+                self._show_session_summary(stats, batch_progress=progress)
             else:
                 self._log("[REPORT] No recorded session is available.")
 
@@ -2695,7 +2753,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
                 self._log(f"[REPORT] Could not load saved run: {error}. Retry the summary.")
 
         try:
-            self._jobs.submit(lambda: self.db.get_session_stats(session_id), loaded, failed)
+            self._jobs.submit(load_summary, loaded, failed)
         except (queue.Full, RuntimeError) as exc:
             failed(str(exc))
 
@@ -2728,7 +2786,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         self._log(f"[BATCH] Prepare {self.current_batch_code} again to start a new run. Previous scans remain in history.")
 
     @_building_dialog
-    def _show_session_summary(self, stats):
+    def _show_session_summary(self, stats, batch_progress=None):
         """Interactive Batch Completion Report dialog with 1-click local CSV export."""
         dialog = ctk.CTkToplevel(self)
         self._session_summary_window = dialog
@@ -2819,6 +2877,88 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         else:
             ctk.CTkLabel(card, text="Capacity estimates need a finalized run with positive duration and at least one scan.",
                          wraplength=430, text_color=FUTheme.TEXT_MUTED).pack(padx=16, pady=(0, 8))
+
+        progress = batch_progress or {}
+        batch_scanned = int(progress.get("total_scanned", stats.get("total_scanned", 0)) or 0)
+        batch_initial = int(progress.get("initial_egg_count", getattr(self, "_batch_original_count", 0)) or 0)
+        batch_stage = str(progress.get("current_stage") or "SETTING").upper()
+        session_confirmed = bool(stats.get("mark_batch_candled"))
+        candling_state_text = (
+            "Day 10 candling complete" if (batch_stage == "DAY_10" or session_confirmed)
+            else "Partially candled" if batch_scanned > 0
+            else "Not candled"
+        )
+        progress_box = ctk.CTkFrame(card, fg_color=FUTheme.PANEL_LIGHT_ALT, corner_radius=8, border_width=1, border_color=FUTheme.BORDER)
+        progress_box.pack(fill="x", padx=16, pady=(0, 8))
+        ctk.CTkLabel(
+            progress_box,
+            text=f"Batch candling progress: {batch_scanned:,} / {batch_initial:,} eggs · {candling_state_text}",
+            font=(FUTheme.FONT_FAMILY, 13, "bold"),
+            text_color=FUTheme.FERTILE_GREEN_TEXT if (batch_stage == "DAY_10" or session_confirmed) else FUTheme.TEXT_PRIMARY,
+            justify="left", wraplength=440,
+        ).pack(anchor="w", padx=12, pady=(8, 4))
+        if stats.get("session_id"):
+            confirm_var = ctk.BooleanVar(master=dialog, value=session_confirmed)
+            confirm_note = ctk.CTkLabel(
+                progress_box,
+                text=(
+                    "Full original egg count reached — check below to confirm batch completion."
+                    if (batch_initial > 0 and batch_scanned >= batch_initial and not session_confirmed)
+                    else "Confirm only when all remaining trays in this batch have finished Day 10 candling."
+                ),
+                font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION),
+                text_color=FUTheme.TEXT_MUTED, justify="left", wraplength=440,
+            )
+            confirm_note.pack(anchor="w", padx=12, pady=(0, 4))
+
+            def toggle_candled():
+                checked = bool(confirm_var.get())
+                sid = stats["session_id"]
+                confirm_cb.configure(state="disabled")
+                confirm_note.configure(text="Saving batch confirmation locally…", text_color=FUTheme.TEXT_MUTED)
+                def save_confirm():
+                    return self.db.set_session_candling_confirmed(sid, checked)
+                def saved_confirm(_updated):
+                    if not dialog.winfo_exists():
+                        return
+                    confirm_cb.configure(state="normal")
+                    stats["mark_batch_candled"] = 1 if checked else 0
+                    if stats.get("batch_id") == self.current_batch_id and isinstance(getattr(self, "_current_batch_meta", None), dict):
+                        self._current_batch_meta["current_stage"] = "DAY_10" if checked else "SETTING"
+                        if checked:
+                            self._batch_override_confirmed = False
+                            self._batch_override_required = True
+                        else:
+                            self._batch_override_required = False
+                    confirm_note.configure(
+                        text=(
+                            "Batch Day 10 candling confirmed — queued to sync with central backend."
+                            if checked else
+                            "Kept as partial candling — remaining eggs can be candled in another run."
+                        ),
+                        text_color=FUTheme.FERTILE_GREEN_TEXT if checked else FUTheme.TEXT_MUTED,
+                    )
+                def failed_confirm(err):
+                    if dialog.winfo_exists():
+                        confirm_cb.configure(state="normal")
+                        confirm_var.set(not checked)
+                        confirm_note.configure(text=f"Could not save confirmation: {err}", text_color=FUTheme.REJECT_RED_TEXT)
+                try:
+                    self._jobs.submit(save_confirm, saved_confirm, failed_confirm)
+                except (queue.Full, RuntimeError) as exc:
+                    failed_confirm(str(exc))
+
+            confirm_cb = ctk.CTkCheckBox(
+                progress_box,
+                text="Mark Day 10 candling complete for this batch",
+                variable=confirm_var,
+                command=toggle_candled,
+                text_color=FUTheme.TEXT_PRIMARY,
+                font=(FUTheme.FONT_FAMILY, 13, "bold"),
+            )
+            confirm_cb.pack(anchor="w", padx=12, pady=(0, 10))
+            dialog._candled_confirm_var = confirm_var
+            dialog._candled_confirm_cb = confirm_cb
 
         # Export Status Toast
         status_msg = ctk.CTkLabel(card, text="", font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"), text_color=FUTheme.FERTILE_GREEN_TEXT)

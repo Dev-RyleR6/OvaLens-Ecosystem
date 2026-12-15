@@ -216,3 +216,10 @@ test('audit logs page follows operational shell, RBAC, and detail inspection sta
   assert.match(source, /role="region"[^>]*aria-label="Audit logs table, scroll horizontally on smaller screens"/);
   assert.match(source, /<Sheet[\s\S]*?isOpen=\{selectedLog !== null\}/);
 });
+
+test('batch drawer deep-link opens once and clears query parameter on close', () => {
+  const source = sources.BatchesPage;
+  assert.match(source, /handledRequestedBatch\s*=\s*useRef<string \| null>\(null\)/);
+  assert.match(source, /if \(handledRequestedBatch\.current === requestedBatch\) return;/);
+  assert.match(source, /next\.delete\('batch'\)/);
+});

@@ -982,7 +982,7 @@ def test_edge_session_end_replay_preserves_time_counts_and_incubation_state(imag
 
 
 @pytest.mark.parametrize("stage,status,expected_stage", [
-    ("SETTING", "INCUBATING", "DAY_10"),
+    ("SETTING", "INCUBATING", "SETTING"),
     ("DAY_10", "CANDLING_DUE", "DAY_10"),
     ("HATCHED", "INCUBATING", "HATCHED"),
     ("COMPLETED", "COMPLETED", "COMPLETED"),
@@ -1015,6 +1015,122 @@ def test_offline_session_registration_never_regresses_incubation(stage, status, 
         assert batch["current_stage"] == expected_stage and batch["status"] == status
     finally:
         with SessionLocal() as db:
+            db.query(CandlingSessionModel).filter(CandlingSessionModel.session_id == session_id).delete()
+            db.query(BatchModel).filter(BatchModel.batch_id == batch_id).delete()
+            db.commit()
+
+
+def test_candling_partial_progress_notification_and_edge_confirmation():
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+    from app.core.config import settings
+    from app.core.database import SessionLocal
+    from app.models.audit import AuditLogModel
+    from app.models.batch import BatchModel, BatchStage, BatchStatus, DuckBreed
+    from app.models.scan import EggScanModel
+    from app.models.session import CandlingSessionModel
+
+    tag = uuid4().hex[:8].upper()
+    batch_id = f"BATCH-CANDLE-{tag}"
+    session_id = str(uuid4())
+    now = datetime.now(timezone.utc)
+    api_headers = {"X-API-Key": settings.API_KEY}
+    admin_login = client.post("/api/v1/auth/login", json={"email": "admin@ovalens.fu.edu.ph", "password": "Admin@123"})
+    assert admin_login.status_code == 200
+    admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+
+    try:
+        with SessionLocal() as db:
+            db.add(BatchModel(
+                batch_id=batch_id,
+                batch_code=batch_id,
+                breed=DuckBreed.ITIM,
+                incubator_id="INC-CANDLE-1",
+                initial_egg_count=80,
+                set_date=now - timedelta(days=11),
+                target_hatch_date=now + timedelta(days=17),
+                current_stage=BatchStage.SETTING,
+                status=BatchStatus.CANDLING_DUE,
+            ))
+            db.commit()
+
+        # Before any scans: NOT_CANDLED and day10_due notification
+        list_0 = {b["batch_id"]: b for b in client.get("/api/v1/batches").json()}
+        assert list_0[batch_id]["candling_status"] == "NOT_CANDLED"
+        feed_0 = {item["notification_id"]: item for item in client.get("/api/v1/notifications", headers=admin_headers).json()["items"]}
+        assert f"milestone:day10_due:{batch_id}" in feed_0
+
+        # Start session & upload partial scans (10 of 80)
+        start_res = client.post("/api/v1/sessions", headers=api_headers, json={
+            "session_id": session_id,
+            "batch_id": batch_id,
+            "device_id": "STATION-01-RP5",
+            "operator_name": "Edge Op",
+            "stage": "DAY_10",
+            "started_at": now.isoformat(),
+        })
+        assert start_res.status_code == 200
+
+        scans = [{
+            "scan_id": str(uuid4()),
+            "session_id": session_id,
+            "batch_id": batch_id,
+            "sequence_number": i + 1,
+            "final_class": "FERTILE",
+            "confidence": 0.94,
+            "inference_ms": 14,
+            "routing_action": "ACCEPT",
+            "image_url": None,
+            "detections": [],
+            "scanned_at": (now + timedelta(seconds=i + 1)).isoformat(),
+        } for i in range(10)]
+        sync_res = client.post("/api/v1/scans/sync", headers=api_headers, json={"scans": scans})
+        assert sync_res.status_code == 200
+
+        # End session WITHOUT confirming batch completion -> remains PARTIAL / SETTING
+        partial_end = client.put(
+            f"/api/v1/sessions/{session_id}/end",
+            headers=api_headers,
+            json={"ended_at": (now + timedelta(seconds=20)).isoformat(), "mark_batch_candled": False},
+        )
+        assert partial_end.status_code == 200
+
+        list_1 = {b["batch_id"]: b for b in client.get("/api/v1/batches").json()}
+        summary_1 = list_1[batch_id]
+        assert summary_1["current_stage"] == "SETTING"
+        assert summary_1["status"] == "CANDLING_DUE"
+        assert summary_1["total_scanned"] == 10
+        assert summary_1["candling_status"] == "PARTIAL"
+
+        active_batches = {b["batch_id"]: b for b in client.get("/api/v1/batches/active").json()}
+        assert active_batches[batch_id]["total_scanned"] == 10
+
+        feed_1 = {item["notification_id"]: item for item in client.get("/api/v1/notifications", headers=admin_headers).json()["items"]}
+        assert f"milestone:day10_due:{batch_id}" not in feed_1
+        assert f"milestone:day10_incomplete:{batch_id}" in feed_1
+        assert "10 of 80 eggs scanned" in feed_1[f"milestone:day10_incomplete:{batch_id}"]["message"]
+
+        # Confirm batch candling complete via Edge session end -> DAY_10, INCUBATING, COMPLETED
+        confirm_end = client.put(
+            f"/api/v1/sessions/{session_id}/end",
+            headers=api_headers,
+            json={"ended_at": (now + timedelta(seconds=30)).isoformat(), "mark_batch_candled": True},
+        )
+        assert confirm_end.status_code == 200
+
+        list_2 = {b["batch_id"]: b for b in client.get("/api/v1/batches").json()}
+        summary_2 = list_2[batch_id]
+        assert summary_2["current_stage"] == "DAY_10"
+        assert summary_2["status"] == "INCUBATING"
+        assert summary_2["candling_status"] == "COMPLETED"
+
+        feed_2 = {item["notification_id"]: item for item in client.get("/api/v1/notifications", headers=admin_headers).json()["items"]}
+        assert f"milestone:day10_due:{batch_id}" not in feed_2
+        assert f"milestone:day10_incomplete:{batch_id}" not in feed_2
+    finally:
+        with SessionLocal() as db:
+            db.query(AuditLogModel).filter(AuditLogModel.entity_id == batch_id).delete()
+            db.query(EggScanModel).filter(EggScanModel.batch_id == batch_id).delete()
             db.query(CandlingSessionModel).filter(CandlingSessionModel.session_id == session_id).delete()
             db.query(BatchModel).filter(BatchModel.batch_id == batch_id).delete()
             db.commit()

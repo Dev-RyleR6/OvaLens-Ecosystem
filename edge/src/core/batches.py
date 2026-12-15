@@ -54,3 +54,75 @@ def new_batch_record(breed, incubator_id, original_count, set_date, *, batch_id=
 def same_batch(left, right):
     """Compare registration acknowledgements without relying on timestamp spelling."""
     return validate_batch_record(left) == validate_batch_record(right)
+
+
+def assess_batch_availability(record, now: datetime | None = None):
+    """Evaluate batch candling progress and whether the batch is overdue or already done."""
+    if not record or record.get("needs_details"):
+        return {
+            "unavailable": False,
+            "reason_code": None,
+            "elapsed_days": None,
+            "day10_due": False,
+            "progress_text": "Details required",
+            "warning": None,
+        }
+    ref_now = now or datetime.now(timezone.utc)
+    if ref_now.tzinfo is None:
+        ref_now = ref_now.replace(tzinfo=timezone.utc)
+    try:
+        stamp = datetime.fromisoformat(str(record["set_date"]))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        elapsed_days = max(0, (ref_now.astimezone(timezone.utc) - stamp.astimezone(timezone.utc)).days)
+    except (KeyError, ValueError, TypeError):
+        elapsed_days = 0
+
+    stage = str(record.get("current_stage") or "SETTING").strip().upper()
+    status = str(record.get("status") or "INCUBATING").strip().upper()
+    initial = int(record.get("initial_egg_count") or 0)
+    scanned = int(record.get("total_scanned") or 0)
+    code = str(record.get("batch_code") or record.get("batch_id") or "This batch")
+
+    if stage == "DAY_10":
+        progress_text = f"Day 10 candling complete ({scanned:,} / {initial:,} scanned)"
+    elif stage in ("HATCHED", "COMPLETED") or status in ("COMPLETED", "ARCHIVED"):
+        progress_text = f"Batch closed ({scanned:,} / {initial:,} scanned)"
+    elif scanned > 0:
+        progress_text = f"Partially candled ({scanned:,} / {initial:,} scanned)"
+    else:
+        progress_text = f"Not candled (0 / {initial:,} scanned)"
+
+    unavailable = False
+    reason_code = None
+    warning = None
+    if status in ("COMPLETED", "ARCHIVED") or stage in ("HATCHED", "COMPLETED"):
+        unavailable = True
+        reason_code = "CLOSED"
+        warning = (
+            f"{code} is already closed ({stage.lower()} / {status.lower()}). "
+            "Confirm override only if you intentionally need to scan it again."
+        )
+    elif stage == "DAY_10":
+        unavailable = True
+        reason_code = "ALREADY_CANDLED"
+        warning = (
+            f"{code} has already completed Day 10 candling ({scanned:,} / {initial:,} eggs scanned). "
+            "Confirm override only if you intentionally want to re-candle or add scans."
+        )
+    elif elapsed_days >= 28:
+        unavailable = True
+        reason_code = "OVERDUE_HATCH"
+        warning = (
+            f"{code} is overdue (Day {elapsed_days} of 28 — past Day 28 hatch window). "
+            "Confirm override only if you intentionally need to run this overdue batch."
+        )
+
+    return {
+        "unavailable": unavailable,
+        "reason_code": reason_code,
+        "elapsed_days": elapsed_days,
+        "day10_due": stage == "SETTING" and elapsed_days >= 10,
+        "progress_text": progress_text,
+        "warning": warning,
+    }

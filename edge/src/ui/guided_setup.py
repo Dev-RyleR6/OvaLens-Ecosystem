@@ -3,6 +3,7 @@ import queue
 import customtkinter as ctk
 from .theme import FUTheme as T, fit_caption
 from .desktop_style import finish_dialog_layout
+from ..core.batches import assess_batch_availability
 
 
 class GuidedSetupFlow:
@@ -67,6 +68,14 @@ class GuidedSetupFlow:
                      text_color=T.TEXT_PRIMARY).pack(anchor="w", padx=20, pady=(20, 8))
         ctk.CTkLabel(body, text=f"{self.current_batch_code}\nOperator: {self.operator_name}\nRun target: {self.target_egg_count:,} scans",
                      wraplength=460, justify="left", anchor="w", text_color=T.TEXT_PRIMARY).pack(fill="x", padx=20)
+        availability = assess_batch_availability(getattr(self, "_current_batch_meta", {}) or None)
+        if getattr(self, "_batch_override_required", False) and availability["unavailable"]:
+            ctk.CTkLabel(
+                body,
+                text=f"Batch unavailable by default: {availability['warning']}",
+                wraplength=460, justify="left", anchor="w",
+                text_color=T.REJECT_RED_TEXT, font=(T.FONT_FAMILY, 12, "bold"),
+            ).pack(fill="x", padx=20, pady=(6, 0))
         ctk.CTkLabel(body, text="Connection may reset controllers and position the gate. Keep the belt empty. Sorting starts only after a separate Start sorting action.",
                      wraplength=460, justify="left", text_color=T.TEXT_SECONDARY).pack(fill="x", padx=20, pady=12)
         inspected = ctk.BooleanVar(master=dialog, value=False)
@@ -87,16 +96,23 @@ class GuidedSetupFlow:
             if not inspected.get():
                 notice.configure(text="Confirm the inspection before preparation.")
                 return
-            button.configure(state="disabled")
-            def prepare():
-                if self._closing or generation != self._operation_generation or self._preparation_intent is not intent:
-                    return
-                self._preparation_intent = None
-                self.setup_inspected.set(True)
-                self.prepare_station()
-            # CTk destruction flushes idle callbacks before releasing the grab.
-            # A timer runs after destruction, so preparation sees no modal grab.
-            self._animate_modal_close(dialog, on_close=lambda: self.after(0, prepare))
+            def proceed_prepare():
+                button.configure(state="disabled")
+                def prepare():
+                    if self._closing or generation != self._operation_generation or self._preparation_intent is not intent:
+                        return
+                    self._preparation_intent = None
+                    self.setup_inspected.set(True)
+                    self.prepare_station()
+                # CTk destruction flushes idle callbacks before releasing the grab.
+                # A timer runs after destruction, so preparation sees no modal grab.
+                self._animate_modal_close(dialog, on_close=lambda: self.after(0, prepare))
+            if (getattr(self, "_batch_override_required", False)
+                    and not getattr(self, "_batch_override_confirmed", False)
+                    and availability["unavailable"]):
+                self._confirm_current_batch_override(dialog, availability, on_override=proceed_prepare)
+                return
+            proceed_prepare()
         cancel_button = ctk.CTkButton(actions, text="Cancel", height=44, fg_color=T.PANEL_LIGHT_ALT,
                                      text_color=T.TEXT_PRIMARY, command=cancel, text_color_disabled=T.TEXT_MUTED, border_color=T.BORDER_CONTROL, border_width=1)
         cancel_button.pack(side="left")
@@ -107,3 +123,67 @@ class GuidedSetupFlow:
         dialog.cancel_button = cancel_button
         dialog.protocol("WM_DELETE_WINDOW", cancel)
         finish_dialog_layout(dialog)
+
+    def _confirm_current_batch_override(self, parent_dialog, availability, *, on_override):
+        prompt = ctk.CTkToplevel(parent_dialog)
+        self._current_override_dialog = prompt
+        prompt.title("Current batch unavailable")
+        prompt.geometry("540x320")
+        prompt.configure(fg_color=T.BG_LIGHT)
+        prompt.transient(parent_dialog)
+        prompt.grab_set()
+        self._center_window(prompt, 540, 320)
+
+        card = ctk.CTkFrame(prompt, fg_color=T.PANEL_LIGHT, corner_radius=8, border_width=1, border_color=T.BORDER)
+        card.pack(fill="both", expand=True, padx=16, pady=16)
+        ctk.CTkLabel(
+            card, text="Current batch is overdue or already done",
+            font=(T.FONT_FAMILY, 16, "bold"), text_color=T.REJECT_RED_TEXT,
+        ).pack(anchor="w", padx=18, pady=(18, 6))
+        ctk.CTkLabel(
+            card,
+            text=f"{availability['warning']}\n\nChoose another batch or forcibly use this batch (override)?",
+            wraplength=460, justify="left", anchor="w", text_color=T.TEXT_PRIMARY,
+        ).pack(fill="x", padx=18, pady=(0, 16))
+
+        actions = ctk.CTkFrame(card, fg_color="transparent")
+        actions.pack(side="bottom", fill="x", padx=18, pady=(0, 18))
+
+        def change_batch():
+            self._current_override_dialog = None
+            prompt.destroy()
+            self._preparation_intent = None
+            self._animate_modal_close(parent_dialog, on_close=lambda: self.after(0, self.open_batch_setup_dialog))
+
+        def force_override():
+            self._current_override_dialog = None
+            self._batch_override_confirmed = True
+            self._batch_override_required = False
+            prompt.destroy()
+            if parent_dialog.winfo_exists():
+                parent_dialog.grab_set()
+            try:
+                self._jobs.submit(
+                    lambda: self.db.remember_batch_selection(
+                        self.current_batch_id, self.operator_name, self.target_egg_count, force_override=True
+                    ),
+                    lambda _: None,
+                    lambda _: None,
+                )
+            except Exception:
+                pass
+            on_override()
+
+        prompt.protocol("WM_DELETE_WINDOW", change_batch)
+        prompt.cancel_button = ctk.CTkButton(
+            actions, text="Choose another batch", height=42, fg_color=T.PANEL_LIGHT_ALT,
+            hover_color=T.PANEL_ACCENT, border_width=1, border_color=T.BORDER_CONTROL,
+            text_color=T.TEXT_PRIMARY, command=change_batch,
+        )
+        prompt.cancel_button.pack(side="left")
+        prompt.override_button = ctk.CTkButton(
+            actions, text="Force use batch (Override)", height=42, fg_color=T.PRIMARY_MAROON,
+            hover_color=T.HOVER_MAROON, text_color=T.TEXT_WHITE, font=(T.FONT_FAMILY, 13, "bold"),
+            command=force_override,
+        )
+        prompt.override_button.pack(side="right")

@@ -58,6 +58,14 @@ class BatchService:
         return elapsed, alert
 
     @staticmethod
+    def candling_status(current_stage: BatchStage, total_scanned: int) -> str:
+        if current_stage in (BatchStage.DAY_10, BatchStage.HATCHED, BatchStage.COMPLETED):
+            return "COMPLETED"
+        if total_scanned > 0:
+            return "PARTIAL"
+        return "NOT_CANDLED"
+
+    @staticmethod
     def create_batch(db: Session, payload: BatchCreate, user_id: Optional[UUID] = None) -> BatchModel:
         # Check uniqueness of batch_code
         existing = db.query(BatchModel).filter(BatchModel.batch_code == payload.batch_code).first()
@@ -240,7 +248,8 @@ class BatchService:
             total_scan_duration_seconds=scan_duration,
             notes=batch.notes,
             elapsed_days=elapsed,
-            milestone_alert=alert
+            milestone_alert=alert,
+            candling_status=BatchService.candling_status(batch.current_stage, total_scanned),
         )
 
     @staticmethod

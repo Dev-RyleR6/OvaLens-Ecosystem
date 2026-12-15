@@ -36,25 +36,57 @@ class NotificationService:
             .order_by(BatchModel.set_date.asc())
             .all()
         )
+        setting_batch_ids = [b.batch_id for b in active_batches if b.current_stage == BatchStage.SETTING]
+        scanned_by_batch: Dict[str, int] = {}
+        if setting_batch_ids:
+            scanned_by_batch = {
+                batch_id: int(count or 0)
+                for batch_id, count in db.query(
+                    EggScanModel.batch_id,
+                    func.count(EggScanModel.scan_id),
+                )
+                .filter(EggScanModel.batch_id.in_(setting_batch_ids))
+                .group_by(EggScanModel.batch_id)
+                .all()
+            }
+
         for batch in active_batches:
             set_dt = _ensure_utc(batch.set_date)
             elapsed = max(0, (now - set_dt).days)
             if batch.current_stage == BatchStage.SETTING and elapsed >= 10:
-                items.append(
-                    NotificationItem(
-                        notification_id=f"milestone:day10_due:{batch.batch_id}",
-                        category="MILESTONE",
-                        severity="warning",
-                        title=f"Day 10 candling due: {batch.batch_code}",
-                        message=(
-                            f"{batch.initial_egg_count:,} eggs in {batch.incubator_id} "
-                            f"(Day {elapsed} of 28)."
-                        ),
-                        href=f"/batches?batch={batch.batch_id}",
-                        entity_id=batch.batch_id,
-                        created_at=set_dt + timedelta(days=10),
+                scanned_count = scanned_by_batch.get(batch.batch_id, 0)
+                if scanned_count > 0:
+                    items.append(
+                        NotificationItem(
+                            notification_id=f"milestone:day10_incomplete:{batch.batch_id}",
+                            category="MILESTONE",
+                            severity="warning",
+                            title=f"Day 10 candling incomplete: {batch.batch_code}",
+                            message=(
+                                f"{scanned_count:,} of {batch.initial_egg_count:,} eggs scanned in "
+                                f"{batch.incubator_id} (Day {elapsed} of 28) — confirmation pending."
+                            ),
+                            href=f"/batches?batch={batch.batch_id}",
+                            entity_id=batch.batch_id,
+                            created_at=set_dt + timedelta(days=10),
+                        )
                     )
-                )
+                else:
+                    items.append(
+                        NotificationItem(
+                            notification_id=f"milestone:day10_due:{batch.batch_id}",
+                            category="MILESTONE",
+                            severity="warning",
+                            title=f"Day 10 candling due: {batch.batch_code}",
+                            message=(
+                                f"{batch.initial_egg_count:,} eggs in {batch.incubator_id} "
+                                f"(Day {elapsed} of 28)."
+                            ),
+                            href=f"/batches?batch={batch.batch_id}",
+                            entity_id=batch.batch_id,
+                            created_at=set_dt + timedelta(days=10),
+                        )
+                    )
             elif batch.current_stage == BatchStage.SETTING and 1 <= (10 - elapsed) <= 7:
                 days_left = 10 - elapsed
                 candling_date = (set_dt.astimezone(FARM_TIMEZONE) + timedelta(days=10)).strftime("%b %d")

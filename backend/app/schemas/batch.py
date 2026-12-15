@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Optional, List
+from typing import Literal, Optional, List
 from uuid import UUID
 from pydantic import BaseModel, Field, ConfigDict, field_validator
 from app.models.batch import DuckBreed, BatchStage, BatchStatus
@@ -75,6 +75,7 @@ class BatchResponse(BaseModel):
     created_by: Optional[UUID]
     created_at: datetime
     updated_at: datetime
+    total_scanned: Optional[int] = None
 
 
 class BatchSummaryResponse(BaseModel):
@@ -101,6 +102,7 @@ class BatchSummaryResponse(BaseModel):
     notes: Optional[str] = None
     elapsed_days: int = 0
     milestone_alert: Optional[str] = None
+    candling_status: Literal["NOT_CANDLED", "PARTIAL", "COMPLETED"] = "NOT_CANDLED"
 
 
 class FinalizeHatchPayload(BaseModel):

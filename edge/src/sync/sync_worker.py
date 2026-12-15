@@ -418,7 +418,11 @@ class BackgroundSyncWorker:
                         raise RuntimeError(self.last_error)
                     self._registered_sessions.add(session_id)
                 response = requests.put(f"{self.api_base_url}/api/v1/sessions/{session_id}/end",
-                    json={"ended_at": session["ended_at"]}, headers={"X-API-Key": self.api_key}, timeout=4.0)
+                    json={
+                        "ended_at": session["ended_at"],
+                        "mark_batch_candled": bool(session.get("mark_batch_candled")),
+                    },
+                    headers={"X-API-Key": self.api_key}, timeout=4.0)
                 if response.status_code != 200:
                     if response.status_code == 404:
                         self._registered_sessions.discard(session_id)

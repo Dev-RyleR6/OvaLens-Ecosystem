@@ -1,8 +1,10 @@
 from typing import List, Optional
 from fastapi import APIRouter, Depends, Query, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.batch import DuckBreed, BatchStatus, BatchModel
+from app.models.scan import EggScanModel
 from app.models.user import UserModel
 from app.models.audit import AuditLogModel
 from app.schemas.batch import (
@@ -30,8 +32,25 @@ def list_batches(
 
 @router.get("/active", response_model=List[BatchResponse], summary="List active incubation batches for Edge selection")
 def list_active_batches(db: Session = Depends(get_db)):
-    return db.query(BatchModel).filter(BatchModel.status.in_(
-        [BatchStatus.INCUBATING, BatchStatus.CANDLING_DUE])).all()
+    batches = db.query(BatchModel).filter(
+        BatchModel.status.in_([BatchStatus.INCUBATING, BatchStatus.CANDLING_DUE])
+    ).all()
+    if not batches:
+        return []
+    counts = {
+        batch_id: int(count or 0)
+        for batch_id, count in db.query(
+            EggScanModel.batch_id,
+            func.count(EggScanModel.scan_id),
+        )
+        .filter(EggScanModel.batch_id.in_([b.batch_id for b in batches]))
+        .group_by(EggScanModel.batch_id)
+        .all()
+    }
+    return [
+        BatchResponse.model_validate(b).model_copy(update={"total_scanned": counts.get(b.batch_id, 0)})
+        for b in batches
+    ]
 
 
 @router.post("/register", response_model=BatchResponse, summary="Register an offline batch from an authenticated Edge station")

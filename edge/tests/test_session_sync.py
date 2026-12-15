@@ -1,4 +1,5 @@
 """TASK-NEW-EDGE-SESSION-SYNC-01: closed runs, missing batches and replay fairness."""
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 from pathlib import Path
@@ -52,6 +53,7 @@ class Backend:
         assert not self.db.get_uncommitted_scans(session_id=session_id)
         body = self.sessions[session_id]
         body["ended_at"] = kwargs["json"]["ended_at"]
+        body["mark_batch_candled"] = bool(kwargs["json"].get("mark_batch_candled"))
         if self.end_failure == "lost":
             self.end_failure = None
             raise requests.ConnectionError("committed; response lost")
@@ -203,7 +205,8 @@ def test_saved_office_selection_uses_actual_backend_batch_id(hidden_ui, tmp_path
     app, _, _ = preview_app(tmp_path)
     select_staff(app, "Tester")
     office = {"batch_id": "KAY-SAMPLE-BATCH", "batch_code": "Kay Sample Batch", "breed": "KAYUMANGGI",
-        "incubator_id": "INC-1", "initial_egg_count": 1000, "set_date": "2026-01-01T00:00:00+08:00", "notes": None}
+        "incubator_id": "INC-1", "initial_egg_count": 1000,
+        "set_date": (datetime.now(timezone.utc) - timedelta(days=10)).isoformat(), "notes": None}
     def fetch():
         app.db.cache_batches([office])
         return app.db.list_available_batches()
@@ -226,3 +229,45 @@ def test_saved_office_selection_uses_actual_backend_batch_id(hidden_ui, tmp_path
         app.shutdown()
         if app.winfo_exists():
             app.destroy()
+
+
+def test_session_end_syncs_batch_candling_confirmation_and_progress(tmp_path, monkeypatch):
+    db = LocalDatabaseManager(tmp_path / "scans.db")
+    set_day = (datetime.now(timezone.utc) - timedelta(days=11)).isoformat()
+    db.cache_batches([{
+        "batch_id": "BATCH-PROG-1",
+        "batch_code": "BATCH-PROG-1",
+        "breed": "ITIM",
+        "incubator_id": "INC-2",
+        "initial_egg_count": 50,
+        "set_date": set_day,
+        "notes": None,
+        "current_stage": "SETTING",
+        "status": "CANDLING_DUE",
+        "total_scanned": 20,
+    }])
+    sid = str(uuid4())
+    db.create_session(sid, "BATCH-PROG-1", "DEV-1", "DAY_10", "Tester")
+    for seq in range(1, 6):
+        db.record_scan(str(uuid4()), sid, "BATCH-PROG-1", seq, "FERTILE", 0.91, 10, "ACCEPT", [])
+    # Unsynced 5 local scans + 20 remote synced scans = 25 / 50
+    progress_before = db.get_batch_progress("BATCH-PROG-1")
+    assert progress_before["total_scanned"] == 25
+    assert progress_before["current_stage"] == "SETTING"
+
+    # Partial completion keeps batch SETTING and sends mark_batch_candled=False
+    db.complete_session(sid, mark_batch_candled=False)
+    backend = Backend(db, monkeypatch)
+    worker = BackgroundSyncWorker(db, api_key="test")
+    worker._perform_sync()
+    assert db.get_session_stats(sid)["end_synced_at"]
+    assert backend.sessions[sid]["mark_batch_candled"] is False
+    assert db.get_local_batch("BATCH-PROG-1")["current_stage"] == "SETTING"
+
+    # Confirming completion later clears end_synced_at, updates local batch, and replays True to backend
+    db.set_session_candling_confirmed(sid, True)
+    assert db.get_local_batch("BATCH-PROG-1")["current_stage"] == "DAY_10"
+    assert db.get_session_stats(sid)["end_synced_at"] is None
+    worker._perform_sync()
+    assert db.get_session_stats(sid)["end_synced_at"]
+    assert backend.sessions[sid]["mark_batch_candled"] is True

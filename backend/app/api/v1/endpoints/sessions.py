@@ -10,7 +10,9 @@ from app.models.batch import BatchModel, BatchStage, BatchStatus
 from app.schemas.session import SessionCreate, SessionEnd, SessionResponse
 from app.api.deps import verify_api_key, get_current_user
 from app.core.exceptions import OvaLensAPIException
+from app.models.audit import AuditLogModel
 from app.models.user import UserModel
+from app.services.batch_service import BatchService
 
 router = APIRouter(prefix="/sessions", tags=["Candling Sessions"])
 
@@ -58,13 +60,8 @@ def create_session(
         operator_id=payload.operator_id,
         started_at=payload.started_at
     )
-    # Update batch current stage
-    # Offline history can arrive after hatch finalization. Only advance a live
-    # setting batch; replay must never move an older batch back to Day 10.
-    if (payload.stage == CandlingStage.DAY_10 and batch.current_stage == BatchStage.SETTING
-            and batch.status not in (BatchStatus.COMPLETED, BatchStatus.ARCHIVED)):
-        batch.current_stage = BatchStage.DAY_10
-
+    # Day 10 candling completion is confirmed explicitly via PUT /sessions/{id}/end
+    # (mark_batch_candled=True) or manually by a manager so partial runs stay incomplete.
     db.add(session)
     db.commit()
     db.refresh(session)
@@ -95,6 +92,30 @@ def end_session(
         raise OvaLensAPIException("Session end must be timezone-aware and at or after its start.",
                                   status_code=422, error_code="INVALID_SESSION_END")
     session.ended_at = payload.ended_at
+    if payload.mark_batch_candled and session.stage == CandlingStage.DAY_10:
+        batch = db.query(BatchModel).filter(BatchModel.batch_id == session.batch_id).first()
+        if batch and batch.status not in (BatchStatus.COMPLETED, BatchStatus.ARCHIVED):
+            _, hatch_alert = BatchService._compute_milestone(batch.set_date, BatchStage.DAY_10)
+            target_status = BatchStatus.CANDLING_DUE if hatch_alert else BatchStatus.INCUBATING
+            if batch.current_stage == BatchStage.SETTING:
+                batch.current_stage = BatchStage.DAY_10
+                batch.status = target_status
+                db.add(
+                    AuditLogModel(
+                        user_id=session.operator_id,
+                        action="BATCH_CANDLING_CONFIRMED",
+                        entity_type="Batch",
+                        entity_id=batch.batch_id,
+                        details={
+                            "batch_code": batch.batch_code,
+                            "session_id": str(session.session_id),
+                            "operator_name": session.operator_name,
+                            "source": "edge",
+                        },
+                    )
+                )
+            elif batch.current_stage == BatchStage.DAY_10 and batch.status == BatchStatus.CANDLING_DUE and not hatch_alert:
+                batch.status = BatchStatus.INCUBATING
     db.commit()
     db.refresh(session)
     return session

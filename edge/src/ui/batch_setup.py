@@ -8,7 +8,7 @@ import customtkinter as ctk
 from .select_field import SelectField
 
 from .theme import FUTheme as T
-from ..core.batches import BREEDS, FARM_TIMEZONE, new_batch_record
+from ..core.batches import BREEDS, FARM_TIMEZONE, assess_batch_availability, new_batch_record
 from ..core.operator_flow import validate_batch_config
 
 
@@ -19,6 +19,8 @@ class BatchSetupWindow(ctk.CTkToplevel):
         self.continue_to_prepare = getattr(app, "_prepare_after_selection", False)
         app._prepare_after_selection = False
         self.busy, self.loaded = False, False
+        self._overridden_batch_ids = set()
+        self._override_dialog = None
         self.draft_id = str(uuid4())
         self.title("Set up run")
         self.geometry("760x740")
@@ -255,9 +257,18 @@ class BatchSetupWindow(ctk.CTkToplevel):
         if row.get("needs_details"):
             message = "Older local batch: enter its real incubation details once. Existing scans keep their IDs."
         elif row:
+            info = assess_batch_availability(row)
             status = "Synced" if row.get("synced_at") else "Saved locally · registration pending"
             set_day = datetime.fromisoformat(row["set_date"]).astimezone(FARM_TIMEZONE).strftime("%Y-%m-%d")
-            message = f"{BREEDS[row['breed']]} · {row['incubator_id']} · {row['initial_egg_count']} original eggs\nSet: {set_day} · {status}"
+            day_text = f"Day {info['elapsed_days']} of 28" if info["elapsed_days"] is not None else "Unknown age"
+            message = (
+                f"{BREEDS[row['breed']]} · {row['incubator_id']} · {row['initial_egg_count']} original eggs\n"
+                f"Set: {set_day} ({day_text}) · {info['progress_text']} · {status}"
+            )
+            if info["unavailable"]:
+                message += f"\nWARNING (Unavailable): {info['warning']}"
+            elif info["day10_due"]:
+                message += "\nDay 10 candling is due for this batch."
             if row.get("sync_error"):
                 message += "\n" + row["sync_error"]
         else:
@@ -328,6 +339,75 @@ class BatchSetupWindow(ctk.CTkToplevel):
         except ValueError as exc:
             self.failed(str(exc))
             return
+
+        force_override = False
+        if mode == "Choose batch":
+            availability = assess_batch_availability(record)
+            if availability["unavailable"] and record["batch_id"] not in self._overridden_batch_ids:
+                self._confirm_batch_override(record, availability)
+                return
+            force_override = record["batch_id"] in self._overridden_batch_ids
+
+        self._commit_selection(mode, record, batch_id, operator, target, selected_operator, force_override=force_override)
+
+    def _confirm_batch_override(self, record, availability):
+        if self._override_dialog is not None and self._override_dialog.winfo_exists():
+            self._override_dialog.lift()
+            return
+        dialog = ctk.CTkToplevel(self)
+        self._override_dialog = dialog
+        dialog.title("Batch unavailable")
+        dialog.geometry("540x320")
+        dialog.configure(fg_color=T.BG_LIGHT)
+        dialog.transient(self)
+        dialog.grab_set()
+        self.app._center_window(dialog, 540, 320)
+
+        card = ctk.CTkFrame(dialog, fg_color=T.PANEL_LIGHT, corner_radius=8, border_width=1, border_color=T.BORDER)
+        card.pack(fill="both", expand=True, padx=16, pady=16)
+        ctk.CTkLabel(
+            card, text="Batch unavailable — Overdue or already done",
+            font=(T.FONT_FAMILY, 16, "bold"), text_color=T.REJECT_RED_TEXT,
+        ).pack(anchor="w", padx=18, pady=(18, 6))
+        ctk.CTkLabel(
+            card,
+            text=f"{availability['warning']}\n\nDo you want to choose another batch or forcibly use this batch (override)?",
+            wraplength=460, justify="left", anchor="w", text_color=T.TEXT_PRIMARY,
+        ).pack(fill="x", padx=18, pady=(0, 16))
+
+        actions = ctk.CTkFrame(card, fg_color="transparent")
+        actions.pack(side="bottom", fill="x", padx=18, pady=(0, 18))
+
+        def cancel_override():
+            self._override_dialog = None
+            dialog.destroy()
+            if self.winfo_exists():
+                self.grab_set()
+                self.notice.configure(text="Select a different active batch, or confirm override to force use.", text_color=T.TEXT_MUTED)
+
+        def force_use():
+            self._overridden_batch_ids.add(record["batch_id"])
+            self._override_dialog = None
+            dialog.destroy()
+            if self.winfo_exists():
+                self.grab_set()
+                self.apply()
+
+        dialog.protocol("WM_DELETE_WINDOW", cancel_override)
+        dialog.cancel_button = ctk.CTkButton(
+            actions, text="Choose another batch", height=42, fg_color=T.PANEL_LIGHT_ALT,
+            hover_color=T.PANEL_ACCENT, border_width=1, border_color=T.BORDER_CONTROL,
+            text_color=T.TEXT_PRIMARY, command=cancel_override,
+        )
+        dialog.cancel_button.pack(side="left")
+        dialog.override_button = ctk.CTkButton(
+            actions, text="Force use batch (Override)", height=42, fg_color=T.PRIMARY_MAROON,
+            hover_color=T.HOVER_MAROON, text_color=T.TEXT_WHITE, font=(T.FONT_FAMILY, 13, "bold"),
+            command=force_use,
+        )
+        dialog.override_button.pack(side="right")
+
+    def _commit_selection(self, mode, record, batch_id, operator, target, selected_operator, *, force_override=False):
         self.busy = True
         generation = self.app._operation_generation
         self.save.configure(state="disabled", text="Saving locally…")
@@ -338,7 +418,7 @@ class BatchSetupWindow(ctk.CTkToplevel):
             self.app.db.select_operator(selected_operator["user_id"])
             if mode != "Choose batch":
                 self.app.db.save_local_batch(record, self.app.device_id, operator, selected_operator["user_id"])
-            return self.app.db.remember_batch_selection(batch_id, operator, target)
+            return self.app.db.remember_batch_selection(batch_id, operator, target, force_override=force_override)
         def saved(batch):
             if not self.winfo_exists():
                 return
@@ -346,7 +426,7 @@ class BatchSetupWindow(ctk.CTkToplevel):
             if self.app._closing or generation != self.app._operation_generation:
                 self.failed("Batch saved locally. Setup was stopped; select it when the station is idle.")
                 return
-            self.app._apply_batch_selection(batch, operator, target)
+            self.app._apply_batch_selection(batch, operator, target, force_override=force_override)
             self.app.operator_id = selected_operator["user_id"]
             self.app._set_session_active_state(False)
             if self.continue_to_prepare:

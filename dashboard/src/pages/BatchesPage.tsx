@@ -39,8 +39,9 @@ type SortField = 'batch_code' | 'set_date' | 'initial_egg_count' | 'fertility_ra
 type SortOrder = 'asc' | 'desc';
 
 export const BatchesPage: React.FC = () => {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const requestedBatch = searchParams.get("batch");
+  const handledRequestedBatch = useRef<string | null>(null);
   const { pollingInterval } = usePreferences();
   const batchRequest = useRef(0);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -172,8 +173,16 @@ export const BatchesPage: React.FC = () => {
   };
 
   useEffect(() => {
+    if (!requestedBatch) {
+      handledRequestedBatch.current = null;
+      return;
+    }
+    if (handledRequestedBatch.current === requestedBatch) return;
     const requested = batches.find(batch => batch.batch_id === requestedBatch);
-    if (requested) void handleSelectBatch(requested);
+    if (requested) {
+      handledRequestedBatch.current = requestedBatch;
+      handleSelectBatch(requested);
+    }
   }, [requestedBatch, batches]);
 
   const handleAdvanceStage = async () => {
@@ -536,7 +545,10 @@ export const BatchesPage: React.FC = () => {
                       </td>
                       <td className="py-3 px-4 batch-numbers">
                         <strong>{b.initial_egg_count.toLocaleString()}</strong>
-                        <p>{b.total_scanned.toLocaleString()} scans</p>
+                        <p>
+                          {b.total_scanned.toLocaleString()} / {b.initial_egg_count.toLocaleString()} scanned
+                          {b.candling_status === 'PARTIAL' ? ' (Partial)' : b.candling_status === 'COMPLETED' ? ' (Done)' : ''}
+                        </p>
                       </td>
                       <td className="py-3 px-4">
                         <BatchIncubationStatus batch={b} />
@@ -607,7 +619,10 @@ export const BatchesPage: React.FC = () => {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-3 text-slate-600">
-                  <span>Initial Egg Set: <strong>{b.initial_egg_count}</strong></span>
+                  <span>
+                    Candled: <strong>{b.total_scanned.toLocaleString()} / {b.initial_egg_count.toLocaleString()}</strong>
+                    {b.candling_status === 'PARTIAL' ? ' · Partial' : b.candling_status === 'COMPLETED' ? ' · Complete' : ''}
+                  </span>
                   {b.total_scan_duration_seconds != null && (
                     <span className="tabular-nums">
                       Scan duration:{' '}
@@ -776,7 +791,14 @@ export const BatchesPage: React.FC = () => {
       {/* Batch Details Drawer (Sheet) */}
       <Sheet
         isOpen={isDrawerOpen}
-        onClose={() => setIsDrawerOpen(false)}
+        onClose={() => {
+          setIsDrawerOpen(false);
+          if (searchParams.has('batch')) {
+            const next = new URLSearchParams(searchParams);
+            next.delete('batch');
+            setSearchParams(next, { replace: true });
+          }
+        }}
         title={selectedBatch ? `Batch: ${selectedBatch.batch_code}` : ''}
         description="Incubation progress, operator candling shifts, and yield metrics"
       >
@@ -827,7 +849,17 @@ export const BatchesPage: React.FC = () => {
 
             {/* Classification Yield Breakdown */}
             <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-              <h4 className="font-bold text-slate-800">Candling Yield Summary</h4>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="font-bold text-slate-800">Candling Yield Summary</h4>
+                <span className="text-xs font-semibold text-slate-600 tabular-nums">
+                  {selectedBatch.total_scanned.toLocaleString()} / {selectedBatch.initial_egg_count.toLocaleString()} scanned ·{' '}
+                  {selectedBatch.current_stage === 'DAY_10' || selectedBatch.current_stage === 'HATCHED' || selectedBatch.current_stage === 'COMPLETED'
+                    ? 'Day 10 complete'
+                    : selectedBatch.total_scanned > 0
+                      ? 'Partially candled'
+                      : 'Not candled'}
+                </span>
+              </div>
               <div className="grid grid-cols-2 gap-2 text-center">
                 <div className="text-agri-green">
                   <span className="text-[10px] text-emerald-700 font-semibold block">Fertile</span>

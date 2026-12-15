@@ -1,4 +1,5 @@
 """Native offline batch form, remembered selection and legacy recovery; fake hardware."""
+import pytest
 from test_camera_preview_ui import preview_app, hidden_ui
 from test_live_camera_ui import pump
 from test_session_sync import local_run
@@ -107,5 +108,53 @@ def test_invalid_or_failed_save_never_activates_a_batch_and_stop_cancels_late_se
         pump(app, lambda: not dialog.busy)
         assert app.db.get_local_batch(dialog.draft_id) and app.current_batch_id == previous
         assert "Setup was stopped" in dialog.notice.cget("text")
+    finally:
+        finish(app)
+
+
+@pytest.mark.parametrize("reason", ["overdue", "already_candled"])
+def test_unavailable_batch_prompts_for_force_override_and_allows_cancel_or_force(hidden_ui, tmp_path, reason):
+    from datetime import datetime, timedelta, timezone
+    app, _, _ = preview_app(tmp_path)
+    days_ago = 30 if reason == "overdue" else 11
+    stage = "SETTING" if reason == "overdue" else "DAY_10"
+    record = {
+        "batch_id": f"BATCH-{reason.upper()}",
+        "batch_code": f"BATCH-{reason.upper()}",
+        "breed": "ITIM",
+        "incubator_id": "INC-9",
+        "initial_egg_count": 80,
+        "set_date": (datetime.now(timezone.utc) - timedelta(days=days_ago)).isoformat(),
+        "notes": None,
+        "current_stage": stage,
+        "status": "INCUBATING",
+        "total_scanned": 80 if reason == "already_candled" else 12,
+    }
+    app.db.cache_batches([record])
+    previous = app.current_batch_id
+    try:
+        dialog = open_setup(app)
+        dialog.mode.set("Choose batch")
+        dialog.change_mode("Choose batch")
+        dialog.choose(record["batch_code"])
+        assert "WARNING (Unavailable)" in dialog.summary.cget("text")
+
+        # Attempting to apply opens the overdue/done confirmation prompt
+        dialog.apply()
+        pump(app, lambda: dialog._override_dialog is not None)
+        assert app.current_batch_id == previous
+
+        # Choosing another batch dismisses prompt without selecting unavailable batch
+        dialog._override_dialog.cancel_button.invoke()
+        pump(app, lambda: dialog._override_dialog is None)
+        assert app.current_batch_id == previous
+
+        # Force-using batch proceeds and remembers override preference
+        dialog.apply()
+        pump(app, lambda: dialog._override_dialog is not None)
+        dialog._override_dialog.override_button.invoke()
+        pump(app, lambda: app.current_batch_id == record["batch_id"])
+        assert app._batch_override_confirmed is True
+        assert app.db.get_batch_preferences()["force_override"] is True
     finally:
         finish(app)

@@ -148,6 +148,8 @@ class LocalDatabaseManager:
             for column in ("end_synced_at", "sync_last_attempt_at", "sync_error"):
                 if column not in session_columns:
                     conn.execute(f"ALTER TABLE local_sessions ADD COLUMN {column} TEXT;")
+            if "mark_batch_candled" not in session_columns:
+                conn.execute("ALTER TABLE local_sessions ADD COLUMN mark_batch_candled INTEGER NOT NULL DEFAULT 0;")
             scan_columns = {r[1] for r in conn.execute("PRAGMA table_info(local_scans);")}
             if "evidence_json" not in scan_columns:
                 conn.execute("ALTER TABLE local_scans ADD COLUMN evidence_json TEXT;")
@@ -181,6 +183,12 @@ class LocalDatabaseManager:
                 id INTEGER PRIMARY KEY CHECK(id=1), data_json TEXT NOT NULL);""")
             if "manual_review_count" not in session_columns:
                 conn.execute("ALTER TABLE local_sessions ADD COLUMN manual_review_count INTEGER DEFAULT 0;")
+            if "current_stage" not in batch_columns:
+                conn.execute("ALTER TABLE local_batches ADD COLUMN current_stage TEXT NOT NULL DEFAULT 'SETTING';")
+            if "status" not in batch_columns:
+                conn.execute("ALTER TABLE local_batches ADD COLUMN status TEXT NOT NULL DEFAULT 'INCUBATING';")
+            if "remote_total_scanned" not in batch_columns:
+                conn.execute("ALTER TABLE local_batches ADD COLUMN remote_total_scanned INTEGER NOT NULL DEFAULT 0;")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_scans_sync ON local_scans(is_synced);")
             conn.execute("""CREATE INDEX IF NOT EXISTS idx_scan_image_outbox
                 ON local_scans(image_last_attempt_at, scanned_at, scan_id)
@@ -246,37 +254,126 @@ class LocalDatabaseManager:
     def get_local_batch(self, batch_id):
         with self._get_connection() as conn:
             row = conn.execute("SELECT * FROM local_batches WHERE batch_id=?;", (batch_id,)).fetchone()
-            return dict(row) if row else None
+            if not row:
+                return None
+            item = dict(row)
+            local_total, unsynced_total = self._batch_scan_counts(conn, batch_id).get(batch_id, (0, 0))
+            remote_total = int(item.get("remote_total_scanned") or 0)
+            item["total_scanned"] = max(remote_total + unsynced_total, local_total)
+            confirmed = bool(conn.execute(
+                "SELECT 1 FROM local_sessions WHERE batch_id=? AND mark_batch_candled=1 LIMIT 1;",
+                (batch_id,),
+            ).fetchone())
+            if confirmed and (item.get("current_stage") or "SETTING") == "SETTING":
+                item["current_stage"] = "DAY_10"
+            return item
 
     def cache_batches(self, records):
         from ..core.batches import validate_batch_record
         with self._get_connection() as conn:
             for record in records:
                 values = validate_batch_record(record)
+                raw_stage = str(record.get("current_stage") or "SETTING").strip().upper()
+                current_stage = raw_stage if raw_stage in {"SETTING", "DAY_10", "HATCHED", "COMPLETED"} else "SETTING"
+                raw_status = str(record.get("status") or "INCUBATING").strip().upper()
+                batch_status = raw_status if raw_status in {"INCUBATING", "CANDLING_DUE", "COMPLETED", "ARCHIVED"} else "INCUBATING"
+                raw_total = record.get("total_scanned")
+                remote_total = raw_total if type(raw_total) is int and raw_total >= 0 else 0
                 if conn.execute("SELECT 1 FROM local_batches WHERE batch_code=? AND batch_id<>?;",
                                 (values["batch_code"], values["batch_id"])).fetchone():
                     continue  # A conflicting server code cannot hide other available batches.
+                local_confirmed = conn.execute(
+                    "SELECT 1 FROM local_sessions WHERE batch_id=? AND mark_batch_candled=1 LIMIT 1;",
+                    (values["batch_id"],),
+                ).fetchone()
+                if local_confirmed and current_stage == "SETTING":
+                    current_stage = "DAY_10"
                 conn.execute("""INSERT INTO local_batches
                     (batch_id,batch_code,breed,incubator_id,initial_egg_count,set_date,notes,
-                     device_id,operator_name,origin,created_at,synced_at)
+                     device_id,operator_name,origin,created_at,synced_at,
+                     current_stage,status,remote_total_scanned)
                     VALUES (:batch_id,:batch_code,:breed,:incubator_id,:initial_egg_count,:set_date,:notes,
-                            '', '', 'CACHED', :now, :now)
+                            '', '', 'CACHED', :now, :now, :current_stage, :status, :remote_total_scanned)
                     ON CONFLICT(batch_id) DO UPDATE SET batch_code=excluded.batch_code, breed=excluded.breed,
                         incubator_id=excluded.incubator_id, initial_egg_count=excluded.initial_egg_count,
-                        set_date=excluded.set_date, notes=excluded.notes
+                        set_date=excluded.set_date, notes=excluded.notes,
+                        current_stage=excluded.current_stage, status=excluded.status,
+                        remote_total_scanned=MAX(local_batches.remote_total_scanned, excluded.remote_total_scanned)
                     WHERE local_batches.synced_at IS NOT NULL;""",
-                    {**values, "now": datetime.now(timezone.utc).isoformat()})
+                    {
+                        **values,
+                        "current_stage": current_stage,
+                        "status": batch_status,
+                        "remote_total_scanned": remote_total,
+                        "now": datetime.now(timezone.utc).isoformat(),
+                    })
             conn.commit()
+
+    def _batch_scan_counts(self, conn, batch_id: Optional[str] = None) -> Dict[str, tuple]:
+        if batch_id is not None:
+            row = conn.execute(
+                """SELECT COUNT(*) AS local_total,
+                          SUM(CASE WHEN is_synced = 0 THEN 1 ELSE 0 END) AS unsynced_total
+                   FROM local_scans WHERE batch_id = ?;""",
+                (batch_id,),
+            ).fetchone()
+            return {batch_id: (int(row["local_total"] or 0), int(row["unsynced_total"] or 0))} if row else {}
+        counts = {}
+        for row in conn.execute(
+            """SELECT batch_id, COUNT(*) AS local_total,
+                      SUM(CASE WHEN is_synced = 0 THEN 1 ELSE 0 END) AS unsynced_total
+               FROM local_scans GROUP BY batch_id;"""
+        ):
+            counts[row["batch_id"]] = (int(row["local_total"] or 0), int(row["unsynced_total"] or 0))
+        return counts
 
     def list_available_batches(self):
         with self._get_connection() as conn:
-            records = [dict(row) for row in conn.execute("SELECT * FROM local_batches ORDER BY created_at DESC, batch_id;")]
+            scan_counts = self._batch_scan_counts(conn)
+            confirmed_batches = {
+                row[0] for row in conn.execute("SELECT DISTINCT batch_id FROM local_sessions WHERE mark_batch_candled=1;")
+            }
+            records = []
+            for row in conn.execute("SELECT * FROM local_batches ORDER BY created_at DESC, batch_id;"):
+                item = dict(row)
+                local_total, unsynced_total = scan_counts.get(item["batch_id"], (0, 0))
+                remote_total = int(item.get("remote_total_scanned") or 0)
+                item["total_scanned"] = max(remote_total + unsynced_total, local_total)
+                if item["batch_id"] in confirmed_batches and (item.get("current_stage") or "SETTING") == "SETTING":
+                    item["current_stage"] = "DAY_10"
+                records.append(item)
             # Legacy references remain untouched until the worker supplies their real metadata.
-            records.extend(dict(row) for row in conn.execute("""SELECT s.batch_id,
+            for row in conn.execute("""SELECT s.batch_id,
                 s.batch_id AS batch_code, 1 AS needs_details FROM local_sessions s
                 WHERE NOT EXISTS (SELECT 1 FROM local_batches b WHERE b.batch_id=s.batch_id)
-                GROUP BY s.batch_id ORDER BY MAX(s.started_at) DESC;"""))
+                GROUP BY s.batch_id ORDER BY MAX(s.started_at) DESC;"""):
+                item = dict(row)
+                local_total, _ = scan_counts.get(item["batch_id"], (0, 0))
+                item["total_scanned"] = local_total
+                records.append(item)
             return records
+
+    def get_batch_progress(self, batch_id: str) -> Dict[str, Any]:
+        with self._get_connection() as conn:
+            batch_row = conn.execute("SELECT * FROM local_batches WHERE batch_id = ?;", (batch_id,)).fetchone()
+            local_total, unsynced_total = self._batch_scan_counts(conn, batch_id).get(batch_id, (0, 0))
+            confirmed = bool(conn.execute(
+                "SELECT 1 FROM local_sessions WHERE batch_id = ? AND mark_batch_candled = 1 LIMIT 1;",
+                (batch_id,),
+            ).fetchone())
+            remote_total = int((batch_row["remote_total_scanned"] if batch_row else 0) or 0)
+            current_stage = (batch_row["current_stage"] if batch_row else "SETTING") or "SETTING"
+            if confirmed and current_stage == "SETTING":
+                current_stage = "DAY_10"
+            return {
+                "batch_id": batch_id,
+                "initial_egg_count": int(batch_row["initial_egg_count"]) if batch_row else 0,
+                "total_scanned": max(remote_total + unsynced_total, local_total),
+                "current_stage": current_stage,
+                "status": (batch_row["status"] if batch_row else "INCUBATING") or "INCUBATING",
+                "set_date": batch_row["set_date"] if batch_row else None,
+                "locally_confirmed": confirmed,
+            }
 
     def get_pending_batches(self, limit=5):
         with self._get_connection() as conn:
@@ -346,7 +443,7 @@ class LocalDatabaseManager:
             conn.commit()
             return dict(row)
 
-    def remember_batch_selection(self, batch_id, operator_name, target):
+    def remember_batch_selection(self, batch_id, operator_name, target, *, force_override: bool = False):
         from ..core.operator_flow import validate_batch_config
         batch_id, operator_name, target = validate_batch_config(batch_id, operator_name, target, "DAY_10")
         batch = self.get_local_batch(batch_id)
@@ -355,7 +452,7 @@ class LocalDatabaseManager:
         if target > batch["initial_egg_count"]:
             raise ValueError("This run's scan target cannot exceed the original egg count.")
         values = {"batch_id": batch_id, "breed": batch["breed"], "incubator_id": batch["incubator_id"],
-                  "operator": operator_name, "egg_count": target}
+                  "operator": operator_name, "egg_count": target, "force_override": bool(force_override)}
         with self._get_connection() as conn:
             conn.execute("INSERT INTO batch_preferences VALUES (1,?) ON CONFLICT(id) DO UPDATE SET data_json=excluded.data_json;",
                          (json.dumps(values),))
@@ -707,7 +804,12 @@ class LocalDatabaseManager:
             """, (limit,))
             return [dict(row) for row in cursor.fetchall()]
 
-    def complete_session(self, session_id: str, ended_at: Optional[str] = None) -> Dict[str, Any]:
+    def complete_session(
+        self,
+        session_id: str,
+        ended_at: Optional[str] = None,
+        mark_batch_candled: Optional[bool] = None,
+    ) -> Dict[str, Any]:
         """Finalize session metadata, commit counts, and execute SQLite WAL checkpoint."""
         if not ended_at:
             ended_at = datetime.now(timezone.utc).isoformat()
@@ -717,6 +819,8 @@ class LocalDatabaseManager:
                 SET ended_at = ?
                 WHERE session_id = ? AND (ended_at IS NULL OR ended_at = '');
             """, (ended_at, session_id))
+            if mark_batch_candled is not None:
+                self._apply_session_candling_confirmation(conn, session_id, bool(mark_batch_candled))
             conn.commit()
             # Run a passive WAL checkpoint to flush pending transactions to disk safely
             try:
@@ -724,6 +828,48 @@ class LocalDatabaseManager:
             except Exception:
                 pass
         return self.get_session_stats(session_id)
+
+    def set_session_candling_confirmed(self, session_id: str, mark_candled: bool = True) -> Dict[str, Any]:
+        """Persist Day 10 batch completion confirmation on a session and queue backend re-sync."""
+        with self._get_connection() as conn:
+            self._apply_session_candling_confirmation(conn, session_id, bool(mark_candled))
+            conn.commit()
+        return self.get_session_stats(session_id)
+
+    @staticmethod
+    def _apply_session_candling_confirmation(conn, session_id: str, mark_candled: bool) -> None:
+        row = conn.execute(
+            "SELECT batch_id, mark_batch_candled FROM local_sessions WHERE session_id = ?;",
+            (session_id,),
+        ).fetchone()
+        if row is None:
+            return
+        new_flag = 1 if mark_candled else 0
+        if int(row["mark_batch_candled"] or 0) != new_flag:
+            conn.execute(
+                "UPDATE local_sessions SET mark_batch_candled = ?, end_synced_at = NULL WHERE session_id = ?;",
+                (new_flag, session_id),
+            )
+        if mark_candled:
+            conn.execute(
+                """UPDATE local_batches
+                   SET current_stage = CASE WHEN current_stage = 'SETTING' THEN 'DAY_10' ELSE current_stage END,
+                       status = CASE WHEN status = 'CANDLING_DUE' THEN 'INCUBATING' ELSE status END
+                   WHERE batch_id = ?;""",
+                (row["batch_id"],),
+            )
+        else:
+            still_confirmed = conn.execute(
+                "SELECT 1 FROM local_sessions WHERE batch_id = ? AND mark_batch_candled = 1 LIMIT 1;",
+                (row["batch_id"],),
+            ).fetchone()
+            if not still_confirmed:
+                conn.execute(
+                    """UPDATE local_batches
+                       SET current_stage = CASE WHEN current_stage = 'DAY_10' THEN 'SETTING' ELSE current_stage END
+                       WHERE batch_id = ?;""",
+                    (row["batch_id"],),
+                )
 
     def discard_open_session(self, session_id: str) -> int:
         """Remove a local draft and return the number of photos that could not be removed."""

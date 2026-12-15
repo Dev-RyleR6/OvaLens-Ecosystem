@@ -17,6 +17,7 @@ class SessionCreate(BaseModel):
 
 class SessionEnd(BaseModel):
     ended_at: datetime
+    mark_batch_candled: bool = False
 
 
 class SessionResponse(BaseModel):

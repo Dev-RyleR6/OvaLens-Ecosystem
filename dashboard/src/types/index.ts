@@ -53,6 +53,7 @@ export interface BatchSummary extends Batch {
   total_scan_duration_seconds?: number | null;
   elapsed_days?: number;
   milestone_alert?: string;
+  candling_status?: 'NOT_CANDLED' | 'PARTIAL' | 'COMPLETED';
 }
 
 export interface SessionSummaryItem {
