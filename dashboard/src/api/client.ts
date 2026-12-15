@@ -8,19 +8,11 @@ import {
   AnalyticsOverview,
   EconomicYield,
   CandlingSession,
-  MortalityTrends,
-  BreedMetricItem,
   BatchStage,
   User,
   UserRole,
   AuditLog,
-  HatcherySettings,
-  ModelCheckpoint,
-  TrainingLossEpoch,
-  ModelOpsSummary,
   FertilityClass,
-  PenoySalvageRecord,
-  HistoricalRecordSummary,
   LoginCredentials,
   AuthResponse,
   BatchForecastResponse,
@@ -98,16 +90,6 @@ export const apiClient = {
     return res.data;
   },
 
-  getMortalityTrends: async (): Promise<MortalityTrends> => {
-    const res = await api.get<MortalityTrends>('/analytics/mortality-trends');
-    return res.data;
-  },
-
-  getBreedComparison: async (): Promise<BreedMetricItem[]> => {
-    const res = await api.get<{ breeds: BreedMetricItem[] }>('/analytics/breed-comparison');
-    return res.data?.breeds || [];
-  },
-
   // Batches
   getAllBatches: async (): Promise<BatchSummary[]> => {
     const batches: BatchSummary[] = [];
@@ -120,11 +102,6 @@ export const apiClient = {
 
   getBatches: async (): Promise<BatchSummary[]> => {
     const res = await api.get<BatchSummary[]>('/batches');
-    return res.data;
-  },
-
-  getBatch: async (batchId: string): Promise<BatchSummary> => {
-    const res = await api.get<BatchSummary>(`/batches/${batchId}`);
     return res.data;
   },
 
@@ -162,11 +139,6 @@ export const apiClient = {
     await api.delete(`/batches/${batchId}`);
   },
 
-  getMortalityProgression: async (): Promise<any> => {
-    const res = await api.get('/analytics/mortality-progression');
-    return res.data;
-  },
-
   // Sessions
   getSessions: async (batchId?: string): Promise<CandlingSession[]> => {
     const sessions: CandlingSession[] = [];
@@ -178,11 +150,6 @@ export const apiClient = {
   },
 
   // Scans
-  getScans: async (params?: { batch_id?: string; final_class?: string; limit?: number }): Promise<EggScan[]> => {
-    const res = await api.get<EggScan[]>('/scans', { params });
-    return res.data;
-  },
-
   searchScans: async (params: ScanSearchParams, signal?: AbortSignal): Promise<ScanPage> => {
     const res = await api.get<ScanPage>('/scans/search', { params, signal });
     return res.data;
@@ -314,101 +281,8 @@ export const apiClient = {
     return res.data;
   },
 
-  downloadBackupUrl: (filename: string) => `/api/v1/settings/backups/${encodeURIComponent(filename)}/download`,
-
   // Reports
   downloadCSVUrl: (batchId: string) => `/api/v1/reports/batch/${batchId}/csv`,
-  downloadPDFUrl: (batchId: string) => `/api/v1/reports/batch/${batchId}/pdf`,
-
-  // MLOps & Model Metrics
-  getModelOpsSummary: async (): Promise<ModelOpsSummary> => {
-    return {
-      active_model_version: 'yolov8n-fp16-v1.2.onnx',
-      total_training_images: 4800,
-      dataset_distribution: {
-        fertile: 3200,
-        infertile: 1600,
-      },
-      overall_map50: 0.958,
-      overall_precision: 0.942,
-      overall_recall: 0.961,
-      avg_latency_ms: 24.6,
-      confusion_matrix: {
-        classes: ['FERTILE', 'INFERTILE'],
-        matrix: [
-          [0.96, 0.04],
-          [0.05, 0.95],
-        ],
-        raw_counts: [
-          [480, 20],
-          [25, 475],
-        ],
-      },
-    };
-  },
-
-  getModelCheckpoints: async (): Promise<ModelCheckpoint[]> => {
-    return [
-      {
-        model_id: 'mdl-onnx-v1.2',
-        version_tag: 'yolov8n-fp16-v1.2.onnx',
-        format: 'ONNX_FP16',
-        architecture: 'YOLOv8 Nano (Candling Customized)',
-        file_size_mb: 6.2,
-        map50: 0.958,
-        map50_95: 0.784,
-        precision: 0.942,
-        recall: 0.961,
-        avg_latency_ms: 24.6,
-        is_active: true,
-        deployed_stations: ['STATION-01-RP5', 'STATION-02-PC'],
-        created_at: new Date(Date.now() - 7 * 86400000).toISOString(),
-      },
-      {
-        model_id: 'mdl-onnx-v1.1',
-        version_tag: 'yolov8s-fp16-v1.1.onnx',
-        format: 'ONNX_FP16',
-        architecture: 'YOLOv8 Small (High Capacity)',
-        file_size_mb: 22.4,
-        map50: 0.964,
-        map50_95: 0.798,
-        precision: 0.951,
-        recall: 0.968,
-        avg_latency_ms: 38.2,
-        is_active: false,
-        deployed_stations: [],
-        created_at: new Date(Date.now() - 21 * 86400000).toISOString(),
-      },
-    ];
-  },
-
-  getTrainingLoss: async (): Promise<TrainingLossEpoch[]> => {
-    return [
-      { epoch: 10, train_box_loss: 0.142, val_box_loss: 0.158, train_cls_loss: 0.198, val_cls_loss: 0.21, map50: 0.62 },
-      { epoch: 20, train_box_loss: 0.112, val_box_loss: 0.128, train_cls_loss: 0.154, val_cls_loss: 0.165, map50: 0.78 },
-      { epoch: 30, train_box_loss: 0.089, val_box_loss: 0.098, train_cls_loss: 0.118, val_cls_loss: 0.129, map50: 0.88 },
-      { epoch: 40, train_box_loss: 0.071, val_box_loss: 0.079, train_cls_loss: 0.091, val_cls_loss: 0.099, map50: 0.93 },
-      { epoch: 50, train_box_loss: 0.058, val_box_loss: 0.065, train_cls_loss: 0.072, val_cls_loss: 0.078, map50: 0.958 },
-    ];
-  },
-
-  deployModelCheckpoint: async (modelId: string): Promise<ModelCheckpoint> => {
-    return {
-      model_id: modelId,
-      version_tag: `${modelId}.onnx`,
-      format: 'ONNX_FP16',
-      architecture: 'YOLOv8 Nano (Candling Customized)',
-      file_size_mb: 6.2,
-      map50: 0.958,
-      map50_95: 0.784,
-      precision: 0.942,
-      recall: 0.961,
-      avg_latency_ms: 24.6,
-      is_active: true,
-      deployed_stations: ['STATION-01-RP5', 'STATION-02-PC'],
-      created_at: new Date().toISOString(),
-    };
-  },
 };
 
 export default apiClient;

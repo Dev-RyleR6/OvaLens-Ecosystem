@@ -27,7 +27,6 @@ from .theme import FUTheme, fit_caption
 from .desktop_style import configure_desktop, install_entry_focus, fit_dialog_content, add_dialog_stop, finish_dialog_layout
 from ..core.camera import CameraGrabber
 from ..core.inference import InferenceEngine
-from ..core.chamber_controller import ChamberController, ChamberState
 from ..core.background_jobs import BackgroundJobs
 from ..core.inference_worker import InferenceWorker
 from ..core.capture_view import CaptureView
@@ -35,7 +34,6 @@ from ..core.operator_flow import OperatorState, validate_batch_config
 from ..core.operator_cues import cycle_cue
 from ..core.session_metrics import estimate_capacity, format_duration
 from ..core.station import EdgeStation
-from ..iot.serial_driver import ESP32SerialDriver
 from ..db.local_db import LocalDatabaseManager
 from ..sync.sync_worker import BackgroundSyncWorker
 from .station_settings import StationSettingsWindow
@@ -165,13 +163,6 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         self.fertile_count = 0
         self.infertile_count = 0
         self.review_count = 0
-
-        # Wire ChamberController callbacks if provided
-        if self.chamber is not None:
-            self.chamber.on_state_change = lambda s, c, t: self._ui_events.put(lambda: self._on_chamber_state_change(s, c, t))
-            self.chamber.on_scan_result = lambda r: self._ui_events.put(lambda: self._on_chamber_scan_result(r))
-            self.chamber.on_batch_complete = lambda c: self._ui_events.put(lambda: self._on_batch_complete_callback(c))
-            self.chamber.on_jam_detected = lambda: self._ui_events.put(self._on_jam_detected)
 
         # Window Configuration (Industrial Pro Gray Theme)
         self.title("OvaLens — Candling station")
@@ -1603,49 +1594,9 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         except (queue.Full, RuntimeError) as exc:
             failed(str(exc))
 
-    def _auto_conveyor_cycle_loop(self):
-        raise RuntimeError("The legacy timed conveyor cycle is disabled.")
-
-    def _on_batch_target_complete(self):
-        # A retired controller callback is not proof of completed physical work.
-        if self.total_count < self.target_egg_count or self._diagnostics_complete:
-            return
-        self._diagnostics_complete = True
-        self.stop_or_cancel_session()
-
     def _auto_start_from_config(self):
         self._log("[READY] Batch configuration loaded. No motion starts automatically.")
         self._log("[READY] Choose an operator and batch. Then inspect and prepare the empty station. Settings configures the station; More contains diagnostics.")
-
-    def _on_chamber_state_change(self, state: str, current: int, total: int):
-        """ChamberController state callback — updates the cycle HUD (runs on main thread via after())."""
-        hud_map = {
-            ChamberState.MOTOR_ADVANCE:  ("🟢", FUTheme.FERTILE_GREEN,    f"CONVEYOR ADVANCING — EGG #{current} OF {total}", FUTheme.FERTILE_GREEN_CARD),
-            ChamberState.STABILIZING:    ("🟡", FUTheme.INFERTILE_AMBER_TEXT,  f"EGG #{current} IN CHAMBER — STABILIZING ({self.chamber_pause_ms}ms)", FUTheme.INFERTILE_AMBER_CARD),
-            ChamberState.AI_SCAN:        ("🔵", FUTheme.PRIMARY_MAROON,   f"AI SCANNING EGG #{current}...", FUTheme.PRIMARY_MAROON_BG),
-            ChamberState.DISPLAYING:     ("🔵", FUTheme.PRIMARY_MAROON,   f"RESULT DISPLAYED — EGG #{current}", FUTheme.PRIMARY_MAROON_BG),
-            ChamberState.ACTUATING:      ("⚡", FUTheme.INFERTILE_AMBER_TEXT,  f"ACTUATING SERVO — EGG #{current}", FUTheme.INFERTILE_AMBER_CARD),
-            ChamberState.ADVANCE_NEXT:   ("🟢", FUTheme.FERTILE_GREEN,    f"EGG #{current} DONE — ADVANCING NEXT", FUTheme.FERTILE_GREEN_CARD),
-            ChamberState.COMPLETE:       ("🏁", FUTheme.PRIMARY_MAROON,   "CONTROLLER FINISHED - VERIFY LOCAL RECORDS", FUTheme.PRIMARY_MAROON_BG),
-            ChamberState.EMERGENCY_STOP: ("🔴", FUTheme.REJECT_RED,       "⚠ JAM DETECTED — CONVEYOR HALTED", FUTheme.REJECT_RED_BG),
-            ChamberState.STANDBY:        ("●",  FUTheme.TEXT_MUTED,       "CONVEYOR STANDBY — SESSION IDLE", FUTheme.PANEL_LIGHT_ALT),
-        }
-        icon, color, text, bg = hud_map.get(state, ("●", FUTheme.TEXT_MUTED, state, FUTheme.PANEL_LIGHT_ALT))
-        self._update_cycle_hud(icon, color, text, bg_color=bg)
-
-    def _on_chamber_scan_result(self, result: dict):
-        """ChamberController scan result callback — records to DB and updates UI (main thread)."""
-        self._process_scan_result(result)
-
-    def _on_batch_complete_callback(self, count: int):
-        """ChamberController batch complete callback (main thread)."""
-        self._on_batch_target_complete()
-
-    def _on_jam_detected(self):
-        """ChamberController jam timeout callback (main thread)."""
-        self.is_auto_cycle_running = False
-        self._log("[WARN] ⚠ JAM DETECTED: No egg arrived within 30 seconds. Conveyor halted.")
-        self._show_jam_alert_modal()
 
     @_building_dialog
     def _show_jam_alert_modal(self):

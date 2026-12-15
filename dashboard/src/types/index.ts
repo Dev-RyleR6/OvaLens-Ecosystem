@@ -353,21 +353,6 @@ export interface EconomicYield {
   projected_duckling_revenue_php?: number;
 }
 
-export interface MortalityTrends {
-  day_10_cull_rate: number;
-  total_culled_eggs: number;
-}
-
-export interface BreedMetricItem {
-  breed: string;
-  total_eggs: number;
-  fertile_count: number;
-  infertile_count: number;
-  fertility_rate: number;
-  hatched_count: number;
-  hatchability_rate: number;
-}
-
 export interface AuditLog {
   log_id: number;
   user_id?: string;
@@ -379,84 +364,6 @@ export interface AuditLog {
   ip_address?: string;
   severity: 'INFO' | 'WARNING' | 'SECURITY';
   created_at: string;
-}
-
-export interface HatcherySettings {
-  facility_name: string;
-  institution: string;
-  location: string;
-  min_confidence_threshold: number;
-  aspect_ratio_min: number;
-  aspect_ratio_max: number;
-  hsv_luminance_min: number;
-  penoy_unit_price: number;
-  duckling_unit_price: number;
-  kwh_rate_php: number;
-  sqlite_retention_days: number;
-  optical_debounce_ms: number;
-}
-
-export interface ModelCheckpoint {
-  model_id: string;
-  version_tag: string;
-  format: 'ONNX_FP16' | 'ONNX_FP32' | 'PYTORCH_PT';
-  architecture: string;
-  file_size_mb: number;
-  map50: number;
-  map50_95: number;
-  precision: number;
-  recall: number;
-  avg_latency_ms: number;
-  is_active: boolean;
-  deployed_stations: string[];
-  created_at: string;
-}
-
-export interface TrainingLossEpoch {
-  epoch: number;
-  train_box_loss: number;
-  val_box_loss: number;
-  train_cls_loss: number;
-  val_cls_loss: number;
-  map50: number;
-}
-
-export interface ModelOpsSummary {
-  active_model_version: string;
-  total_training_images: number;
-  dataset_distribution: {
-    fertile: number;
-    infertile: number;
-  };
-  overall_map50: number;
-  overall_precision: number;
-  overall_recall: number;
-  avg_latency_ms: number;
-  confusion_matrix: {
-    classes: string[];
-    matrix: number[][];
-    raw_counts: number[][];
-  };
-}
-
-export interface PenoySalvageRecord {
-  record_id: string;
-  batch_id: string;
-  breed: DuckBreed;
-  culled_date: string;
-  egg_count: number;
-  unit_price: number;
-  total_salvage_php: number;
-  buyer_destination: string;
-  recorded_by: string;
-}
-
-export interface HistoricalRecordSummary {
-  total_lifetime_batches: number;
-  total_lifetime_eggs_candled: number;
-  total_lifetime_penoy_salvaged_php: number;
-  avg_historical_fertility_rate: number;
-  avg_historical_hatchability_rate: number;
 }
 
 export type NotificationCategory = 'MILESTONE' | 'REVIEW' | 'DEVICE';
