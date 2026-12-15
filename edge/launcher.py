@@ -81,9 +81,20 @@ def main():
             resources.callback(_stop_resource, station)
 
             splash.set_progress(0.92, "Starting telemetry & background sync...")
-            sync = BackgroundSyncWorker(db, os.getenv("API_BASE_URL", "http://localhost:8000"),
-                                        os.getenv("API_KEY", ""), device_id=device_id,
-                                        device_name=os.getenv("DEVICE_NAME", device_id),
+            env_api_url = os.getenv("API_BASE_URL", "http://localhost:8000")
+            env_api_key = os.getenv("API_KEY", "")
+            server_cfg = getattr(station.settings, "server", None)
+            if server_cfg is not None and getattr(server_cfg, "dev_mode", False):
+                api_base_url = server_cfg.api_base_url
+                api_key = server_cfg.api_key or env_api_key
+                active_device_id = server_cfg.device_id or device_id
+            else:
+                api_base_url = env_api_url
+                api_key = env_api_key
+                active_device_id = device_id
+            sync = BackgroundSyncWorker(db, api_base_url,
+                                        api_key, device_id=active_device_id,
+                                        device_name=os.getenv("DEVICE_NAME", active_device_id),
                                         hardware_platform=f"{platform.system()} {platform.machine()}",
                                         model_version=engine.engine_type,
                                         telemetry_provider=getattr(station, "telemetry_server", None).get_telemetry if hasattr(station, "telemetry_server") else None)
@@ -93,7 +104,7 @@ def main():
 
         app = OvaLensOperatorApp(camera=camera, engine=engine, station=station,
                                  db=db, sync_worker=sync,
-                                 inference_worker=worker, device_id=device_id,
+                                 inference_worker=worker, device_id=active_device_id,
                                  startup_config=config)
         try:
             app.mainloop()

@@ -160,3 +160,66 @@ def test_station_apply_calibration_update_validates_and_persists(tmp_path):
     import pytest
     with pytest.raises(ValueError):
         station.apply_calibration_update({"sort_confidence": 0.50})
+
+
+def test_developer_server_settings_persist_reconfigure_and_probe(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+    import pytest
+    from src.core.settings import EdgeSettings, SettingsStore
+    from src.core.station import EdgeStation
+
+    # Legacy JSON without 'server' section loads cleanly with defaults
+    legacy_path = tmp_path / "edge_settings.json"
+    legacy_payload = EdgeSettings.unified_board().snapshot()
+    legacy_payload.pop("server")
+    legacy_path.write_text(json.dumps(legacy_payload), encoding="utf-8")
+
+    store = SettingsStore(legacy_path)
+    loaded = store.load()
+    assert loaded.server.api_base_url == "http://localhost:8000"
+    assert loaded.server.dev_mode is False
+
+    station = EdgeStation(Mock(), Mock(), Mock(), "STATION-TEST", store=store)
+    station.calibrated = True
+    updated = station.apply_server_settings(
+        {
+            "api_base_url": "http://192.168.1.44:8000/",
+            "api_key": "dev-edge-key",
+            "device_id": "STATION-DEV-02",
+            "dev_mode": True,
+        },
+        save=True,
+    )
+    assert updated.api_base_url == "http://192.168.1.44:8000"
+    assert updated.dev_mode is True
+    assert station.calibrated is True  # Changing server target does not invalidate hardware calibration
+    reloaded = store.load()
+    assert reloaded.server.api_base_url == "http://192.168.1.44:8000"
+    assert reloaded.server.api_key == "dev-edge-key"
+    assert reloaded.server.device_id == "STATION-DEV-02"
+
+    # Reject invalid server URL scheme
+    with pytest.raises(ValueError):
+        station.apply_server_settings({"api_base_url": "ftp://invalid", "dev_mode": True})
+
+    # BackgroundSyncWorker live server switch clears stale session registration cache
+    db = Mock()
+    worker = BackgroundSyncWorker(db, "http://localhost:8000", "initial-key", device_id="STATION-01-RP5")
+    worker._registered_sessions.add("sess-1")
+    worker._is_online = True
+    worker.configure_server(updated.api_base_url, updated.api_key, device_id=updated.device_id)
+    assert worker.api_base_url == "http://192.168.1.44:8000"
+    assert worker.api_key == "dev-edge-key"
+    assert worker.device_id == "STATION-DEV-02"
+    assert worker._registered_sessions == set()
+    assert worker._is_online is False
+
+    monkeypatch.setattr(
+        "src.sync.sync_worker.requests.get",
+        lambda url, timeout=3.0: SimpleNamespace(status_code=200),
+    )
+    probe = BackgroundSyncWorker.probe_server_health("http://192.168.1.44:8000/")
+    assert probe["ok"] is True
+    assert probe["status_code"] == 200
+    assert probe["url"] == "http://192.168.1.44:8000"

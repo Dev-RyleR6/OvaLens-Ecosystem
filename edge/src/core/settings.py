@@ -5,6 +5,7 @@ import math
 import os
 from pathlib import Path
 import tempfile
+from urllib.parse import urlsplit
 
 
 PRODUCTION_INFERTILE_ANGLE = 135
@@ -63,6 +64,14 @@ class CalibrationSettings:
 
 
 @dataclass
+class ServerSettings:
+    api_base_url: str = "http://localhost:8000"
+    api_key: str = ""
+    device_id: str = ""
+    dev_mode: bool = False
+
+
+@dataclass
 class EdgeSettings:
     version: int = 1
     conveyor_port: str = ""
@@ -72,6 +81,7 @@ class EdgeSettings:
     camera: CameraSettings = field(default_factory=CameraSettings)
     detection: DetectionSettings = field(default_factory=DetectionSettings)
     calibration: CalibrationSettings = field(default_factory=CalibrationSettings)
+    server: ServerSettings = field(default_factory=ServerSettings)
 
     @classmethod
     def unified_board(cls):
@@ -165,6 +175,22 @@ class EdgeSettings:
         # Next egg must not arrive inside the mandatory optical lockout.
         if k.holder_steps * 2 * k.speed_us < 600000:
             raise ValueError("Holder travel must exceed the 600 ms IR lockout")
+        s = self.server
+        if not isinstance(s.dev_mode, bool):
+            raise ValueError("Developer server mode must be true or false")
+        if not isinstance(s.api_base_url, str) or not s.api_base_url.strip():
+            raise ValueError("Backend API URL is required")
+        cleaned_url = s.api_base_url.strip().rstrip("/")
+        parsed = urlsplit(cleaned_url)
+        if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("Backend API URL must start with http:// or https://")
+        s.api_base_url = cleaned_url
+        if not isinstance(s.api_key, str):
+            raise ValueError("Edge API key must be text")
+        s.api_key = s.api_key.strip()
+        if not isinstance(s.device_id, str) or len(s.device_id.strip()) > 64:
+            raise ValueError("Station Device ID override must be at most 64 characters")
+        s.device_id = s.device_id.strip()
         return self
 
     def snapshot(self):
@@ -173,7 +199,12 @@ class EdgeSettings:
     @classmethod
     def from_dict(cls, values):
         values = dict(values)
-        for key, kind in (("camera", CameraSettings), ("detection", DetectionSettings), ("calibration", CalibrationSettings)):
+        for key, kind in (
+            ("camera", CameraSettings),
+            ("detection", DetectionSettings),
+            ("calibration", CalibrationSettings),
+            ("server", ServerSettings),
+        ):
             values[key] = kind(**values.get(key, {}))
         return cls(**values).validate()
 

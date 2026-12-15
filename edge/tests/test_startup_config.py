@@ -149,6 +149,10 @@ def test_station_settings_builds_without_camera_or_board_access(hidden_ui, tmp_p
     assert "calibration.ir_offset_steps" in window.entries
     assert "conveyor_port" in window.entries and "servo_port" in window.entries
     assert "light_port" in window.entries
+    assert "server.api_base_url" in window.entries and "Developer" in window.sections
+    window.section_buttons["Developer"].invoke()
+    window.update()
+    assert window.active_section == "Developer"
     assert window.profile.get() == "Two-board indexed rig"
     window.profile.set("Three-board candling rig")
     window._rig_defaults()

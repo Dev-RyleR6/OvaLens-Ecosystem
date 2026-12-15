@@ -195,6 +195,17 @@ class EdgeStation:
             self.settings_error = ""
             return report
 
+    def apply_server_settings(self, server_settings, save: bool = True):
+        """Validate and persist server/developer endpoint settings without invalidating calibration."""
+        with self._lock:
+            snapshot = self.settings.snapshot()
+            snapshot["server"] = dict(server_settings) if isinstance(server_settings, dict) else vars(server_settings)
+            updated = EdgeSettings.from_dict(snapshot)
+            self.settings = updated
+            if save:
+                self.store.save(updated)
+            return updated.server
+
     def apply_calibration_update(self, requested: Dict[str, Any]) -> Dict[str, Any]:
         """Validate and persist an operator-accepted calibration update when idle."""
         with self._lock:

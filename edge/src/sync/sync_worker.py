@@ -52,6 +52,49 @@ class BackgroundSyncWorker:
         self._calibration_lock = threading.Lock()
         self._heartbeat_thread: Optional[threading.Thread] = None
 
+    def configure_server(
+        self,
+        api_base_url: str,
+        api_key: Optional[str] = None,
+        *,
+        device_id: Optional[str] = None,
+    ):
+        """Switch backend target at runtime and force fresh session/device registration."""
+        self.api_base_url = api_base_url.strip().rstrip("/")
+        if api_key is not None:
+            self.api_key = api_key.strip() or os.getenv("API_KEY", "")
+        if device_id is not None and device_id.strip():
+            self.device_id = device_id.strip()
+        self._registered_sessions.clear()
+        with self._calibration_lock:
+            self.pending_calibration = None
+        self.last_error = None
+        self.heartbeat_error = None
+        self._is_online = False
+
+    @staticmethod
+    def probe_server_health(api_base_url: str, timeout: float = 3.0) -> Dict[str, Any]:
+        """Synchronously check backend /api/v1/health reachability (run off GUI thread)."""
+        target = api_base_url.strip().rstrip("/")
+        started = time.perf_counter()
+        try:
+            resp = requests.get(f"{target}/api/v1/health", timeout=timeout)
+            elapsed_ms = int(round((time.perf_counter() - started) * 1000))
+            return {
+                "ok": resp.status_code == 200,
+                "status_code": resp.status_code,
+                "latency_ms": elapsed_ms,
+                "url": target,
+            }
+        except requests.RequestException as exc:
+            return {
+                "ok": False,
+                "status_code": None,
+                "latency_ms": None,
+                "url": target,
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+
     def start(self):
         """Start the background synchronization thread."""
         if self._is_running:
