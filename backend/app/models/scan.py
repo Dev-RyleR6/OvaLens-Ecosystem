@@ -1,6 +1,6 @@
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Integer, DateTime, Enum, ForeignKey, Numeric, Text, Index, Boolean, CheckConstraint
+from sqlalchemy import Column, String, Integer, DateTime, Enum, ForeignKey, ForeignKeyConstraint, Numeric, Text, Index, Boolean, CheckConstraint
 from sqlalchemy.dialects.postgresql import UUID as PGUUID, JSONB
 from sqlalchemy.orm import relationship
 from app.core.database import Base
@@ -40,10 +40,16 @@ class EggScanModel(Base):
     scanned_at = Column(DateTime(timezone=True), nullable=False)
     synced_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
-    session = relationship("CandlingSessionModel", back_populates="scans")
-    batch = relationship("BatchModel", back_populates="scans")
+    session = relationship("CandlingSessionModel", back_populates="scans", foreign_keys="[EggScanModel.session_id]")
+    batch = relationship("BatchModel", back_populates="scans", foreign_keys="[EggScanModel.batch_id]")
 
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["session_id", "batch_id"],
+            ["candling_sessions.session_id", "candling_sessions.batch_id"],
+            ondelete="CASCADE",
+            name="fk_scans_session_batch",
+        ),
         Index("idx_scans_batch_scanned", "batch_id", "scanned_at"),
         Index("idx_scans_session_class", "session_id", "final_class"),
         Index("idx_scans_session_seq", "session_id", "sequence_number"),

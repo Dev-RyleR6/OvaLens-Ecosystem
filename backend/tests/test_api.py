@@ -1651,6 +1651,26 @@ def test_database_integrity_and_multisession_sync_constraints():
         })
         assert mismatch.status_code == 422
 
+        # Direct SQL/ORM insert violating composite FK (session_id, batch_id) is also rejected by Postgres
+        from sqlalchemy.exc import IntegrityError
+        with SessionLocal() as db:
+            db.add(EggScanModel(
+                scan_id=uuid4(),
+                session_id=session_1,
+                batch_id=batch_id_empty,
+                sequence_number=9,
+                final_class="FERTILE",
+                confidence=0.95,
+                inference_ms=10,
+                routing_action="ACCEPT",
+                scanned_at=now,
+            ))
+            try:
+                db.commit()
+                assert False, "Expected composite FK IntegrityError"
+            except IntegrityError:
+                db.rollback()
+
         # 4. Batch with recorded history cannot be hard-deleted; empty batch can be deleted
         assert client.delete(f"/api/v1/batches/{batch_id_main}", headers=admin_headers).status_code == 422
         assert client.post("/api/v1/batches", headers=admin_headers, json={

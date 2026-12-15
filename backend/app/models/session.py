@@ -1,6 +1,6 @@
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Integer, DateTime, Enum, ForeignKey, Numeric
+from sqlalchemy import Column, String, Integer, DateTime, Enum, ForeignKey, Numeric, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import relationship
 from app.core.database import Base
@@ -31,7 +31,16 @@ class CandlingSessionModel(Base):
 
     batch = relationship("BatchModel", back_populates="sessions")
     device = relationship("DeviceModel", back_populates="sessions")
-    scans = relationship("EggScanModel", back_populates="session", cascade="all, delete-orphan")
+    scans = relationship(
+        "EggScanModel",
+        back_populates="session",
+        cascade="all, delete-orphan",
+        foreign_keys="[EggScanModel.session_id]",
+    )
+
+    __table_args__ = (
+        UniqueConstraint("session_id", "batch_id", name="uq_candling_sessions_session_batch"),
+    )
 
     @property
     def duration_seconds(self):

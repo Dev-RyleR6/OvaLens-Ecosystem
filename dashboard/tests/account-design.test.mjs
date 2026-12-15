@@ -131,3 +131,12 @@ test('navbar exposes an accessible notifications bell and feed', async () => {
   assert.match(navbar, /apiClient\.markAllNotificationsRead/);
   assert.match(navbar, /Mark all read/);
 });
+
+test('backup restore UI is admin-gated, explicitly confirmed, and uses restore endpoint', () => {
+  const source = pages.SettingsPage;
+  assert.match(source, /const isAdmin = user\?\.role === 'ADMIN'/);
+  assert.match(source, /isAdmin &&/);
+  assert.match(source, /aria-label=\{`Restore archive \$\{b\.filename\}`\}/);
+  assert.match(source, /title="Restore Database Snapshot\?"/);
+  assert.match(source, /apiClient\.restoreBackup\(restoreTarget\)/);
+});

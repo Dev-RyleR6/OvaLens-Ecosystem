@@ -309,6 +309,11 @@ export const apiClient = {
     return res.data;
   },
 
+  restoreBackup: async (filename: string): Promise<{ status: string; version?: string; restored_counts: Record<string, number> }> => {
+    const res = await api.post(`/settings/backups/${encodeURIComponent(filename)}/restore`);
+    return res.data;
+  },
+
   downloadBackupUrl: (filename: string) => `/api/v1/settings/backups/${encodeURIComponent(filename)}/download`,
 
   // Reports

@@ -307,16 +307,17 @@ def test_edge_telemetry_server_and_heartbeat_payload(tmp_path):
         assert telemetry["iot_rig"]["sorter_steps"] == 367
         assert telemetry["iot_rig"]["silent_idle_enabled"] is True
 
-        # Probe the HTTP server
+        # Probe the HTTP server directly on loopback (bypassing system HTTP proxy if configured)
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         url = f"http://127.0.0.1:{server.port}/api/device"
-        req = urllib.request.urlopen(url, timeout=2.0)
+        req = opener.open(url, timeout=2.0)
         assert req.status == 200
         data = json.loads(req.read().decode("utf-8"))
         assert data["status"] == "ok"
         assert data["device"]["device_id"] == "TEST-RIG-01"
 
         # Check health endpoint
-        health_req = urllib.request.urlopen(f"http://127.0.0.1:{server.port}/health", timeout=2.0)
+        health_req = opener.open(f"http://127.0.0.1:{server.port}/health", timeout=2.0)
         assert health_req.status == 200
         health_data = json.loads(health_req.read().decode("utf-8"))
         assert health_data["status"] == "ONLINE"

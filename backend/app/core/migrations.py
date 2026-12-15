@@ -117,6 +117,18 @@ def run_migrations(engine: Engine) -> None:
             _add_constraint_if_missing(conn, "egg_scans", "ck_scans_confidence_range", "CHECK (confidence >= 0 AND confidence <= 1)")
             _add_constraint_if_missing(conn, "egg_scans", "ck_scans_inference_nonnegative", "CHECK (inference_ms >= 0)")
             _add_constraint_if_missing(conn, "egg_scans", "ck_scans_sequence_positive", "CHECK (sequence_number >= 1)")
+            _add_constraint_if_missing(
+                conn,
+                "candling_sessions",
+                "uq_candling_sessions_session_batch",
+                "UNIQUE (session_id, batch_id)",
+            )
+            _add_constraint_if_missing(
+                conn,
+                "egg_scans",
+                "fk_scans_session_batch",
+                "FOREIGN KEY (session_id, batch_id) REFERENCES candling_sessions(session_id, batch_id) ON DELETE CASCADE",
+            )
 
             # 6. Indexes for fast query filtering
             conn.execute(text(

@@ -147,7 +147,10 @@ erDiagram
   - `ck_batches_initial_positive`: `initial_egg_count > 0`
   - `ck_batches_hatch_nonnegative`: `hatched_count >= 0 AND unhatched_count >= 0`
   - `ck_batches_hatch_sum_bound`: `hatched_count + unhatched_count <= initial_egg_count`
+- **`candling_sessions`**:
+  - `uq_candling_sessions_session_batch (session_id, batch_id)` — enables composite FK integrity from scans
 - **`egg_scans`**:
+  - `fk_scans_session_batch`: `FOREIGN KEY (session_id, batch_id) REFERENCES candling_sessions(session_id, batch_id) ON DELETE CASCADE`
   - `idx_scans_batch_scanned (batch_id, scanned_at)`
   - `idx_scans_session_class (session_id, final_class)`
   - `idx_scans_session_seq (session_id, sequence_number)`

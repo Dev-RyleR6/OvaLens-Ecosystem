@@ -19,6 +19,7 @@ import {
   Moon,
   Clock,
   Layers,
+  RotateCcw,
 } from 'lucide-react';
 import { apiClient } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -37,6 +38,7 @@ interface BackupArchive {
 export const SettingsPage: React.FC = () => {
   const { user, updateUser } = useAuth();
   const canManage = user?.role === 'ADMIN' || user?.role === 'MANAGER';
+  const isAdmin = user?.role === 'ADMIN';
   const [saveError, setSaveError] = useState<string | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
   const [backupListError, setBackupListError] = useState<string | null>(null);
@@ -108,6 +110,10 @@ export const SettingsPage: React.FC = () => {
   const [isLoadingBackups, setIsLoadingBackups] = useState(false);
   const [isCreatingBackup, setIsCreatingBackup] = useState(false);
   const [backupSuccess, setBackupSuccess] = useState(false);
+  const [restoreTarget, setRestoreTarget] = useState<string | null>(null);
+  const [isRestoringBackup, setIsRestoringBackup] = useState(false);
+  const [restoreMessage, setRestoreMessage] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
 
   // --- Preferences State ---
   const [pollingInterval, setPollingInterval] = useState<number>(() => {
@@ -354,6 +360,32 @@ export const SettingsPage: React.FC = () => {
       setBackupError('The backup could not be created. Try again.');
     } finally {
       setIsCreatingBackup(false);
+    }
+  };
+
+  const handleConfirmRestoreBackup = async () => {
+    if (!restoreTarget) return;
+    setIsRestoringBackup(true);
+    setRestoreError(null);
+    setRestoreMessage(null);
+    try {
+      const res = await apiClient.restoreBackup(restoreTarget);
+      const summary = Object.entries(res.restored_counts || {})
+        .filter(([, count]) => count > 0)
+        .map(([table, count]) => `${table}: ${count}`)
+        .join(', ');
+      setRestoreMessage(
+        summary
+          ? `Restored snapshot ${restoreTarget} (${summary}).`
+          : `Checked snapshot ${restoreTarget} — all archived records are already present.`
+      );
+      setRestoreTarget(null);
+      await fetchSettings();
+    } catch (err: any) {
+      setRestoreError(err?.response?.data?.detail || `Could not restore snapshot ${restoreTarget}.`);
+      setRestoreTarget(null);
+    } finally {
+      setIsRestoringBackup(false);
     }
   };
 
@@ -988,6 +1020,17 @@ export const SettingsPage: React.FC = () => {
                 <span>New database backup snapshot created successfully!</span>
               </div>
             )}
+            {restoreError && (
+              <div role="alert" className="mt-4 p-4 bg-red-50 text-red-800 border border-red-300 rounded-xl [overflow-wrap:anywhere]">
+                <p>{restoreError}</p>
+              </div>
+            )}
+            {restoreMessage && (
+              <div role="status" className="mt-4 p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center gap-2.5 text-emerald-800 text-sm font-medium [overflow-wrap:anywhere]">
+                <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>{restoreMessage}</span>
+              </div>
+            )}
 
             <div className="mt-5">
               <h3 className="font-semibold text-foreground mb-3 text-sm">Available Backup Archives</h3>
@@ -1035,16 +1078,34 @@ export const SettingsPage: React.FC = () => {
                           <td className="px-4 py-3 text-muted-foreground tabular-nums">{b.file_size_kb} KB</td>
                           <td className="px-4 py-3 text-muted-foreground tabular-nums">{new Date(b.created_at).toLocaleString()}</td>
                           <td className="px-4 py-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => { void handleDownloadBackup(b.filename); }}
-                              disabled={Boolean(downloadingBackup)}
-                              aria-label={`Download archive ${b.filename}`}
-                              className="secondary-action"
-                            >
-                              <Download aria-hidden="true" />
-                              <span>{downloadingBackup === b.filename ? 'Downloading…' : 'Download .gz'}</span>
-                            </button>
+                            <div className="inline-flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => { void handleDownloadBackup(b.filename); }}
+                                disabled={Boolean(downloadingBackup) || isRestoringBackup}
+                                aria-label={`Download archive ${b.filename}`}
+                                className="secondary-action"
+                              >
+                                <Download aria-hidden="true" />
+                                <span>{downloadingBackup === b.filename ? 'Downloading…' : 'Download .gz'}</span>
+                              </button>
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRestoreError(null);
+                                    setRestoreMessage(null);
+                                    setRestoreTarget(b.filename);
+                                  }}
+                                  disabled={Boolean(downloadingBackup) || isRestoringBackup}
+                                  aria-label={`Restore archive ${b.filename}`}
+                                  className="secondary-action"
+                                >
+                                  <RotateCcw aria-hidden="true" />
+                                  <span>Restore</span>
+                                </button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -1177,6 +1238,19 @@ export const SettingsPage: React.FC = () => {
           </div>
         </form>
       )}
+
+      {/* Confirmation Modal for Backup Snapshot Restore */}
+      <ConfirmationModal
+        isOpen={Boolean(restoreTarget)}
+        onClose={() => { if (!isRestoringBackup) setRestoreTarget(null); }}
+        onConfirm={handleConfirmRestoreBackup}
+        title="Restore Database Snapshot?"
+        description={`Missing records from ${restoreTarget ?? 'this archive'} will be inserted transactionally into PostgreSQL without overwriting existing rows.`}
+        confirmText="Restore Archive"
+        cancelText="Cancel"
+        variant="warning"
+        isLoading={isRestoringBackup}
+      />
 
       {/* Confirmation Modal for Facility Parameters */}
       <ConfirmationModal
