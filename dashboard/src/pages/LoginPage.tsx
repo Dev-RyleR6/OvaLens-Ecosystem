@@ -98,44 +98,41 @@ export const LoginPage: React.FC = () => {
   return (
     <div className="login-layout">
       <aside className="login-showcase" aria-label="Hatchery system overview">
-        <div className="login-topbar">
-          <div className="login-brand">
-            <img src={ovalensLogo} alt="OvaLens" className="w-8 h-8 object-contain" width={32} height={32} />
-            <span>OvaLens</span>
-          </div>
-          <span className="login-institution">Foundation University</span>
+        <div className="login-stage-top">
+          <img src={ovalensLogo} alt="" aria-hidden="true" className="w-8 h-8 object-contain" width={32} height={32} />
+          <span className="login-institution">Foundation University Hatchery</span>
         </div>
 
-        <div className="login-feature">
-          <div>
-            <h2 className="login-headline">
-              Automated duck egg candling &amp; sorting<span className="login-headline-dot" aria-hidden="true">.</span>
-            </h2>
-            <p className="login-description">
-              Day 10 YOLOv8 chamber inspection paired with real-time batch tracking and penoy yield records.
-            </p>
-          </div>
-
-          <div className="login-hardware-frame">
-            <img
-              src={conveyorHero}
-              alt="Automated LED candling chamber and servo diverter conveyor prototype"
-              width={674}
-              height={313}
-            />
-          </div>
+        <div className="login-hero">
+          <p className="login-wordmark">
+            OvaLens<span className="login-wordmark-dot" aria-hidden="true">.</span>
+          </p>
+          <h2 className="login-tagline">
+            Automated candling and sorting of Day 10 local duck eggs.
+          </h2>
+          <p className="login-summary">
+            YOLOv8 computer vision inspects eggs inside the illuminated chamber, diverts fertile
+            trays from salvageable penoy, and syncs batch records directly to the hatchery hub.
+          </p>
         </div>
 
-        <p className="login-meta-footer">
-          Itik Pinas Hatchery Management · Dumaguete City
-        </p>
+        <div className="login-hardware-stage">
+          <img
+            src={conveyorHero}
+            alt="Automated LED candling chamber and servo diverter conveyor prototype"
+            width={674}
+            height={313}
+          />
+        </div>
       </aside>
 
       <main className="login-panel">
         <div className="login-form-box">
           <div className="login-mobile-brand">
-            <img src={ovalensLogo} alt="OvaLens" className="w-8 h-8 object-contain" width={32} height={32} />
-            <span>OvaLens</span>
+            <img src={ovalensLogo} alt="" aria-hidden="true" className="w-8 h-8 object-contain" width={32} height={32} />
+            <span className="login-mobile-wordmark">
+              OvaLens<span className="login-wordmark-dot" aria-hidden="true">.</span>
+            </span>
           </div>
 
           <h1 className="login-title">Sign in</h1>
@@ -219,6 +216,10 @@ export const LoginPage: React.FC = () => {
             )}
           </form>
         </div>
+
+        <p className="login-panel-footer">
+          Itik Pinas Hatchery Management · Dumaguete City
+        </p>
       </main>
     </div>
   );
