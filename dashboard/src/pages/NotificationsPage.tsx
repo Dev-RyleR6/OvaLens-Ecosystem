@@ -9,6 +9,8 @@ import {
   Check,
   CheckCheck,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Cpu,
   Radio,
   RefreshCw,
@@ -63,7 +65,7 @@ function formatAlertDate(iso: string): string {
 export const NotificationsPage: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { pollingInterval } = usePreferences();
+  const { pollingInterval, defaultPageSize } = usePreferences();
 
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -78,6 +80,8 @@ export const NotificationsPage: React.FC = () => {
   const [readFilter, setReadFilter] = useState<'ALL' | 'UNREAD' | 'READ'>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | NotificationCategory>('ALL');
   const [severityFilter, setSeverityFilter] = useState<'ALL' | NotificationSeverity>('ALL');
+  const [rowsPerPage, setRowsPerPage] = useState<number>(() => defaultPageSize);
+  const [currentPage, setCurrentPage] = useState(1);
 
   const canResolveAdapt = user?.role === 'ADMIN' || user?.role === 'MANAGER';
 
@@ -142,6 +146,17 @@ export const NotificationsPage: React.FC = () => {
 
   const hasFilters = Boolean(
     searchQuery.trim() || readFilter !== 'ALL' || categoryFilter !== 'ALL' || severityFilter !== 'ALL'
+  );
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, readFilter, categoryFilter, severityFilter, rowsPerPage]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / rowsPerPage));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedItems = useMemo(
+    () => filteredItems.slice((safePage - 1) * rowsPerPage, safePage * rowsPerPage),
+    [filteredItems, safePage, rowsPerPage],
   );
 
   const handleMarkRead = async (item: NotificationItem) => {
@@ -363,7 +378,7 @@ export const NotificationsPage: React.FC = () => {
       ) : (
         <section className="fu-card overflow-hidden" aria-label="Operational alert list">
           <ul className="divide-y divide-border">
-            {filteredItems.map(item => {
+            {paginatedItems.map(item => {
               const Icon = item.category === 'ACCOUNTABILITY'
                 ? ShieldAlert
                 : item.category === 'DEVICE'
@@ -450,6 +465,49 @@ export const NotificationsPage: React.FC = () => {
               );
             })}
           </ul>
+          <nav aria-label="Notifications pagination" className="table-pagination px-4 py-3 sm:px-5">
+            <div className="table-pagination-meta">
+              <span className="tabular-nums">
+                Showing {paginatedItems.length} of {filteredItems.length} alert{filteredItems.length === 1 ? '' : 's'}
+              </span>
+              <label htmlFor="notifications-per-page" className="text-xs">Alerts per page:</label>
+              <select
+                id="notifications-per-page"
+                aria-label="Alerts per page"
+                value={rowsPerPage}
+                onChange={e => setRowsPerPage(Number(e.target.value))}
+                className="select-compact bg-card border border-border rounded-md text-foreground hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/20 transition-colors cursor-pointer"
+              >
+                <option value={10}>10</option>
+                <option value={20}>20</option>
+                <option value={25}>25</option>
+                <option value={50}>50</option>
+              </select>
+            </div>
+            <div className="table-pagination-controls">
+              <button
+                type="button"
+                onClick={() => setCurrentPage(Math.max(1, safePage - 1))}
+                aria-label="Previous page"
+                disabled={safePage === 1}
+                className="secondary-action"
+              >
+                <ChevronLeft aria-hidden="true" />
+              </button>
+              <span className="table-pagination-page" aria-live="polite">
+                Page {safePage} of {totalPages}
+              </span>
+              <button
+                type="button"
+                onClick={() => setCurrentPage(Math.min(totalPages, safePage + 1))}
+                aria-label="Next page"
+                disabled={safePage >= totalPages}
+                className="secondary-action"
+              >
+                <ChevronRight aria-hidden="true" />
+              </button>
+            </div>
+          </nav>
         </section>
       )}
     </div>
