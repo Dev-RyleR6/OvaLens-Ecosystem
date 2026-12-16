@@ -8,12 +8,12 @@ import {
   Bell,
   CalendarClock,
   CheckCheck,
-  ChevronDown,
   Cpu,
   Database,
   LogOut,
   Menu,
   Radio,
+  Server,
   Settings,
   ShieldAlert,
   SlidersHorizontal,
@@ -209,21 +209,18 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar, sidebarOpen = f
 
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <div
-          className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border border-border bg-slate-50 text-xs"
+          className="flex items-center gap-1.5 text-xs pr-0.5 sm:pr-1"
           role="status"
           aria-label={`Backend API: ${isApiOnline === null ? 'Checking' : isApiOnline ? 'Connected' : 'Unavailable'}`}
         >
-          <span
-            aria-hidden="true"
-            className={`w-2 h-2 rounded-full shrink-0 ${
-              isApiOnline === null ? 'bg-slate-400' : isApiOnline ? 'bg-agri-green' : 'bg-amber-600'
-            }`}
-          />
-          <span className="hidden md:inline text-slate-600">API</span>
-          <span className={`font-medium ${isApiOnline === null ? 'text-slate-600' : isApiOnline ? 'text-agri-green' : 'text-amber-700'}`}>
-            {isApiOnline === null ? 'Checking' : isApiOnline ? 'Online' : 'Offline'}
+          <Server className={`w-3.5 h-3.5 shrink-0 ${isApiOnline === null ? 'text-slate-500' : isApiOnline ? 'text-agri-green' : 'text-amber-700'}`} aria-hidden="true" />
+          <span className="hidden md:inline text-slate-600">Backend API</span>
+          <span className={`hidden sm:inline font-medium ${isApiOnline === null ? 'text-slate-500' : isApiOnline ? 'text-agri-green' : 'text-amber-700'}`}>
+            {isApiOnline === null ? 'Checking…' : isApiOnline ? 'Connected' : 'Unavailable'}
           </span>
         </div>
+
+        <span aria-hidden="true" className="hidden sm:block h-5 w-px bg-border" />
 
         <div
           className="relative"
@@ -359,15 +356,15 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar, sidebarOpen = f
         <div className="relative" ref={dropdownRef} onKeyDown={handleMenuKeyDown} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setIsDropdownOpen(false); }}>
           <button
             ref={triggerRef}
+            type="button"
             onClick={() => { setIsNotifOpen(false); setIsDropdownOpen(prev => !prev); }}
-            className={`flex items-center gap-2 h-11 rounded-lg px-1.5 sm:px-2 transition-colors ${isDropdownOpen ? 'bg-slate-100' : 'hover:bg-slate-100/80'}`}
+            className={`flex items-center justify-center h-11 w-11 rounded-lg transition-colors ${isDropdownOpen ? 'bg-slate-100' : 'hover:bg-slate-100/80'}`}
             aria-expanded={isDropdownOpen}
             aria-controls="account-menu"
-            aria-label="Open account menu"
+            aria-label={user?.full_name ? `Open account menu (${user.full_name})` : 'Open account menu'}
+            title={user?.full_name || 'Account menu'}
           >
-            <span className="w-7 h-7 rounded-full bg-slate-100 text-brand border border-border flex items-center justify-center text-xs font-semibold shrink-0">{getInitials(user?.full_name)}</span>
-            <span className="hidden sm:block text-sm font-medium text-foreground max-w-36 truncate">{user?.full_name || 'Hatchery staff'}</span>
-            <ChevronDown className={`w-3.5 h-3.5 text-slate-500 shrink-0 ${isDropdownOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+            <span className="w-8 h-8 rounded-full bg-slate-100 text-brand border border-border flex items-center justify-center text-xs font-semibold shrink-0">{getInitials(user?.full_name)}</span>
           </button>
           {isDropdownOpen && <div ref={menuRef} id="account-menu" aria-label="Account actions" className="absolute right-0 mt-1.5 w-64 max-w-[calc(100vw-1.5rem)] bg-card border border-border rounded-xl shadow-xl p-1.5 z-50">
             <div className="px-2.5 py-2 border-b border-border mb-1 flex items-start justify-between gap-2">
