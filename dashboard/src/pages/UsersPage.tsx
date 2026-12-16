@@ -218,11 +218,11 @@ export const UsersPage: React.FC = () => {
   };
   const accessAction = (u: User) => (
     <div className="flex items-center justify-end gap-2">
-      <button type="button" onClick={() => openEditUserModal(u)} aria-label={`Edit details for ${u.full_name}`} className="secondary-action">
+      <button type="button" onClick={() => openEditUserModal(u)} aria-label={`Edit details for ${u.full_name}`} className="secondary-action min-w-[5.25rem]">
         <Pencil aria-hidden="true" />
         Edit
       </button>
-      <button type="button" onClick={() => setUserToToggle(u)} aria-label={`${u.is_active ? 'Suspend' : 'Reactivate'} access for ${u.full_name}`} className="secondary-action">
+      <button type="button" onClick={() => setUserToToggle(u)} aria-label={`${u.is_active ? 'Suspend' : 'Reactivate'} access for ${u.full_name}`} className="secondary-action min-w-[8rem]">
         {u.is_active ? <UserRoundX aria-hidden="true" /> : <UserRoundCheck aria-hidden="true" />}
         {u.is_active ? 'Suspend' : 'Reactivate'}
       </button>
@@ -312,7 +312,7 @@ export const UsersPage: React.FC = () => {
                 <td className="text-slate-600"><span className="block max-w-64 [overflow-wrap:anywhere]">{u.email}</span></td>
                 <td><Badge type="role" value={u.role} /></td>
                 <td><Badge value={u.is_active ? 'ACTIVE' : 'INACTIVE'} /></td>
-                <td className="text-slate-600 whitespace-nowrap">{new Date(u.created_at).toLocaleDateString()}</td>
+                <td className="text-slate-600 whitespace-nowrap tabular-nums">{new Date(u.created_at).toLocaleDateString()}</td>
                 <td className="text-right">{accessAction(u)}</td>
               </tr>
             ))}</tbody>

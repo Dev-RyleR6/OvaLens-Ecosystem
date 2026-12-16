@@ -1237,7 +1237,8 @@ export function DevicesPage() {
                             {canCalibrate && device && (
                               <button
                                 type="button"
-                                className="secondary-action text-xs"
+                                className="secondary-action text-xs min-w-[9rem]"
+                                aria-label={`${isStagedHere ? 'Re-push' : 'Push'} model ${release.version_tag} to ${device.device_name}`}
                                 disabled={pushingReleaseId !== null}
                                 onClick={() => void handlePushModelToDevice(release)}
                               >
@@ -1246,8 +1247,8 @@ export function DevicesPage() {
                                   {pushingReleaseId === release.release_id
                                     ? 'Pushing…'
                                     : isStagedHere
-                                      ? `Re-push to ${device.device_name}`
-                                      : `Push to ${device.device_name}`}
+                                      ? 'Re-push update'
+                                      : 'Push update'}
                                 </span>
                               </button>
                             )}
