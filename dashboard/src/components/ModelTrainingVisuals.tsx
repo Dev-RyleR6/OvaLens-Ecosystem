@@ -84,7 +84,7 @@ export function ModelTrainingVisuals({ releases }: ModelTrainingVisualsProps) {
             Release benchmark comparison
           </h3>
           <p>
-            Validation accuracy metrics (`mAP@50`, `mAP@50-95`, and `F1`) across uploaded model releases.
+            Validation accuracy metrics (mAP@50, mAP@50-95, and F1) across uploaded model releases.
           </p>
         </div>
 
@@ -299,7 +299,7 @@ export function ModelTrainingVisuals({ releases }: ModelTrainingVisualsProps) {
           </>
         ) : (
           <p className="chart-empty" role="status">
-            No release includes an Ultralytics <code>results.csv</code> log yet. Attach <code>results.csv</code> during upload to chart epoch training and loss curves.
+            No release includes an epoch-by-epoch <code>results.csv</code> curve yet. Click Edit on any release (or attach <code>results.csv</code> during upload) to chart training accuracy and loss curves.
           </p>
         )}
       </section>
