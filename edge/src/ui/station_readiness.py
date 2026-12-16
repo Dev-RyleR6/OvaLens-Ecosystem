@@ -24,15 +24,15 @@ class StationReadinessPanel(ctk.CTkFrame):
         self.offline_note.pack(fill="x", padx=24, pady=(0, 8))
         actions = ctk.CTkFrame(self, fg_color="transparent")
         actions.pack(fill="x", padx=24, pady=(0, 12))
-        self.details = ctk.CTkButton(actions, text="Show details", width=124, height=32,
+        self.details = ctk.CTkButton(actions, text="Show details", width=112, height=36,
             font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CONTROL), fg_color=FUTheme.PANEL_LIGHT_ALT,
             text_color=FUTheme.TEXT_SECONDARY, hover_color=FUTheme.PANEL_ACCENT,
-            command=self.toggle_details, text_color_disabled=FUTheme.TEXT_MUTED, border_color=FUTheme.BORDER_CONTROL, border_width=1)
+            corner_radius=10, border_width=0, command=self.toggle_details, text_color_disabled=FUTheme.TEXT_MUTED)
         self.details.pack(side="left")
-        self.retry = ctk.CTkButton(actions, text="Recheck", width=92, height=32,
+        self.retry = ctk.CTkButton(actions, text="Recheck", width=84, height=36,
             font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CONTROL), fg_color="transparent",
             text_color=FUTheme.TEXT_SECONDARY, hover_color=FUTheme.PANEL_ACCENT,
-            command=app.run_software_checks)
+            corner_radius=10, border_width=0, command=app.run_software_checks)
         self.retry.pack(side="right")
         body = self.body = ctk.CTkScrollableFrame(self, fg_color="transparent", height=1)
         self.labels = {}
@@ -67,7 +67,7 @@ class StationReadinessPanel(ctk.CTkFrame):
     def hide(self):
         self.pack_forget()
         self.place_forget()
-        self.app.result_banner.pack(fill="x", padx=12, pady=(12, 0), before=self.app.counters_frame)
+        self.app.result_banner.pack(fill="x", padx=16, pady=(14, 0), before=self.app.counters_frame)
 
     def toggle_details(self):
         self.expanded = not self.expanded

@@ -33,9 +33,9 @@ class CameraControlsPanel(ctk.CTkFrame):
         self.base = app.station.settings.camera
         header = ctk.CTkFrame(self, fg_color="transparent")
         header.pack(fill="x", padx=18, pady=(12, 4))
-        self.done = ctk.CTkButton(header, text="Done", width=65, height=34,
+        self.done = ctk.CTkButton(header, text="Done", width=64, height=36,
             font=(FUTheme.FONT_FAMILY, 13), fg_color=FUTheme.PANEL_LIGHT_ALT, text_color=FUTheme.TEXT_PRIMARY,
-            hover_color=FUTheme.PANEL_ACCENT, command=self.close, text_color_disabled=FUTheme.TEXT_MUTED, border_color=FUTheme.BORDER_CONTROL, border_width=1)
+            hover_color=FUTheme.PANEL_ACCENT, corner_radius=10, border_width=0, command=self.close, text_color_disabled=FUTheme.TEXT_MUTED)
         self.done.pack(side="right")
         ctk.CTkLabel(header, text="Camera controls", font=(FUTheme.FONT_FAMILY, 20, "bold"),
                      text_color=FUTheme.TEXT_PRIMARY).pack(side="left")
@@ -46,19 +46,19 @@ class CameraControlsPanel(ctk.CTkFrame):
         actions.pack(side="bottom", fill="x", padx=18, pady=(4, 10))
         actions.grid_columnconfigure((0, 1), weight=1)
         for column, (label, save) in enumerate((("Apply now", False), ("Save as default", True))):
-            button = ctk.CTkButton(actions, text=label, height=34, width=155,
+            button = ctk.CTkButton(actions, text=label, height=36, width=148,
                 font=(FUTheme.FONT_FAMILY, 13, "bold"),
                 fg_color=FUTheme.PRIMARY_MAROON if not save else FUTheme.PANEL_LIGHT_ALT,
                 text_color=FUTheme.TEXT_WHITE if not save else FUTheme.TEXT_PRIMARY,
                 hover_color=FUTheme.HOVER_MAROON if not save else FUTheme.PANEL_ACCENT,
-                border_width=0 if not save else 1, border_color=FUTheme.BORDER_CONTROL,
+                corner_radius=10, border_width=0,
                 command=lambda save=save: self.apply(save),
                 text_color_disabled=FUTheme.TEXT_MUTED if save else FUTheme.TEXT_DISABLED_ON_ACCENT)
             button.grid(row=0, column=column, padx=3, pady=4, sticky="ew")
             self.controls.append(button)
-        restore = ctk.CTkButton(actions, text="Load saved settings", height=28,
+        restore = ctk.CTkButton(actions, text="Load saved settings", height=36,
             font=(FUTheme.FONT_FAMILY, 13), fg_color=FUTheme.PANEL_LIGHT_ALT, text_color=FUTheme.TEXT_PRIMARY,
-            hover_color=FUTheme.PANEL_ACCENT, command=self.restore, text_color_disabled=FUTheme.TEXT_MUTED, border_color=FUTheme.BORDER_CONTROL, border_width=1)
+            hover_color=FUTheme.PANEL_ACCENT, corner_radius=10, border_width=0, command=self.restore, text_color_disabled=FUTheme.TEXT_MUTED)
         restore.grid(row=1, column=0, columnspan=2, sticky="ew", padx=3, pady=4)
         self.controls.append(restore)
         self.notice = ctk.CTkLabel(self, text="Changes update the preview automatically.", height=18,
@@ -87,24 +87,24 @@ class CameraControlsPanel(ctk.CTkFrame):
         lighting_btns = ctk.CTkFrame(lighting_box, fg_color="transparent")
         lighting_btns.pack(fill="x", padx=10, pady=(0, 8))
         lighting_btns.grid_columnconfigure((0, 1), weight=1)
-        self.check_lighting_btn = ctk.CTkButton(lighting_btns, text="Check lighting", height=30,
+        self.check_lighting_btn = ctk.CTkButton(lighting_btns, text="Check lighting", height=36,
             font=(FUTheme.FONT_FAMILY, 12), fg_color=FUTheme.PANEL_LIGHT, text_color=FUTheme.TEXT_PRIMARY,
-            hover_color=FUTheme.PANEL_ACCENT, border_width=1, border_color=FUTheme.BORDER_CONTROL,
+            hover_color=FUTheme.PANEL_ACCENT, corner_radius=8, border_width=0,
             text_color_disabled=FUTheme.TEXT_MUTED, command=self.check_lighting)
         self.check_lighting_btn.grid(row=0, column=0, padx=(0, 3), pady=(0, 4), sticky="ew")
-        self.auto_preset_btn = ctk.CTkButton(lighting_btns, text="Candling preset", height=30,
+        self.auto_preset_btn = ctk.CTkButton(lighting_btns, text="Candling preset", height=36,
             font=(FUTheme.FONT_FAMILY, 12, "bold"), fg_color=FUTheme.PANEL_LIGHT, text_color=FUTheme.TEXT_PRIMARY,
-            hover_color=FUTheme.PANEL_ACCENT, border_width=1, border_color=FUTheme.BORDER_CONTROL,
+            hover_color=FUTheme.PANEL_ACCENT, corner_radius=8, border_width=0,
             text_color_disabled=FUTheme.TEXT_MUTED, command=self.apply_candling_preset)
         self.auto_preset_btn.grid(row=0, column=1, padx=(3, 0), pady=(0, 4), sticky="ew")
-        self.balance_exposure_btn = ctk.CTkButton(lighting_btns, text="Auto exposure", height=30,
+        self.balance_exposure_btn = ctk.CTkButton(lighting_btns, text="Auto exposure", height=36,
             font=(FUTheme.FONT_FAMILY, 12, "bold"), fg_color=FUTheme.PANEL_LIGHT, text_color=FUTheme.TEXT_PRIMARY,
-            hover_color=FUTheme.PANEL_ACCENT, border_width=1, border_color=FUTheme.BORDER_CONTROL,
+            hover_color=FUTheme.PANEL_ACCENT, corner_radius=8, border_width=0,
             text_color_disabled=FUTheme.TEXT_MUTED, command=self.balance_exposure)
         self.balance_exposure_btn.grid(row=1, column=0, padx=(0, 3), sticky="ew")
-        self.auto_focus_btn = ctk.CTkButton(lighting_btns, text="Auto focus", height=30,
+        self.auto_focus_btn = ctk.CTkButton(lighting_btns, text="Auto focus", height=36,
             font=(FUTheme.FONT_FAMILY, 12, "bold"), fg_color=FUTheme.PANEL_LIGHT, text_color=FUTheme.TEXT_PRIMARY,
-            hover_color=FUTheme.PANEL_ACCENT, border_width=1, border_color=FUTheme.BORDER_CONTROL,
+            hover_color=FUTheme.PANEL_ACCENT, corner_radius=8, border_width=0,
             text_color_disabled=FUTheme.TEXT_MUTED, command=self.auto_focus)
         self.auto_focus_btn.grid(row=1, column=1, padx=(3, 0), sticky="ew")
         self.low_light_var = ctk.BooleanVar(master=self, value=bool(getattr(self.base, "low_light_compensation", True)))
