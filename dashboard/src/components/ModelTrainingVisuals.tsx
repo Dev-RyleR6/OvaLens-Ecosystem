@@ -49,6 +49,7 @@ export function ModelTrainingVisuals({ releases }: ModelTrainingVisualsProps) {
     if (!historyPoints.length) return null;
     let peak50: { value: number; epoch: number } | null = null;
     let peak5095: { value: number; epoch: number } | null = null;
+    let minValBox: { value: number; epoch: number } | null = null;
     for (const pt of historyPoints) {
       if (typeof pt.map50 === 'number' && (!peak50 || pt.map50 > peak50.value)) {
         peak50 = { value: pt.map50, epoch: pt.epoch };
@@ -56,15 +57,21 @@ export function ModelTrainingVisuals({ releases }: ModelTrainingVisualsProps) {
       if (typeof pt.map50_95 === 'number' && (!peak5095 || pt.map50_95 > peak5095.value)) {
         peak5095 = { value: pt.map50_95, epoch: pt.epoch };
       }
+      if (typeof pt.val_box_loss === 'number' && (!minValBox || pt.val_box_loss < minValBox.value)) {
+        minValBox = { value: pt.val_box_loss, epoch: pt.epoch };
+      }
     }
     const first = historyPoints[0];
     const last = historyPoints[historyPoints.length - 1];
     return {
       peak50,
       peak5095,
+      minValBox,
       firstEpoch: first.epoch,
       lastEpoch: last.epoch,
       pointCount: historyPoints.length,
+      firstMap50: first.map50,
+      finalMap50: last.map50,
       trainBoxStart: first.train_box_loss,
       trainBoxEnd: last.train_box_loss,
       valBoxStart: first.val_box_loss,
@@ -73,6 +80,35 @@ export function ModelTrainingVisuals({ releases }: ModelTrainingVisualsProps) {
       finalRecall: last.recall,
     };
   }, [historyPoints]);
+
+  const curveGuidance = useMemo(() => {
+    if (!curveSummary) return null;
+    if (curveMode === 'accuracy') {
+      const base = 'Higher curves indicate stronger validation detection (mAP@50 checks overall embryo/Penoy detection, while mAP@50-95 measures tighter bounding-box fit).';
+      if (curveSummary.peak50 && typeof curveSummary.firstMap50 === 'number') {
+        const pr = (typeof curveSummary.finalPrecision === 'number' && typeof curveSummary.finalRecall === 'number')
+          ? ` (final Precision ${curveSummary.finalPrecision.toFixed(1)}%, Recall ${curveSummary.finalRecall.toFixed(1)}%)`
+          : '';
+        return `${base} mAP@50 moved from ${curveSummary.firstMap50.toFixed(1)}% at epoch ${curveSummary.firstEpoch} to a peak of ${curveSummary.peak50.value.toFixed(1)}% at epoch ${curveSummary.peak50.epoch}${pr}.`;
+      }
+      return base;
+    }
+
+    const base = 'Downward loss curves show the model learning cleanly; validation loss staying close to training loss indicates balanced generalization without overfitting.';
+    if (
+      typeof curveSummary.trainBoxStart === 'number'
+      && typeof curveSummary.trainBoxEnd === 'number'
+      && typeof curveSummary.valBoxEnd === 'number'
+      && curveSummary.minValBox
+    ) {
+      const valRebounded = curveSummary.minValBox.value > 0 && curveSummary.valBoxEnd > curveSummary.minValBox.value * 1.15;
+      const fitNote = valRebounded
+        ? `validation box loss rose above its epoch ${curveSummary.minValBox.epoch} low (${curveSummary.minValBox.value.toFixed(3)}), suggesting late overfitting`
+        : 'validation loss tracked downward smoothly alongside training';
+      return `${base} Train box loss changed ${curveSummary.trainBoxStart.toFixed(3)} → ${curveSummary.trainBoxEnd.toFixed(3)} and validation box loss settled at ${curveSummary.valBoxEnd.toFixed(3)} (${fitNote}).`;
+    }
+    return base;
+  }, [curveSummary, curveMode]);
 
   useEffect(() => {
     if (curveMode === 'loss' && !hasLossData) {
@@ -279,6 +315,11 @@ export function ModelTrainingVisuals({ releases }: ModelTrainingVisualsProps) {
                   </dd>
                 </div>
               </dl>
+            )}
+            {curveGuidance && (
+              <p className="text-xs text-slate-600 leading-relaxed mb-3">
+                {curveGuidance}
+              </p>
             )}
             <div className="h-[260px] w-full min-w-0">
               <ResponsiveContainer width="100%" height="100%" minWidth={0}>
