@@ -1350,7 +1350,10 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
                     if remaining:
                         print(f"[STORAGE WARNING] Discarded run {session_id}; {remaining} local photo files remain.")
                 elif self.db.get_session_stats(session_id):
-                    return self.db.complete_session(session_id, mark_batch_candled=mark_batch_candled)
+                    stats = self.db.complete_session(session_id, mark_batch_candled=mark_batch_candled)
+                    if stats and stats.get("batch_id"):
+                        stats["_next_set_number"] = int(self.db.next_batch_set_number(stats["batch_id"]))
+                    return stats
             return {}
 
         def finished(stats):
@@ -1366,6 +1369,14 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
                 self._update_counters_ui()
                 if stats.get("batch_id") == self.current_batch_id:
                     self._batch_prior_scanned = int(getattr(self, "_batch_prior_scanned", 0) or 0) + int(stats.get("total_scanned", 0) or 0)
+                    if isinstance(stats.get("_next_set_number"), int) and stats["_next_set_number"] >= 1:
+                        self.current_set_number = stats["_next_set_number"]
+                        set_suffix = f" (Set {self.current_set_number})" if self.current_set_number >= 2 else ""
+                        if hasattr(self, "batch_btn") and hasattr(self, "_batch_caption_font"):
+                            self.batch_btn.configure(text=fit_caption(
+                                "Batch: " + str(self.current_batch_code) + set_suffix,
+                                self._batch_caption_font.measure, 216,
+                            ))
                     if mark_batch_candled:
                         if isinstance(getattr(self, "_current_batch_meta", None), dict):
                             self._current_batch_meta["current_stage"] = "DAY_10"
@@ -1541,6 +1552,10 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             if not self.station.calibrated or not self.setup_inspected.get():
                 self.setup_notice.configure(text="Prepare the saved two-board profile in Settings first.")
                 return
+            if hasattr(self, "_require_batch_override_if_needed") and self._require_batch_override_if_needed(
+                self, lambda: self._submit_station_request(start=True, args=(batch, target, operator))
+            ):
+                return
             self._submit_station_request(start=True, args=(batch, target, operator))
             return
         if not self.station.readiness.ready:
@@ -1549,6 +1564,10 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             self._set_session_active_state(False)
             if hasattr(self, "open_preparation_confirmation"):
                 self.open_preparation_confirmation()
+            return
+        if hasattr(self, "_require_batch_override_if_needed") and self._require_batch_override_if_needed(
+            self, lambda: self._submit_station_request(start=True, args=(batch, target, operator))
+        ):
             return
         self._submit_station_request(start=True, args=(batch, target, operator))
 
@@ -1586,8 +1605,10 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             stats = self.db.get_session_stats(cycle.session_id)
             if not stats or not stats.get("ended_at"):
                 raise RuntimeError("Final totals are unavailable. Retry finalization.")
-            return stats
-        def success(stats):
+            batch_meta = self.db.get_local_batch(cycle.batch_id) if cycle.batch_id else None
+            return stats, batch_meta
+        def success(result):
+            stats, batch_meta = result
             if generation != self._operation_generation or self._closing:
                 return
             self._stopping = self.is_session_active = False
@@ -1597,6 +1618,11 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             self._batch_complete = True
             self._session_start_time = None
             self.setup_inspected.set(False)
+            if isinstance(batch_meta, dict) and stats.get("batch_id") == self.current_batch_id:
+                self._current_batch_meta = dict(batch_meta)
+                self._batch_prior_scanned = int(batch_meta.get("total_scanned") or 0)
+                if batch_meta.get("next_set_number"):
+                    self.current_set_number = int(batch_meta["next_set_number"])
             self.total_count = self.scan_sequence = stats["total_scanned"]
             self.fertile_count, self.infertile_count, self.review_count = (stats["fertile_count"],
                 stats["infertile_count"], stats["manual_review_count"])
@@ -1821,6 +1847,10 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             return
         if not OvaLensOperatorApp._diagnostic_stationary(self):
             self._log("[BLOCKED] Stop the conveyor before a diagnostic scan.")
+            return
+        if hasattr(self, "_require_batch_override_if_needed") and self._require_batch_override_if_needed(
+            self, self.trigger_candling_scan
+        ):
             return
         self._scan_busy = True
         self._diagnostic_view = None
@@ -3213,6 +3243,14 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             self._batch_complete = False
             self._diagnostics_complete = False
             self._station_prepared = False
+            next_set = int((getattr(self, "_current_batch_meta", None) or {}).get("next_set_number") or getattr(self, "current_set_number", 1) or 1)
+            self.current_set_number = max(int(getattr(self, "current_set_number", 1) or 1), next_set)
+            set_suffix = f" (Set {self.current_set_number})" if self.current_set_number >= 2 else ""
+            if hasattr(self, "batch_btn") and hasattr(self, "_batch_caption_font"):
+                self.batch_btn.configure(text=fit_caption(
+                    "Batch: " + str(self.current_batch_code) + set_suffix,
+                    self._batch_caption_font.measure, 216,
+                ))
             self._set_operation_state(OperatorState.READY, "Batch finished. Select next batch or prepare station.")
             self._set_session_active_state(False)
             self._animate_modal_close(dialog)

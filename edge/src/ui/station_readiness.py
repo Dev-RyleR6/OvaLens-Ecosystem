@@ -181,6 +181,10 @@ class ReadinessFlow:
         except ValueError as exc:
             self.setup_notice.configure(text=str(exc))
             return
+        if hasattr(self, "_require_batch_override_if_needed") and self._require_batch_override_if_needed(
+            self, lambda: self._submit_station_request(start=False)
+        ):
+            return
         self._submit_station_request(start=False)
 
     def _submit_station_request(self, start=False, args=None):

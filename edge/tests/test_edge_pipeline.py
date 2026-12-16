@@ -406,3 +406,50 @@ def test_batch_reuse_assigns_second_set_and_prevents_conflicts(tmp_path):
     with pytest.raises(sqlite3.IntegrityError):
         db.create_session(str(uuid.uuid4()), batch_id, "TEST-RIG-01", "DAY_10", "Tester", op_id, set_number=2)
 
+
+def test_update_session_set_number_cascades_offline_collisions_and_all_order(tmp_path):
+    """Server promotion of an offline session cascades subsequent unsynced sets cleanly."""
+    from src.core.batches import new_batch_record
+
+    db = LocalDatabaseManager(db_path=str(tmp_path / "edge_cascade.db"))
+    op_id = str(uuid.uuid4())
+    db.cache_operators([{"user_id": op_id, "full_name": "Tester", "role": "OPERATOR"}])
+    batch = new_batch_record("ITIM", "INC-2", 60, "2026-11-10", batch_code="BATCH-CASC-01")
+    batch_id = batch["batch_id"]
+    db.save_local_batch(batch, "TEST-RIG-01", "Tester", op_id)
+
+    s1, s2, s3, s4 = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+    db.create_session(s1, batch_id, "TEST-RIG-01", "DAY_10", "Tester", op_id)
+    scan_s1 = str(uuid.uuid4())
+    db.record_scan(scan_s1, s1, batch_id, None, "FERTILE", 0.94, 10, "ACCEPT", [])
+    db.mark_scans_synced([scan_s1])
+    db.complete_session(s1)
+    db.mark_session_end_synced(s1, db.get_session_stats(s1)["ended_at"])
+
+    assert db.create_session(s2, batch_id, "TEST-RIG-01", "DAY_10", "Tester", op_id)["set_number"] == 2
+    assert db.create_session(s3, batch_id, "TEST-RIG-01", "DAY_10", "Tester", op_id)["set_number"] == 3
+    assert db.create_session(s4, batch_id, "TEST-RIG-01", "DAY_10", "Tester", op_id)["set_number"] == 4
+
+    # Suppose another station took Sets 2 & 3 on backend, so s2 is promoted from 2 -> 4.
+    db.update_session_set_number(s2, 4)
+
+    assert db.get_session_stats(s1)["set_number"] == 1
+    assert db.get_session_stats(s2)["set_number"] == 4
+    assert db.get_session_stats(s3)["set_number"] == 5
+    assert db.get_session_stats(s4)["set_number"] == 6
+    assert db.next_batch_set_number(batch_id) == 7
+
+    # Also verify 'ALL' batch scan history remains chronological rather than grouping all Set 2+ above newer Set 1
+    db.record_scan(str(uuid.uuid4()), s4, batch_id, None, "FERTILE", 0.92, 11, "ACCEPT", [])
+    other_batch = new_batch_record("KHAKI", "INC-3", 20, "2026-11-12", batch_code="BATCH-CASC-02")
+    other_id = other_batch["batch_id"]
+    db.save_local_batch(other_batch, "TEST-RIG-01", "Tester", op_id)
+    s_new = str(uuid.uuid4())
+    db.create_session(s_new, other_id, "TEST-RIG-01", "DAY_10", "Tester", op_id)
+    newest_scan_id = str(uuid.uuid4())
+    db.record_scan(newest_scan_id, s_new, other_id, None, "INFERTILE", 0.91, 12, "REJECT", [])
+
+    all_rows = db.get_scans_by_batch("ALL")
+    assert all_rows[0]["scan_id"] == newest_scan_id
+    assert all_rows[0]["set_number"] == 1
+

@@ -316,3 +316,52 @@ def test_fetch_active_batches_syncs_closed_status_for_cached_batches(tmp_path, m
     assert captured["params"] == {"include_ids": ["BATCH-CLOSE-1"]}
     assert rows[0]["status"] == "COMPLETED"
     assert rows[0]["current_stage"] == "COMPLETED"
+
+
+def test_override_gate_protects_dual_sort_and_diagnostic_scan(hidden_ui, tmp_path):
+    """Completed/overdue batches require override across prepare, dual_v2 start, and diagnostics."""
+    from operator_helpers import select_staff
+    app, _, _ = preview_app(tmp_path)
+    select_staff(app, "Tester")
+    try:
+        app.deiconify()
+        batch_id = "BATCH-OVD-01"
+        app._current_batch_meta = {
+            "batch_id": batch_id,
+            "batch_code": batch_id,
+            "breed": "ITIM",
+            "incubator_id": "INC-1",
+            "initial_egg_count": 30,
+            "set_date": (datetime.now(timezone.utc) - timedelta(days=10)).isoformat(),
+            "current_stage": "DAY_10",
+            "status": "INCUBATING",
+            "next_set_number": 2,
+        }
+        app.current_batch_id = batch_id
+        app.current_batch_code = batch_id
+        app.current_stage = "DAY_10"
+        app._batch_record_ready = True
+        app._batch_override_required = True
+        app._batch_override_confirmed = False
+
+        prompted = []
+        app._confirm_current_batch_override = lambda parent, availability, *, on_override: prompted.append((parent, availability["unavailable"], on_override))
+
+        # Manual diagnostic scan must trigger the override check without starting camera
+        app.trigger_candling_scan()
+        assert len(prompted) == 1
+        assert prompted[0][0] is app
+        assert prompted[0][1] is True
+        assert not app._scan_busy
+
+        # dual_v2 toggle_auto_session must also trigger the override check before starting hardware
+        app.station.settings.rig_profile = "dual_v2"
+        app.station.calibrated = True
+        app.setup_inspected.set(True)
+        app.toggle_auto_session()
+        assert len(prompted) == 2
+        assert prompted[1][0] is app
+    finally:
+        app.shutdown()
+        if app.winfo_exists():
+            app.destroy()

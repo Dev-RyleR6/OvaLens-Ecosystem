@@ -107,10 +107,7 @@ class GuidedSetupFlow:
                 # CTk destruction flushes idle callbacks before releasing the grab.
                 # A timer runs after destruction, so preparation sees no modal grab.
                 self._animate_modal_close(dialog, on_close=lambda: self.after(0, prepare))
-            if (getattr(self, "_batch_override_required", False)
-                    and not getattr(self, "_batch_override_confirmed", False)
-                    and availability["unavailable"]):
-                self._confirm_current_batch_override(dialog, availability, on_override=proceed_prepare)
+            if self._require_batch_override_if_needed(dialog, proceed_prepare):
                 return
             proceed_prepare()
         cancel_button = ctk.CTkButton(actions, text="Cancel", height=44, fg_color=T.PANEL_LIGHT_ALT,
@@ -123,6 +120,15 @@ class GuidedSetupFlow:
         dialog.cancel_button = cancel_button
         dialog.protocol("WM_DELETE_WINDOW", cancel)
         finish_dialog_layout(dialog)
+
+    def _require_batch_override_if_needed(self, parent_dialog, on_override):
+        availability = assess_batch_availability(getattr(self, "_current_batch_meta", {}) or None)
+        if (getattr(self, "_batch_override_required", False)
+                and not getattr(self, "_batch_override_confirmed", False)
+                and availability["unavailable"]):
+            self._confirm_current_batch_override(parent_dialog, availability, on_override=on_override)
+            return True
+        return False
 
     def _confirm_current_batch_override(self, parent_dialog, availability, *, on_override):
         prompt = ctk.CTkToplevel(parent_dialog)
@@ -153,14 +159,17 @@ class GuidedSetupFlow:
             self._current_override_dialog = None
             prompt.destroy()
             self._preparation_intent = None
-            self._animate_modal_close(parent_dialog, on_close=lambda: self.after(0, self.open_batch_setup_dialog))
+            if parent_dialog is self:
+                self.after(0, self.open_batch_setup_dialog)
+            else:
+                self._animate_modal_close(parent_dialog, on_close=lambda: self.after(0, self.open_batch_setup_dialog))
 
         def force_override():
             self._current_override_dialog = None
             self._batch_override_confirmed = True
             self._batch_override_required = False
             prompt.destroy()
-            if parent_dialog.winfo_exists():
+            if parent_dialog is not self and parent_dialog.winfo_exists():
                 parent_dialog.grab_set()
             try:
                 self._jobs.submit(

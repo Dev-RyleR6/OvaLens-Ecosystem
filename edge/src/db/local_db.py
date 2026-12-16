@@ -609,7 +609,10 @@ class LocalDatabaseManager:
                     query += " AND (c.scan_id LIKE ? OR c.final_class LIKE ?)"
                     params.extend([f"%{clean_query}%", f"%{clean_query}%"])
 
-            query += " ORDER BY set_number DESC, c.sequence_number DESC, c.scanned_at DESC"
+            if batch_id and batch_id != "ALL":
+                query += " ORDER BY set_number DESC, c.sequence_number DESC, c.scanned_at DESC"
+            else:
+                query += " ORDER BY c.scanned_at DESC, set_number DESC, c.sequence_number DESC"
             if limit is not None:
                 query += " LIMIT ?"
                 params.append(limit)
@@ -670,16 +673,78 @@ class LocalDatabaseManager:
                 "SELECT batch_id, set_number FROM local_sessions WHERE session_id = ?;",
                 (session_id,),
             ).fetchone()
-            if row and int(row["set_number"] or 1) != set_number:
-                conflict = conn.execute(
-                    "SELECT session_id FROM local_sessions WHERE batch_id = ? AND set_number = ? AND session_id <> ?;",
-                    (row["batch_id"], set_number, session_id),
-                ).fetchone()
-                if not conflict:
-                    conn.execute(
-                        "UPDATE local_sessions SET set_number = ? WHERE session_id = ?;",
-                        (set_number, session_id),
-                    )
+            if not row:
+                conn.commit()
+                return
+            old_set = int(row["set_number"] or 1)
+            if old_set == set_number:
+                conn.commit()
+                return
+
+            batch_id = row["batch_id"]
+            other_rows = conn.execute(
+                """
+                SELECT s.session_id, s.set_number,
+                       (s.end_synced_at IS NOT NULL OR EXISTS (
+                           SELECT 1 FROM local_scans c
+                           WHERE c.session_id = s.session_id AND c.is_synced = 1
+                       )) AS is_synced
+                FROM local_sessions s
+                WHERE s.batch_id = ? AND s.session_id <> ?
+                ORDER BY s.set_number ASC, s.started_at ASC, s.session_id ASC;
+                """,
+                (batch_id, session_id),
+            ).fetchall()
+
+            relocate = []
+            fixed_sets = {set_number}
+            for other in other_rows:
+                other_set = int(other["set_number"] or 1)
+                must_move = (other_set == set_number) or (
+                    set_number > old_set
+                    and other_set > old_set
+                    and not bool(other["is_synced"])
+                )
+                if must_move:
+                    relocate.append((other["session_id"], other_set))
+                else:
+                    fixed_sets.add(other_set)
+
+            temp_set = min([0, *fixed_sets, *(s for _, s in relocate)]) - 1
+            conn.execute(
+                "UPDATE local_sessions SET set_number = ? WHERE session_id = ?;",
+                (temp_set, session_id),
+            )
+            for idx, (other_id, _) in enumerate(relocate, start=1):
+                conn.execute(
+                    "UPDATE local_sessions SET set_number = ? WHERE session_id = ?;",
+                    (temp_set - idx, other_id),
+                )
+
+            conn.execute(
+                "UPDATE local_sessions SET set_number = ? WHERE session_id = ?;",
+                (set_number, session_id),
+            )
+            shift = max(1, set_number - old_set) if set_number > old_set else 1
+            next_min = set_number + 1
+            for other_id, prev_set in relocate:
+                candidate = max(next_min, prev_set + shift)
+                while candidate in fixed_sets:
+                    candidate += 1
+                fixed_sets.add(candidate)
+                next_min = candidate + 1
+                conn.execute(
+                    "UPDATE local_sessions SET set_number = ? WHERE session_id = ?;",
+                    (candidate, other_id),
+                )
+            conn.execute(
+                """
+                UPDATE local_batches
+                SET remote_max_set = MAX(COALESCE(remote_max_set, 0), ?)
+                WHERE batch_id = ?;
+                """,
+                (set_number, batch_id),
+            )
             conn.commit()
 
     def create_session(self, session_id: str, batch_id: str, device_id: str, stage: str,
