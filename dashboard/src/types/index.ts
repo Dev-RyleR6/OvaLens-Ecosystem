@@ -365,6 +365,18 @@ export interface CalibrationSyncState {
   applied_calibration?: Record<string, any> | null;
 }
 
+export interface ModelTrainingPoint {
+  epoch: number;
+  map50?: number;
+  map50_95?: number;
+  precision?: number;
+  recall?: number;
+  train_box_loss?: number;
+  val_box_loss?: number;
+  train_cls_loss?: number;
+  val_cls_loss?: number;
+}
+
 export interface ModelMetrics {
   map50?: number;
   map50_95?: number;
@@ -374,6 +386,7 @@ export interface ModelMetrics {
   epochs?: number;
   dataset_summary?: string;
   benchmark_ms?: number;
+  training_history?: ModelTrainingPoint[];
 }
 
 export interface ModelRelease {
@@ -389,6 +402,8 @@ export interface ModelRelease {
   class_names: Record<string, string>;
   metrics: ModelMetrics;
   notes?: string | null;
+  artifacts_url?: string | null;
+  notebook_url?: string | null;
   uploaded_by?: string | null;
   created_at: string;
 }

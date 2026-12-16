@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Camera, Cpu, Layers, Radio, RefreshCw, RotateCcw, Save, Send, Trash2, Upload } from 'lucide-react';
+import { Camera, Cpu, ExternalLink, Layers, Radio, RefreshCw, RotateCcw, Save, Send, Trash2, Upload } from 'lucide-react';
 import { apiClient } from '../api/client';
 import { Badge } from '../components/Badge';
+import { ModelTrainingVisuals } from '../components/ModelTrainingVisuals';
 import { ConfirmationModal } from '../components/ui/ConfirmationModal';
 import { DataUnavailableState } from '../components/ui/DataUnavailableState';
 import { Dialog } from '../components/ui/dialog';
@@ -120,6 +121,16 @@ function modelSyncBadge(sync?: ModelSyncState | null) {
     return <span className="status-badge status-success status-small">Installed {sync.version_tag} (rev #{sync.revision})</span>;
   }
   return <span className="status-badge status-danger status-small">Declined {sync.version_tag} (rev #{sync.revision})</span>;
+}
+
+function safeExternalUrl(raw?: string | null): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
 }
 
 function formatMetricPct(val?: number | null) {
@@ -261,7 +272,10 @@ export function DevicesPage() {
   const [modelReleases, setModelReleases] = useState<ModelRelease[]>([]);
   const [isLoadingModels, setIsLoadingModels] = useState(true);
   const [modelFeedback, setModelFeedback] = useState<Feedback | null>(null);
-  const [pushingReleaseId, setPushingReleaseId] = useState<string | null>(null);
+  const [pushTargetRelease, setPushTargetRelease] = useState<ModelRelease | null>(null);
+  const [pushSelectedDeviceIds, setPushSelectedDeviceIds] = useState<string[]>([]);
+  const [isPushingBatch, setIsPushingBatch] = useState(false);
+  const [pushError, setPushError] = useState<string | null>(null);
   const [deleteReleaseTarget, setDeleteReleaseTarget] = useState<ModelRelease | null>(null);
   const [isDeletingRelease, setIsDeletingRelease] = useState(false);
 
@@ -278,6 +292,8 @@ export function DevicesPage() {
   const [uploadEpochs, setUploadEpochs] = useState('');
   const [uploadDatasetSummary, setUploadDatasetSummary] = useState('');
   const [uploadNotes, setUploadNotes] = useState('');
+  const [uploadArtifactsUrl, setUploadArtifactsUrl] = useState('');
+  const [uploadNotebookUrl, setUploadNotebookUrl] = useState('');
   const [isUploadingModel, setIsUploadingModel] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
@@ -495,6 +511,8 @@ export function DevicesPage() {
     setUploadEpochs('');
     setUploadDatasetSummary('');
     setUploadNotes('');
+    setUploadArtifactsUrl('');
+    setUploadNotebookUrl('');
     setUploadError(null);
   };
 
@@ -515,6 +533,8 @@ export function DevicesPage() {
       if (uploadF1.trim()) formData.append('f1', uploadF1.trim());
       if (uploadEpochs.trim()) formData.append('epochs', uploadEpochs.trim());
       if (uploadDatasetSummary.trim()) formData.append('dataset_summary', uploadDatasetSummary.trim());
+      if (uploadArtifactsUrl.trim()) formData.append('artifacts_url', uploadArtifactsUrl.trim());
+      if (uploadNotebookUrl.trim()) formData.append('notebook_url', uploadNotebookUrl.trim());
       if (resultsCsvFile) formData.append('results_csv', resultsCsvFile);
 
       const created = await apiClient.uploadModelRelease(formData);
@@ -533,25 +553,67 @@ export function DevicesPage() {
     }
   };
 
-  const handlePushModelToDevice = async (release: ModelRelease) => {
-    if (!device || pushingReleaseId !== null) return;
-    setPushingReleaseId(release.release_id);
+  const openPushModal = (release: ModelRelease) => {
+    setPushError(null);
+    setPushTargetRelease(release);
+    if (device) {
+      setPushSelectedDeviceIds([device.device_id]);
+    } else if (devices.length > 0) {
+      setPushSelectedDeviceIds([devices[0].device_id]);
+    } else {
+      setPushSelectedDeviceIds([]);
+    }
+  };
+
+  const togglePushStation = (stationId: string) => {
+    setPushError(null);
+    setPushSelectedDeviceIds(prev => (
+      prev.includes(stationId) ? prev.filter(id => id !== stationId) : [...prev, stationId]
+    ));
+  };
+
+  const handleConfirmPushToDevices = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!pushTargetRelease || pushSelectedDeviceIds.length === 0 || isPushingBatch) return;
+    setIsPushingBatch(true);
+    setPushError(null);
     setModelFeedback(null);
-    try {
-      const updated = await apiClient.pushModelToDevice(release.release_id, device.device_id);
-      setDevices(previous => previous.map(item => item.device_id === updated.device_id ? updated : item));
+
+    const results = await Promise.allSettled(
+      pushSelectedDeviceIds.map(id => apiClient.pushModelToDevice(pushTargetRelease.release_id, id)),
+    );
+    const succeeded: Device[] = [];
+    const failures: string[] = [];
+    results.forEach((res, idx) => {
+      const stationId = pushSelectedDeviceIds[idx];
+      if (res.status === 'fulfilled') {
+        succeeded.push(res.value);
+      } else {
+        const stationName = devices.find(d => d.device_id === stationId)?.device_name || stationId;
+        failures.push(stationName);
+      }
+    });
+
+    if (succeeded.length > 0) {
+      const byId = new Map(succeeded.map(d => [d.device_id, d]));
+      setDevices(prev => prev.map(item => byId.get(item.device_id) ?? item));
+    }
+
+    setIsPushingBatch(false);
+    if (failures.length === 0) {
+      const targetNames = succeeded.map(d => `"${d.device_name}"`).join(', ');
+      const pushedTag = pushTargetRelease.version_tag;
+      setPushTargetRelease(null);
       setModelFeedback({
         tone: 'success',
-        text: `Pushed "${release.version_tag}" (rev #${updated.model_sync?.revision ?? 1}) to "${device.device_name}". Edge operator will receive an Accept/Decline update notification.`,
+        text: `Pushed "${pushedTag}" to ${succeeded.length} station${succeeded.length === 1 ? '' : 's'} (${targetNames}). Edge operators will see an Accept/Decline prompt.`,
       });
-    } catch (error: any) {
-      const detail = error?.response?.data?.detail;
-      setModelFeedback({
-        tone: 'danger',
-        text: typeof detail === 'string' ? detail : 'Could not push model release to the selected station.',
-      });
-    } finally {
-      setPushingReleaseId(null);
+    } else {
+      setPushError(
+        succeeded.length > 0
+          ? `Pushed to ${succeeded.length} station(s), but failed for: ${failures.join(', ')}.`
+          : `Could not push model release to: ${failures.join(', ')}.`,
+      );
     }
   };
 
@@ -1170,6 +1232,7 @@ export function DevicesPage() {
       {activeTab === 'devices' && renderStation()}
 
       {activeTab === 'models' && (
+        <>
         <section className="fu-card p-5 sm:p-6 space-y-4" aria-labelledby="model-releases-heading">
           <div className="sorter-section-bar">
             <div>
@@ -1267,9 +1330,11 @@ export function DevicesPage() {
                     const isStagedHere = Boolean(
                       device?.model_sync?.status === 'PENDING' && device.model_sync.release_id === release.release_id
                     );
+                    const artifactsHref = safeExternalUrl(release.artifacts_url);
+                    const notebookHref = safeExternalUrl(release.notebook_url);
                     return (
                       <tr key={release.release_id}>
-                        <td className="px-4 min-w-[200px]">
+                        <td className="px-4 min-w-[220px]">
                           <div className="flex flex-wrap items-center gap-2">
                             <strong className="text-foreground">{release.version_tag}</strong>
                             <span className="status-badge status-neutral status-small">{release.precision}</span>
@@ -1285,6 +1350,32 @@ export function DevicesPage() {
                               {metrics.dataset_summary || release.notes}
                             </p>
                           )}
+                          {(artifactsHref || notebookHref) && (
+                            <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs">
+                              {artifactsHref && (
+                                <a
+                                  href={artifactsHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-link inline-flex items-center gap-1 min-h-[24px]"
+                                >
+                                  <span>Drive results</span>
+                                  <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                                </a>
+                              )}
+                              {notebookHref && (
+                                <a
+                                  href={notebookHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-link inline-flex items-center gap-1 min-h-[24px]"
+                                >
+                                  <span>Notebook</span>
+                                  <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                                </a>
+                              )}
+                            </div>
+                          )}
                         </td>
                         <td className="px-4 font-semibold tabular-nums text-emerald-700">{formatMetricPct(metrics.map50)}</td>
                         <td className="px-4 tabular-nums">{formatMetricPct(metrics.map50_95)}</td>
@@ -1298,22 +1389,15 @@ export function DevicesPage() {
                         </td>
                         <td className="px-4 text-right">
                           <div className="flex items-center justify-end gap-2">
-                            {canCalibrate && device && (
+                            {canCalibrate && devices.length > 0 && (
                               <button
                                 type="button"
                                 className="secondary-action text-xs min-w-[9rem]"
-                                aria-label={`${isStagedHere ? 'Re-push' : 'Push'} model ${release.version_tag} to ${device.device_name}`}
-                                disabled={pushingReleaseId !== null}
-                                onClick={() => void handlePushModelToDevice(release)}
+                                aria-label={`Push model ${release.version_tag} to stations`}
+                                onClick={() => openPushModal(release)}
                               >
                                 <Send aria-hidden="true" className="w-3.5 h-3.5" />
-                                <span>
-                                  {pushingReleaseId === release.release_id
-                                    ? 'Pushing…'
-                                    : isStagedHere
-                                      ? 'Re-push update'
-                                      : 'Push update'}
-                                </span>
+                                <span>{isStagedHere ? 'Push / manage' : 'Push update'}</span>
                               </button>
                             )}
                             {isAdmin && (
@@ -1337,6 +1421,8 @@ export function DevicesPage() {
           </div>
         )}
       </section>
+      <ModelTrainingVisuals releases={modelReleases} />
+      </>
       )}
 
       <ConfirmationModal
@@ -1465,6 +1551,33 @@ export function DevicesPage() {
             />
           </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="model-artifacts-url" className="block text-sm font-medium mb-1">Google Drive weights &amp; results URL (optional)</label>
+              <input
+                id="model-artifacts-url"
+                type="url"
+                maxLength={512}
+                placeholder="https://drive.google.com/..."
+                value={uploadArtifactsUrl}
+                onChange={e => setUploadArtifactsUrl(e.target.value)}
+                className="w-full px-3 py-2 bg-card border border-input rounded-lg text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="model-notebook-url" className="block text-sm font-medium mb-1">Colab / training notebook URL (optional)</label>
+              <input
+                id="model-notebook-url"
+                type="url"
+                maxLength={512}
+                placeholder="https://colab.research.google.com/..."
+                value={uploadNotebookUrl}
+                onChange={e => setUploadNotebookUrl(e.target.value)}
+                className="w-full px-3 py-2 bg-card border border-input rounded-lg text-sm"
+              />
+            </div>
+          </div>
+
           <div className="page-actions justify-end pt-2">
             <button type="button" className="secondary-action" disabled={isUploadingModel} onClick={() => setIsUploadModalOpen(false)}>
               Cancel
@@ -1472,6 +1585,94 @@ export function DevicesPage() {
             <button type="submit" className="primary-action" disabled={isUploadingModel || !uploadFile || !uploadVersionTag.trim()}>
               <Upload aria-hidden="true" />
               <span>{isUploadingModel ? 'Validating & uploading…' : 'Validate & upload'}</span>
+            </button>
+          </div>
+        </form>
+      </Dialog>
+
+      <Dialog
+        isOpen={Boolean(pushTargetRelease)}
+        onClose={() => { if (!isPushingBatch) setPushTargetRelease(null); }}
+        title={pushTargetRelease ? `Push "${pushTargetRelease.version_tag}" to stations` : 'Push model update'}
+        description="Select one or more registered edge stations to stage this model release for operator approval."
+      >
+        <form onSubmit={event => void handleConfirmPushToDevices(event)} className="space-y-4">
+          {pushError && (
+            <p role="alert" className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-800 text-sm">
+              {pushError}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-slate-600 tabular-nums">
+              {pushSelectedDeviceIds.length} of {devices.length} selected
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="text-link min-h-11 px-1"
+                onClick={() => setPushSelectedDeviceIds(devices.map(d => d.device_id))}
+              >
+                Select all
+              </button>
+              <button
+                type="button"
+                className="text-link min-h-11 px-1"
+                onClick={() => setPushSelectedDeviceIds(
+                  devices.filter(d => isOnline(deviceAvailability(d, now, timeoutSeconds))).map(d => d.device_id)
+                )}
+              >
+                Select online
+              </button>
+            </div>
+          </div>
+
+          <ul className="divide-y divide-border border border-border rounded-lg max-h-64 overflow-y-auto">
+            {devices.map(station => {
+              const checked = pushSelectedDeviceIds.includes(station.device_id);
+              const availability = deviceAvailability(station, now, timeoutSeconds);
+              const activeModel = station.telemetry?.ai_model?.model_version || station.model_version || 'Default';
+              return (
+                <li key={station.device_id}>
+                  <label className="flex items-start gap-3 px-3.5 py-2.5 cursor-pointer hover:bg-slate-50/80">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => togglePushStation(station.device_id)}
+                      className="mt-1 shrink-0"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium text-sm text-foreground">{station.device_name}</span>
+                        <Badge type="device" value={availability} />
+                      </div>
+                      <p className="text-xs text-slate-600">
+                        {station.device_id} · Running: <strong className="text-foreground">{activeModel}</strong>
+                      </p>
+                      {station.model_sync && (
+                        <div>{modelSyncBadge(station.model_sync)}</div>
+                      )}
+                    </div>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+
+          <div className="page-actions justify-end pt-2">
+            <button type="button" className="secondary-action" disabled={isPushingBatch} onClick={() => setPushTargetRelease(null)}>
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="primary-action"
+              disabled={isPushingBatch || pushSelectedDeviceIds.length === 0}
+            >
+              <Send aria-hidden="true" />
+              <span>
+                {isPushingBatch
+                  ? 'Pushing…'
+                  : `Push to ${pushSelectedDeviceIds.length} station${pushSelectedDeviceIds.length === 1 ? '' : 's'}`}
+              </span>
             </button>
           </div>
         </form>
