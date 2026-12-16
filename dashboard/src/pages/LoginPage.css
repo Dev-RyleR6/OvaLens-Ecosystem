@@ -1,0 +1,404 @@
+.login-editorial {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--background);
+  color: var(--foreground);
+}
+
+/* Top Institutional Masthead matching poster banner */
+.login-masthead {
+  background-color: var(--card);
+  border-bottom: 1px solid var(--border);
+  padding: 0.75rem 1.25rem;
+}
+
+.login-masthead-inner {
+  width: 100%;
+  max-width: 1380px;
+  margin-inline: auto;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.875rem;
+}
+
+.login-crest {
+  height: 2.5rem;
+  width: auto;
+  object-fit: contain;
+}
+
+.login-university-block {
+  text-align: center;
+  min-width: 0;
+}
+
+.login-university-title {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(0.95rem, 1.8vw, 1.35rem);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  color: var(--brand-ink);
+  text-transform: uppercase;
+}
+
+.login-university-sub {
+  font-size: 0.8125rem;
+  color: rgb(var(--slate-600));
+  margin-top: 0.125rem;
+}
+
+.login-capstone-rule {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  max-width: 34rem;
+  margin: 0.25rem auto 0;
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgb(var(--slate-600));
+}
+
+.login-capstone-rule::before,
+.login-capstone-rule::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+/* Split Main Stage */
+.login-stage {
+  flex: 1 0 auto;
+  width: 100%;
+  max-width: 1380px;
+  margin-inline: auto;
+  padding: 1.5rem 1.25rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2rem;
+  align-items: center;
+}
+
+.login-showcase {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1.125rem;
+}
+
+.login-wordmark {
+  font-size: clamp(3rem, 5.2vw, 4.75rem);
+  font-weight: 700;
+  line-height: 0.94;
+  letter-spacing: -0.04em;
+  color: var(--foreground);
+}
+
+.login-wordmark-dot {
+  color: #800000;
+}
+
+[data-theme="dark"] .login-wordmark-dot {
+  color: #f87171;
+}
+
+.login-lead-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.875rem 2rem;
+  align-items: start;
+}
+
+.login-lead-title {
+  font-size: clamp(1.2rem, 2vw, 1.55rem);
+  font-weight: 700;
+  line-height: 1.22;
+  letter-spacing: -0.02em;
+  color: var(--foreground);
+  text-wrap: balance;
+}
+
+.login-lead-copy {
+  font-size: 0.875rem;
+  line-height: 1.55;
+  color: rgb(var(--slate-600));
+  max-width: 58ch;
+}
+
+/* Hardware visual presentation */
+.login-hardware-figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.login-hardware-frame {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.25rem 0;
+}
+
+[data-theme="dark"] .login-hardware-frame {
+  background: radial-gradient(ellipse at center, rgb(248 250 252 / 0.14) 0%, transparent 72%);
+  border-radius: 0.75rem;
+}
+
+.login-hardware-frame img {
+  width: 100%;
+  max-width: 35rem;
+  height: auto;
+  max-height: 12.75rem;
+  object-fit: contain;
+}
+
+.login-hardware-caption {
+  font-size: 0.75rem;
+  color: rgb(var(--slate-600));
+  line-height: 1.4;
+}
+
+.login-caption-tag {
+  font-weight: 700;
+  color: var(--brand-ink);
+  margin-right: 0.375rem;
+}
+
+/* Compact Day 10 candling process strip (matching poster band) */
+.login-workflow-band {
+  background: rgb(var(--slate-100));
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  padding: 0.875rem 1.125rem;
+}
+
+[data-theme="dark"] .login-workflow-band {
+  background: var(--card);
+}
+
+.login-workflow-title {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: var(--foreground);
+  margin-bottom: 0.625rem;
+}
+
+.login-workflow-steps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.login-workflow-step {
+  position: relative;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--input);
+}
+
+.login-workflow-step::before {
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: 0;
+  width: 2px;
+  height: 7px;
+  background-color: var(--brand-ink);
+}
+
+.login-workflow-step-label {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.login-workflow-sublist {
+  margin-top: 0.25rem;
+  padding-left: 0.625rem;
+  border-left: 1px solid var(--input);
+  display: grid;
+  gap: 0.125rem;
+  font-size: 0.75rem;
+  color: rgb(var(--slate-600));
+}
+
+/* Sign-in panel pinned right */
+.login-auth-column {
+  width: 100%;
+  max-width: 25rem;
+  justify-self: center;
+}
+
+.login-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 0.875rem;
+  padding: 1.75rem;
+  box-shadow: 0 12px 28px -12px rgb(15 23 42 / 0.12);
+}
+
+[data-theme="dark"] .login-card {
+  box-shadow: 0 16px 32px -12px rgb(2 6 23 / 0.55);
+}
+
+.login-card-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  margin-bottom: 1.25rem;
+}
+
+.login-card-logo {
+  width: 3rem;
+  height: 3rem;
+  border-radius: 0.625rem;
+  border: 1px solid var(--border);
+  background: var(--background);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.login-card-title {
+  font-size: 1.1875rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--foreground);
+}
+
+.login-card-subtitle {
+  font-size: 0.8125rem;
+  color: rgb(var(--slate-600));
+  margin-top: 0.1875rem;
+}
+
+/* Team DevIn maroon footer band */
+.login-team-footer {
+  background-color: #800000;
+  color: #fff5f2;
+  border-top: 1px solid #5c0000;
+  padding: 1rem 1.25rem;
+}
+
+.login-team-inner {
+  width: 100%;
+  max-width: 1380px;
+  margin-inline: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem 2rem;
+}
+
+.login-team-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 0.625rem;
+}
+
+.login-team-heading h2 {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.login-team-tag {
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #f9e3df;
+}
+
+.login-team-members {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.875rem 1.5rem;
+}
+
+.login-member {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.login-member-monogram {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 9999px;
+  border: 1px solid rgb(255 255 255 / 0.35);
+  background: #6a0000;
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.login-member-name {
+  font-size: 0.8125rem;
+  line-height: 1.25;
+  color: #f9e3df;
+}
+
+.login-member-name strong {
+  display: block;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.login-team-meta {
+  font-size: 0.75rem;
+  color: #f9e3df;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 1rem;
+}
+
+@media (min-width: 640px) {
+  .login-masthead,
+  .login-team-footer {
+    padding-inline: 2rem;
+  }
+
+  .login-stage {
+    padding: 1.75rem 2rem;
+  }
+
+  .login-lead-grid {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.2fr);
+  }
+
+  .login-workflow-steps {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .login-stage {
+    grid-template-columns: minmax(0, 1.45fr) minmax(22rem, 25.5rem);
+    gap: 2.5rem;
+    padding-block: 1.25rem;
+  }
+
+  .login-auth-column {
+    justify-self: end;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-card button {
+    transition: none;
+  }
+}
