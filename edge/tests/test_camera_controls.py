@@ -352,3 +352,47 @@ def test_measure_focus_and_one_shot_autofocus_sweep():
     camera._is_running = False
     assert restored == start
     assert bad_metrics["status"] == "UNSUPPORTED"
+
+
+def test_rig_defaults_match_candling_auto_lighting_and_dshow_075_sync(monkeypatch):
+    for settings in (EdgeSettings.unified_board(), EdgeSettings.three_board()):
+        assert settings.camera.auto_exposure in (1.0, 3.0)
+        assert settings.camera.autofocus == 0.0
+        assert settings.camera.auto_white_balance == 1.0
+        assert settings.camera.exposure is None
+        assert settings.camera.gain is None
+
+    class Driver075:
+        def __init__(self):
+            self.values = {cv2.CAP_PROP_AUTO_EXPOSURE: 0.75}
+            self.exposure_written = False
+        def isOpened(self):
+            return True
+        def getBackendName(self):
+            return "DSHOW"
+        def set(self, prop, value):
+            if prop == cv2.CAP_PROP_AUTO_EXPOSURE and value in (0.0, 1.0):
+                return False
+            if prop == cv2.CAP_PROP_EXPOSURE:
+                self.exposure_written = True
+            self.values[prop] = value
+            return True
+        def get(self, prop):
+            return self.values.get(prop, 0.0)
+        def read(self):
+            time.sleep(.005)
+            return True, np.zeros((64, 64, 3), dtype=np.uint8)
+        def release(self):
+            pass
+
+    driver = Driver075()
+    monkeypatch.setattr("src.core.camera.cv2.VideoCapture", lambda *args: driver)
+    camera = CameraGrabber()
+    try:
+        report = camera.apply_settings(CameraSettings(auto_exposure=1.0, exposure=-5.0))
+        assert report["properties"]["auto_exposure"]["actual"] == 0.75
+        assert report["exposure_modes"] == {"On": 0.75, "Off": 0.25}
+        assert report["properties"]["exposure"]["status"] == "inactive while automatic mode is on"
+        assert driver.exposure_written is False
+    finally:
+        camera.stop()

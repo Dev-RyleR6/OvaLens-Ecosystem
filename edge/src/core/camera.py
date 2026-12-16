@@ -175,6 +175,8 @@ class CameraGrabber:
                             if np.isfinite(alt_actual) and abs(alt_actual - alt) <= 0.05:
                                 accepted, actual = True, alt_actual
                                 requested = alt
+                                self.exposure_modes = {"On": 0.75, "Off": 0.25}
+                                automatic["exposure"] = (alt == 0.75)
                 verified = (accepted is True and actual is not None and np.isfinite(actual)
                             and abs(actual - requested) <= max(.01, abs(requested) * .01))
                 report[name] = {"requested": requested, "actual": actual if actual is not None and np.isfinite(actual) else None,

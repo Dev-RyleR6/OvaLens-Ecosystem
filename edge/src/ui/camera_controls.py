@@ -85,23 +85,28 @@ class CameraControlsPanel(ctk.CTkFrame):
         self.lighting_status.pack(fill="x", padx=10, pady=(0, 6))
         lighting_btns = ctk.CTkFrame(lighting_box, fg_color="transparent")
         lighting_btns.pack(fill="x", padx=10, pady=(0, 8))
-        lighting_btns.grid_columnconfigure((0, 1, 2), weight=1)
-        self.check_lighting_btn = ctk.CTkButton(lighting_btns, text="Check", height=30,
+        lighting_btns.grid_columnconfigure((0, 1), weight=1)
+        self.check_lighting_btn = ctk.CTkButton(lighting_btns, text="Check lighting", height=30,
             font=(FUTheme.FONT_FAMILY, 12), fg_color=FUTheme.PANEL_LIGHT, text_color=FUTheme.TEXT_PRIMARY,
             hover_color=FUTheme.PANEL_ACCENT, border_width=1, border_color=FUTheme.BORDER_CONTROL,
             text_color_disabled=FUTheme.TEXT_MUTED, command=self.check_lighting)
-        self.check_lighting_btn.grid(row=0, column=0, padx=(0, 3), sticky="ew")
+        self.check_lighting_btn.grid(row=0, column=0, padx=(0, 3), pady=(0, 4), sticky="ew")
+        self.auto_preset_btn = ctk.CTkButton(lighting_btns, text="Auto defaults", height=30,
+            font=(FUTheme.FONT_FAMILY, 12, "bold"), fg_color=FUTheme.PANEL_LIGHT, text_color=FUTheme.TEXT_PRIMARY,
+            hover_color=FUTheme.PANEL_ACCENT, border_width=1, border_color=FUTheme.BORDER_CONTROL,
+            text_color_disabled=FUTheme.TEXT_MUTED, command=self.apply_auto_preset)
+        self.auto_preset_btn.grid(row=0, column=1, padx=(3, 0), pady=(0, 4), sticky="ew")
         self.balance_exposure_btn = ctk.CTkButton(lighting_btns, text="Auto exposure", height=30,
             font=(FUTheme.FONT_FAMILY, 12, "bold"), fg_color=FUTheme.PANEL_LIGHT, text_color=FUTheme.TEXT_PRIMARY,
             hover_color=FUTheme.PANEL_ACCENT, border_width=1, border_color=FUTheme.BORDER_CONTROL,
             text_color_disabled=FUTheme.TEXT_MUTED, command=self.balance_exposure)
-        self.balance_exposure_btn.grid(row=0, column=1, padx=3, sticky="ew")
+        self.balance_exposure_btn.grid(row=1, column=0, padx=(0, 3), sticky="ew")
         self.auto_focus_btn = ctk.CTkButton(lighting_btns, text="Auto focus", height=30,
             font=(FUTheme.FONT_FAMILY, 12, "bold"), fg_color=FUTheme.PANEL_LIGHT, text_color=FUTheme.TEXT_PRIMARY,
             hover_color=FUTheme.PANEL_ACCENT, border_width=1, border_color=FUTheme.BORDER_CONTROL,
             text_color_disabled=FUTheme.TEXT_MUTED, command=self.auto_focus)
-        self.auto_focus_btn.grid(row=0, column=2, padx=(3, 0), sticky="ew")
-        self.controls.extend((self.check_lighting_btn, self.balance_exposure_btn, self.auto_focus_btn))
+        self.auto_focus_btn.grid(row=1, column=1, padx=(3, 0), sticky="ew")
+        self.controls.extend((self.check_lighting_btn, self.auto_preset_btn, self.balance_exposure_btn, self.auto_focus_btn))
         order = ("autofocus", "focus", "auto_exposure", "exposure", "gain",
                  "auto_white_balance", "white_balance", "brightness", "contrast",
                  "saturation", "sharpness")
@@ -476,6 +481,41 @@ class CameraControlsPanel(ctk.CTkFrame):
         self._job(self.app.camera.calibrate_optical_tunnel, self._show_lighting_result,
                   "Measuring candling aperture luminance...")
 
+    def apply_auto_preset(self):
+        if self.pending or not self.app._camera_tuning_allowed():
+            return
+        try:
+            current = self._values()
+        except ValueError:
+            current = self.base
+        ae_on = self._exposure_modes().get("On")
+        preset = replace(
+            current,
+            auto_exposure=ae_on,
+            autofocus=0.0,
+            auto_white_balance=1.0,
+            exposure=None,
+            gain=None,
+            focus=None,
+            white_balance=None,
+            brightness=None,
+            contrast=None,
+            saturation=None,
+            sharpness=None,
+        )
+        self.app._diagnostic_view = None
+        self.app.setup_inspected.set(False)
+        def done(report):
+            applied_cam = self.app.station.settings.camera
+            self._live_last = applied_cam
+            self.fill(applied_cam)
+            if isinstance(report, dict) and "properties" in report:
+                self.show_report(report["properties"])
+            self.notice.configure(text="Auto-exposure, auto white balance, and locked focus active. Save as default to remember.")
+            self.app._log("[CAMERA] Auto defaults applied (AE On, AWB On, AF Off).")
+        self._job(lambda: self.app.station.apply_camera_controls(preset, live_preview=True),
+                  done, "Applying UVC auto-lighting defaults...")
+
     def balance_exposure(self):
         if self.pending or not self.app._camera_tuning_allowed():
             return
@@ -495,7 +535,7 @@ class CameraControlsPanel(ctk.CTkFrame):
         def done(outcome):
             candidate, diag, report = outcome
             self._live_last = candidate
-            self.fill(self.app.station.settings.camera)
+            self.fill(candidate)
             if isinstance(report, dict) and "properties" in report:
                 self.show_report(report["properties"])
             self._show_lighting_result(diag)
@@ -521,7 +561,7 @@ class CameraControlsPanel(ctk.CTkFrame):
         def done(outcome):
             candidate, metrics, report = outcome
             self._live_last = candidate
-            self.fill(self.app.station.settings.camera)
+            self.fill(candidate)
             if isinstance(report, dict) and "properties" in report:
                 self.show_report(report["properties"])
             ok = metrics.get("status") == "OK"

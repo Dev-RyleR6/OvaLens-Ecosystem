@@ -4,6 +4,7 @@ import json
 import math
 import os
 from pathlib import Path
+import sys
 import tempfile
 from urllib.parse import urlsplit
 
@@ -83,12 +84,23 @@ class EdgeSettings:
     calibration: CalibrationSettings = field(default_factory=CalibrationSettings)
     server: ServerSettings = field(default_factory=ServerSettings)
 
+    @staticmethod
+    def _apply_candling_camera_defaults(camera: CameraSettings) -> None:
+        """Use hardware UVC auto-exposure + auto-WB with locked autofocus and no forced manual offsets."""
+        camera.index = 0
+        camera.width = 1280
+        camera.height = 720
+        camera.fps = 30
+        camera.auto_exposure = 1.0 if sys.platform == "win32" else 3.0
+        camera.autofocus = 0.0
+        camera.auto_white_balance = 1.0
+
     @classmethod
     def unified_board(cls):
         """Single-board unified OvaLens rig defaults."""
         settings = cls(rig_profile="unified_v4", conveyor_port="COM5",
                        servo_port="", light_port="")
-        settings.camera.index = 0
+        cls._apply_candling_camera_defaults(settings.camera)
         settings.detection.confidence = .30
         settings.calibration.speed_us = 3000
         settings.calibration.settle_ms = 1500
@@ -104,7 +116,7 @@ class EdgeSettings:
         """Handoff defaults are a starting point, never physical authorization."""
         settings = cls(rig_profile="three_v3", conveyor_port="COM5",
                        servo_port="COM7", light_port="COM9")
-        settings.camera.index = 0
+        cls._apply_candling_camera_defaults(settings.camera)
         settings.detection.confidence = .30
         settings.calibration.speed_us = 3000
         # Allow the stopped egg and camera controls to settle before fresh capture.
