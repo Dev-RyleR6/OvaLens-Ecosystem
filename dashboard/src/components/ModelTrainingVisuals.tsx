@@ -21,22 +21,20 @@ export function ModelTrainingVisuals({ releases }: ModelTrainingVisualsProps) {
   const [selectedHistoryId, setSelectedHistoryId] = useState('');
   const [curveMode, setCurveMode] = useState<'accuracy' | 'loss'>('accuracy');
 
-  const releasesWithHistory = useMemo(
-    () => releases.filter(item => Array.isArray(item.metrics?.training_history) && item.metrics.training_history.length > 0),
-    [releases],
-  );
-
   useEffect(() => {
-    if (!releasesWithHistory.length) {
+    if (!releases.length) {
       setSelectedHistoryId('');
       return;
     }
-    if (!releasesWithHistory.some(item => item.release_id === selectedHistoryId)) {
-      setSelectedHistoryId(releasesWithHistory[0].release_id);
+    if (!releases.some(item => item.release_id === selectedHistoryId)) {
+      const preferred = releases.find(
+        item => Array.isArray(item.metrics?.training_history) && item.metrics.training_history.length > 0,
+      ) ?? releases[0];
+      setSelectedHistoryId(preferred.release_id);
     }
-  }, [releasesWithHistory, selectedHistoryId]);
+  }, [releases, selectedHistoryId]);
 
-  const activeHistoryRelease = releasesWithHistory.find(item => item.release_id === selectedHistoryId) ?? releasesWithHistory[0];
+  const activeHistoryRelease = releases.find(item => item.release_id === selectedHistoryId) ?? releases[0];
   const historyPoints = activeHistoryRelease?.metrics?.training_history ?? [];
   const hasLossData = historyPoints.some(
     point => (
@@ -46,6 +44,35 @@ export function ModelTrainingVisuals({ releases }: ModelTrainingVisualsProps) {
       || point.val_cls_loss !== undefined
     ),
   );
+
+  const curveSummary = useMemo(() => {
+    if (!historyPoints.length) return null;
+    let peak50: { value: number; epoch: number } | null = null;
+    let peak5095: { value: number; epoch: number } | null = null;
+    for (const pt of historyPoints) {
+      if (typeof pt.map50 === 'number' && (!peak50 || pt.map50 > peak50.value)) {
+        peak50 = { value: pt.map50, epoch: pt.epoch };
+      }
+      if (typeof pt.map50_95 === 'number' && (!peak5095 || pt.map50_95 > peak5095.value)) {
+        peak5095 = { value: pt.map50_95, epoch: pt.epoch };
+      }
+    }
+    const first = historyPoints[0];
+    const last = historyPoints[historyPoints.length - 1];
+    return {
+      peak50,
+      peak5095,
+      firstEpoch: first.epoch,
+      lastEpoch: last.epoch,
+      pointCount: historyPoints.length,
+      trainBoxStart: first.train_box_loss,
+      trainBoxEnd: last.train_box_loss,
+      valBoxStart: first.val_box_loss,
+      valBoxEnd: last.val_box_loss,
+      finalPrecision: last.precision,
+      finalRecall: last.recall,
+    };
+  }, [historyPoints]);
 
   useEffect(() => {
     if (curveMode === 'loss' && !hasLossData) {
@@ -169,42 +196,45 @@ export function ModelTrainingVisuals({ releases }: ModelTrainingVisualsProps) {
               </h3>
               <p>Epoch-by-epoch validation accuracy and training loss parsed from Ultralytics CSV logs.</p>
             </div>
-            {releasesWithHistory.length > 0 && (
+            {releases.length > 0 && (
               <div className="flex flex-wrap items-center gap-2">
-                {releasesWithHistory.length > 1 && (
-                  <label className="sr-only" htmlFor={`${id}-history-select`}>Select release curves</label>
+                <label className="sr-only" htmlFor={`${id}-history-select`}>Select model release curves</label>
+                <select
+                  id={`${id}-history-select`}
+                  value={activeHistoryRelease?.release_id ?? ''}
+                  onChange={e => setSelectedHistoryId(e.target.value)}
+                  className="select-compact border border-[var(--input)]"
+                >
+                  {releases.map(rel => {
+                    const hasCsv = Array.isArray(rel.metrics?.training_history) && rel.metrics.training_history.length > 0;
+                    return (
+                      <option key={rel.release_id} value={rel.release_id}>
+                        {rel.version_tag}{hasCsv ? '' : ' (no CSV)'}
+                      </option>
+                    );
+                  })}
+                </select>
+                {historyPoints.length > 0 && (
+                  <div className="view-switch" role="group" aria-label="Training curve series">
+                    <button
+                      type="button"
+                      aria-pressed={curveMode === 'accuracy'}
+                      onClick={() => setCurveMode('accuracy')}
+                      className="secondary-action text-xs px-3"
+                    >
+                      Accuracy
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={curveMode === 'loss'}
+                      disabled={!hasLossData}
+                      onClick={() => setCurveMode('loss')}
+                      className="secondary-action text-xs px-3"
+                    >
+                      Loss
+                    </button>
+                  </div>
                 )}
-                {releasesWithHistory.length > 1 && (
-                  <select
-                    id={`${id}-history-select`}
-                    value={activeHistoryRelease?.release_id ?? ''}
-                    onChange={e => setSelectedHistoryId(e.target.value)}
-                    className="select-compact border border-[var(--input)]"
-                  >
-                    {releasesWithHistory.map(rel => (
-                      <option key={rel.release_id} value={rel.release_id}>{rel.version_tag}</option>
-                    ))}
-                  </select>
-                )}
-                <div className="view-switch" role="group" aria-label="Training curve series">
-                  <button
-                    type="button"
-                    aria-pressed={curveMode === 'accuracy'}
-                    onClick={() => setCurveMode('accuracy')}
-                    className="secondary-action text-xs px-3"
-                  >
-                    Accuracy
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={curveMode === 'loss'}
-                    disabled={!hasLossData}
-                    onClick={() => setCurveMode('loss')}
-                    className="secondary-action text-xs px-3"
-                  >
-                    Loss
-                  </button>
-                </div>
               </div>
             )}
           </div>
@@ -212,6 +242,44 @@ export function ModelTrainingVisuals({ releases }: ModelTrainingVisualsProps) {
 
         {historyPoints.length > 0 ? (
           <>
+            {curveSummary && (
+              <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-2.5 mb-3 border-y border-border text-xs tabular-nums" aria-label="Training curve summary">
+                <div>
+                  <dt className="text-slate-500">Peak mAP@50</dt>
+                  <dd className="font-semibold text-foreground mt-0.5">
+                    {curveSummary.peak50 ? `${curveSummary.peak50.value.toFixed(1)}% · Ep ${curveSummary.peak50.epoch}` : '—'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500">Best mAP@50-95</dt>
+                  <dd className="font-semibold text-foreground mt-0.5">
+                    {curveSummary.peak5095 ? `${curveSummary.peak5095.value.toFixed(1)}% · Ep ${curveSummary.peak5095.epoch}` : '—'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500">
+                    {typeof curveSummary.trainBoxStart === 'number' && typeof curveSummary.trainBoxEnd === 'number'
+                      ? 'Box loss (train / val)'
+                      : 'Final Precision / Recall'}
+                  </dt>
+                  <dd className="font-semibold text-foreground mt-0.5">
+                    {typeof curveSummary.trainBoxStart === 'number' && typeof curveSummary.trainBoxEnd === 'number'
+                      ? `${curveSummary.trainBoxStart.toFixed(2)} → ${curveSummary.trainBoxEnd.toFixed(2)}${
+                          typeof curveSummary.valBoxEnd === 'number' ? ` · val ${curveSummary.valBoxEnd.toFixed(2)}` : ''
+                        }`
+                      : `${typeof curveSummary.finalPrecision === 'number' ? `${curveSummary.finalPrecision.toFixed(1)}%` : '—'} / ${
+                          typeof curveSummary.finalRecall === 'number' ? `${curveSummary.finalRecall.toFixed(1)}%` : '—'
+                        }`}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500">Logged span</dt>
+                  <dd className="font-semibold text-foreground mt-0.5">
+                    Ep {curveSummary.firstEpoch}–{curveSummary.lastEpoch} ({curveSummary.pointCount} pts)
+                  </dd>
+                </div>
+              </dl>
+            )}
             <div className="h-[260px] w-full min-w-0">
               <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                 {curveMode === 'accuracy' ? (
@@ -299,7 +367,7 @@ export function ModelTrainingVisuals({ releases }: ModelTrainingVisualsProps) {
           </>
         ) : (
           <p className="chart-empty" role="status">
-            No release includes an epoch-by-epoch <code>results.csv</code> curve yet. Click Edit on any release (or attach <code>results.csv</code> during upload) to chart training accuracy and loss curves.
+            No <code>results.csv</code> epoch log is attached to <strong>{activeHistoryRelease?.version_tag}</strong> yet. Click Edit on that release row (or attach <code>results.csv</code> on upload) to view its training curves and summary.
           </p>
         )}
       </section>
