@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Camera, Cpu, Radio, RefreshCw, RotateCcw, Save, Send, Trash2, Upload } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { Camera, Cpu, Layers, Radio, RefreshCw, RotateCcw, Save, Send, Trash2, Upload } from 'lucide-react';
 import { apiClient } from '../api/client';
 import { Badge } from '../components/Badge';
 import { ConfirmationModal } from '../components/ui/ConfirmationModal';
@@ -14,6 +15,7 @@ import type { CalibrationSyncState, Device, EdgeCalibrationPatch, ModelRelease, 
 import './DevicesPage.css';
 
 type Availability = ReturnType<typeof deviceAvailability>;
+type ConfigTab = 'devices' | 'models';
 type Calibration = {
   speedUs: string;
   settleMs: string;
@@ -229,6 +231,11 @@ function DeviceDiagnostics({ device }: { device: Device }) {
 export function DevicesPage() {
   const { user } = useAuth();
   const { pollingInterval } = usePreferences();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab: ConfigTab = searchParams.get('tab') === 'models' ? 'models' : 'devices';
+  const handleTabChange = (tab: ConfigTab) => {
+    setSearchParams(tab === 'devices' ? {} : { tab });
+  };
   const canCalibrate = user?.role === 'ADMIN' || user?.role === 'MANAGER';
   const isAdmin = user?.role === 'ADMIN';
   const [devices, setDevices] = useState<Device[]>([]);
@@ -1121,50 +1128,107 @@ export function DevicesPage() {
     <div className="sorter-devices" aria-busy={isRefreshing}>
       <header className="page-header">
         <div>
-          <h1>Device &amp; model configuration</h1>
-          <p className="page-description">Live edge station status, hardware calibration, controller telemetry, and vision model release updates.</p>
+          <h1>Configuration</h1>
+          <p className="page-description">Configure connected edge sorter stations, hardware calibration, and vision model releases.</p>
         </div>
         <div className="page-actions">
           <button type="button" className="secondary-action" onClick={() => void fetchDevices()} disabled={isRefreshing}>
             <RefreshCw className={isRefreshing ? 'animate-spin' : undefined} aria-hidden="true" />
-            {isRefreshing ? 'Refreshing…' : 'Refresh stations'}
+            {isRefreshing ? 'Refreshing…' : 'Refresh'}
           </button>
         </div>
       </header>
+
+      <div className="page-actions border-b border-border pb-3 flex flex-wrap gap-2" role="group" aria-label="Configuration sections">
+        <button
+          type="button"
+          aria-pressed={activeTab === 'devices'}
+          onClick={() => handleTabChange('devices')}
+          className={activeTab === 'devices' ? 'primary-action shadow-xs' : 'secondary-action'}
+        >
+          <Cpu aria-hidden="true" className="w-4 h-4" />
+          <span>Devices &amp; calibration</span>
+        </button>
+        <button
+          type="button"
+          aria-pressed={activeTab === 'models'}
+          onClick={() => handleTabChange('models')}
+          className={activeTab === 'models' ? 'primary-action shadow-xs' : 'secondary-action'}
+        >
+          <Layers aria-hidden="true" className="w-4 h-4" />
+          <span>Vision models</span>
+        </button>
+      </div>
+
       {isError && device && <p role="alert" className="feedback-warning">Could not refresh stations. Showing the last loaded records.</p>}
       {deleteFeedback && (
         <p role={deleteFeedback.tone === 'danger' ? 'alert' : 'status'} className="sorter-feedback" data-tone={deleteFeedback.tone}>
           {deleteFeedback.text}
         </p>
       )}
-      {renderStation()}
 
-      {/* Vision Model Releases & Metrics */}
-      <section className="fu-card p-5 sm:p-6 space-y-4" aria-labelledby="model-releases-heading">
-        <div className="sorter-section-bar">
-          <div>
-            <h2 id="model-releases-heading" className="section-heading flex items-center gap-2">
-              <Cpu className="w-5 h-5 text-brand" aria-hidden="true" />
-              <span>Vision model releases &amp; metrics</span>
-            </h2>
-            <p className="page-description">
-              Upload validated ONNX models or PyTorch <code>.pt</code> checkpoints with training metrics, then push updates to edge stations for operator approval.
-            </p>
+      {activeTab === 'devices' && renderStation()}
+
+      {activeTab === 'models' && (
+        <section className="fu-card p-5 sm:p-6 space-y-4" aria-labelledby="model-releases-heading">
+          <div className="sorter-section-bar">
+            <div>
+              <h2 id="model-releases-heading" className="section-heading flex items-center gap-2">
+                <Layers className="w-5 h-5 text-brand" aria-hidden="true" />
+                <span>Vision model releases &amp; metrics</span>
+              </h2>
+              <p className="page-description">
+                Upload validated ONNX models or PyTorch <code>.pt</code> checkpoints with training metrics, then push updates to edge stations for operator approval.
+              </p>
+            </div>
+            {canCalibrate && (
+              <button
+                type="button"
+                className="primary-action"
+                onClick={() => {
+                  resetUploadModal();
+                  setIsUploadModalOpen(true);
+                }}
+              >
+                <Upload aria-hidden="true" />
+                <span>Upload model release</span>
+              </button>
+            )}
           </div>
-          {canCalibrate && (
-            <button
-              type="button"
-              className="primary-action"
-              onClick={() => {
-                resetUploadModal();
-                setIsUploadModalOpen(true);
-              }}
-            >
-              <Upload aria-hidden="true" />
-              <span>Upload model release</span>
-            </button>
+
+          {devices.length > 0 && device && (
+            <div className="flex flex-wrap items-center justify-between gap-3 py-3 border-y border-border text-sm">
+              <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                <label htmlFor="model-target-station" className="text-xs font-medium text-slate-600 shrink-0">
+                  Target station
+                </label>
+                {devices.length > 1 ? (
+                  <select
+                    id="model-target-station"
+                    value={device.device_id}
+                    onChange={event => setSelectedDeviceId(event.target.value)}
+                    className="min-h-11 border border-[var(--input)] rounded-lg px-3 py-1.5 text-sm font-medium"
+                  >
+                    {devices.map(item => (
+                      <option key={item.device_id} value={item.device_id}>
+                        {item.device_name} ({item.device_id})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span id="model-target-station" className="font-medium text-foreground">
+                    {device.device_name} <span className="text-xs text-slate-500">({device.device_id})</span>
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                <span>
+                  Active: <strong className="text-foreground">{device.telemetry?.ai_model?.model_version || device.model_version || 'Default'}</strong>
+                </span>
+                {modelSyncBadge(device.model_sync)}
+              </div>
+            </div>
           )}
-        </div>
 
         {modelFeedback && (
           <p role={modelFeedback.tone === 'danger' ? 'alert' : 'status'} className="sorter-feedback" data-tone={modelFeedback.tone}>
@@ -1273,6 +1337,7 @@ export function DevicesPage() {
           </div>
         )}
       </section>
+      )}
 
       <ConfirmationModal
         isOpen={Boolean(deleteTarget)}
