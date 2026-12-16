@@ -114,6 +114,7 @@ export interface SessionSummaryItem {
   operator_id?: string | null;
   session_id: string;
   stage: string;
+  set_number?: number;
   operator_name: string;
   started_at: string;
   ended_at?: string | null;
@@ -220,6 +221,7 @@ export interface CandlingSession {
   batch_id: string;
   device_id: string;
   stage: 'DAY_10';
+  set_number?: number;
   operator_name: string;
   started_at: string;
   ended_at?: string | null;
@@ -237,6 +239,7 @@ export interface EggScan {
   scan_id: string;
   session_id: string;
   batch_id: string;
+  set_number?: number;
   sequence_number: number;
   final_class: FertilityClass;
   confidence: number;

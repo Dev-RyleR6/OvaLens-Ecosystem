@@ -1243,7 +1243,9 @@ export const BatchesPage: React.FC = () => {
                   {batchSessions.map((s) => (
                     <div key={s.session_id} className="p-2.5 bg-card rounded-lg border border-slate-200 space-y-1.5 ">
                       <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
-                        <span className="font-bold text-foreground">{s.stage} Candling Run · {s.ended_at ? 'Finished' : 'In progress'}</span>
+                        <span className="font-bold text-foreground">
+                          {s.stage} · Set {s.set_number ?? 1} · {s.ended_at ? 'Finished' : 'In progress'}
+                        </span>
                         <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded">
                           <Zap aria-hidden="true" className="w-3 h-3 text-emerald-600" />
                           {s.total_scanned} scans recorded

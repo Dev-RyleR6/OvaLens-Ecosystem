@@ -442,7 +442,14 @@ export function ScanExplorerPage() {
                           <td className="whitespace-nowrap font-semibold">
                             {scanNumber(scan) ?? '—'}
                           </td>
-                          <td className="scan-table-batch font-medium">{scan.batch_id || '—'}</td>
+                          <td className="scan-table-batch font-medium">
+                            <span>{scan.batch_id || '—'}</span>
+                            {scan.set_number != null && (
+                              <span className={`ml-2 status-badge status-small ${scan.set_number >= 2 ? 'status-brand' : 'status-neutral'}`}>
+                                Set {scan.set_number}
+                              </span>
+                            )}
+                          </td>
                           <td>
                             <div className="flex flex-wrap items-center gap-1.5">
                               <Badge type="fertility" value={scan.final_class} />
@@ -503,7 +510,10 @@ export function ScanExplorerPage() {
                       <span className="scan-card-heading">
                         <span className="min-w-0">
                           <span className="block text-base font-semibold tabular-nums [overflow-wrap:anywhere]">{label}</span>
-                          <span className="block text-xs text-slate-600 [overflow-wrap:anywhere]">{scan.batch_id || 'Batch unavailable'}</span>
+                          <span className="block text-xs text-slate-600 [overflow-wrap:anywhere]">
+                            {scan.batch_id || 'Batch unavailable'}
+                            {scan.set_number != null ? ` · Set ${scan.set_number}` : ''}
+                          </span>
                           {scannedAt && (
                             <span className="block text-xs text-slate-500 mt-0.5 tabular-nums">{scannedAt}</span>
                           )}

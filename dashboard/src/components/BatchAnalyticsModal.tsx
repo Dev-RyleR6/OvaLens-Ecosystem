@@ -344,7 +344,7 @@ export const BatchAnalyticsModal: React.FC<BatchAnalyticsModalProps> = ({
                           const durationTitle = windowText ? `${exactDuration} · ${windowText}` : exactDuration;
                           return (
                           <tr key={s.session_id} className="hover:bg-slate-50/50">
-                            <td className="py-2 px-3 font-bold text-slate-900">{s.stage}</td>
+                            <td className="py-2 px-3 font-bold text-slate-900">{s.stage} · Set {s.set_number ?? 1}</td>
                             <td className="py-2 px-3 text-slate-600">{s.operator_name}</td>
                             <td className="py-2 px-3 text-right tabular-nums text-slate-700">
                               <span title={durationTitle} className="cursor-help underline decoration-dotted underline-offset-4 decoration-slate-400">
