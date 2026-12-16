@@ -3307,37 +3307,43 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
     def open_scan_history_modal(self, event=None):
         """Interactive Scan History & Explorer modal with batch selector, live search, class filters, and CSV export."""
         dialog = ctk.CTkToplevel(self)
-        dialog.title(f"Scan Explorer & History — Batch {self.current_batch_id}")
+        dialog.title("Scan history — OvaLens Edge")
         dialog.geometry("960x760")
-        dialog.configure(fg_color=FUTheme.BG_LIGHT)
+        dialog.configure(fg_color=FUTheme.PANEL_LIGHT)
         dialog.transient(self)
         dialog.grab_set()
         self._center_window(dialog, 960, 760)
 
-        card = ctk.CTkFrame(dialog, fg_color=FUTheme.PANEL_LIGHT, corner_radius=12, border_width=1, border_color=FUTheme.BORDER)
-        card.pack(fill="both", expand=True, padx=16, pady=16)
+        card = ctk.CTkFrame(dialog, fg_color="transparent")
+        card.pack(fill="both", expand=True, padx=24, pady=(20, 18))
 
         # Header Row
         hdr = ctk.CTkFrame(card, fg_color="transparent")
-        hdr.pack(fill="x", padx=18, pady=(16, 10))
+        hdr.pack(fill="x", pady=(0, 14))
 
         ctk.CTkLabel(
             hdr, text="Scan history",
-            font=(FUTheme.FONT_FAMILY, 18, "bold"), text_color=FUTheme.TEXT_PRIMARY
+            font=(FUTheme.FONT_FAMILY, 20, "bold"), text_color=FUTheme.TEXT_PRIMARY
         ).pack(side="left")
+
+        stats_summary_label = ctk.CTkLabel(
+            hdr, text="", font=(FUTheme.FONT_FAMILY, 13, "bold"),
+            text_color=FUTheme.TEXT_SECONDARY
+        )
+        stats_summary_label.pack(side="right", pady=(4, 0))
 
         # Current Batch State Management
         selected_batch = [self.current_batch_id]
         current_filter = ["ALL"]
 
         # Batch Selection & Search Bar
-        control_bar = ctk.CTkFrame(card, fg_color=FUTheme.PANEL_LIGHT_ALT, corner_radius=10, border_width=0)
-        control_bar.pack(fill="x", padx=18, pady=(0, 12))
+        control_bar = ctk.CTkFrame(card, fg_color=FUTheme.BG_LIGHT, corner_radius=12, border_width=0)
+        control_bar.pack(fill="x", pady=(0, 12))
 
         ctk.CTkLabel(
-            control_bar, text="Batch", font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"),
-            text_color=FUTheme.TEXT_SECONDARY
-        ).pack(side="left", padx=(12, 8), pady=8)
+            control_bar, text="Batch", font=(FUTheme.FONT_FAMILY, 14, "bold"),
+            text_color=FUTheme.TEXT_PRIMARY
+        ).pack(side="left", padx=(14, 10), pady=10)
 
         # Distinct Batches Query
         batch_ids = [self.current_batch_id]
@@ -3345,9 +3351,9 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             batch_ids.insert(0, self.current_batch_id)
         batch_options = batch_ids + (["ALL (All Batches)"] if len(batch_ids) > 1 else [])
 
-        batch_dropdown = SelectField(control_bar, values=batch_options, font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, 'bold'), dropdown_fg_color=FUTheme.PANEL_LIGHT, dropdown_hover_color=FUTheme.PANEL_ACCENT, dropdown_text_color=FUTheme.TEXT_PRIMARY, height=36, width=224)
+        batch_dropdown = SelectField(control_bar, values=batch_options, font=(FUTheme.FONT_FAMILY, 13, 'bold'), dropdown_fg_color=FUTheme.PANEL_LIGHT, dropdown_hover_color=FUTheme.PANEL_ACCENT, dropdown_text_color=FUTheme.TEXT_PRIMARY, height=36, width=236)
         batch_dropdown.set(self.current_batch_id)
-        batch_dropdown.pack(side="left", padx=(0, 10), pady=8)
+        batch_dropdown.pack(side="left", padx=(0, 10), pady=10)
         def apply_batches(batches):
             if not dialog.winfo_exists():
                 return
@@ -3364,33 +3370,28 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
 
         # Live Search Field
         search_entry = ctk.CTkEntry(
-            control_bar, placeholder_text="Search #Seq or Scan ID...",
-            font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION), fg_color=FUTheme.INPUT_BG,
+            control_bar, placeholder_text="Search sequence or scan ID",
+            font=(FUTheme.FONT_FAMILY, 13), fg_color=FUTheme.INPUT_BG,
             text_color=FUTheme.TEXT_PRIMARY, border_width=1, border_color=FUTheme.BORDER_CONTROL,
-            corner_radius=10, height=36, width=216
+            placeholder_text_color=FUTheme.TEXT_MUTED,
+            corner_radius=10, height=36, width=230
         )
-        search_entry.pack(side="right", padx=(0, 10), pady=8)
+        search_entry.pack(side="right", padx=(0, 10), pady=10)
 
-        # Filter Tabs & Live Stats Bar
+        # Filter Tabs Row
         filter_row = ctk.CTkFrame(card, fg_color="transparent")
-        filter_row.pack(fill="x", padx=18, pady=(0, 10))
-
-        stats_summary_label = ctk.CTkLabel(
-            filter_row, text="", font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION),
-            text_color=FUTheme.TEXT_MUTED
-        )
-        stats_summary_label.pack(side="right")
+        filter_row.pack(fill="x", pady=(0, 12))
 
         tab_btns = {}
-        tab_container = ctk.CTkFrame(filter_row, fg_color="transparent")
+        tab_container = ctk.CTkFrame(filter_row, fg_color=FUTheme.BG_LIGHT, corner_radius=10)
         tab_container.pack(side="left")
 
         # Scrollable table container
-        table_container = ctk.CTkScrollableFrame(card, fg_color=FUTheme.PANEL_LIGHT_ALT, corner_radius=12)
-        table_container.pack(fill="both", expand=True, padx=18, pady=(0, 10))
+        table_container = ctk.CTkScrollableFrame(card, fg_color=FUTheme.BG_LIGHT, corner_radius=12)
+        table_container.pack(fill="both", expand=True, pady=(0, 10))
 
         # Status toast for CSV exports
-        toast_label = ctk.CTkLabel(card, text="", font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"), text_color=FUTheme.FERTILE_GREEN_TEXT)
+        toast_label = ctk.CTkLabel(card, text="", font=(FUTheme.FONT_FAMILY, 13, "bold"), text_color=FUTheme.FERTILE_GREEN_TEXT)
         toast_label.pack(pady=(0, 4))
 
         def get_active_batch_id():
@@ -3406,7 +3407,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             fert_pct = (n_fert / max(1, n_fert + n_inf)) * 100.0 if n_tot > 0 else 0.0
 
             stats_summary_label.configure(
-                text=f"Latest {n_tot} scans • Fertile: {fert_pct:.1f}% • Potential Penoy: ₱{n_inf*14:,.0f}"
+                text=f"{n_tot} scans  ·  {fert_pct:.1f}% fertile  ·  ₱{n_inf*14:,.0f} penoy"
             )
 
             # Update tab label text
@@ -3444,86 +3445,93 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             if not scans:
                 empty = ctk.CTkLabel(
                     table_container, text=f"No scans found matching filter '{flt}' (Batch: {b_id}).",
-                    font=(FUTheme.FONT_FAMILY, 13), text_color=FUTheme.TEXT_MUTED
+                    font=(FUTheme.FONT_FAMILY, 14), text_color=FUTheme.TEXT_SECONDARY
                 )
-                empty.pack(pady=40)
+                empty.pack(pady=48)
                 return
 
             for s in scans:
                 cls_name = s["final_class"]
                 conf_pct = f"{s['confidence']*100:.1f}%"
                 seq_num = s["sequence_number"]
-                action = s["routing_action"]
+                action = {"ACCEPT": "Accepted", "REJECT": "Rejected", "MANUAL_REVIEW": "Manual review"}.get(
+                    s["routing_action"], s["routing_action"]
+                )
                 b_code = s["batch_id"]
-                lat = f"{s['inference_ms']}ms"
+                lat = f"{s['inference_ms']} ms"
                 time_str = s["scanned_at"].split("T")[1][:8] if "T" in s["scanned_at"] else s["scanned_at"]
 
                 if cls_name == "FERTILE":
                     badge_fg = FUTheme.FERTILE_GREEN_CARD
-                    badge_border = FUTheme.FERTILE_GREEN_BORDER
                     badge_text = FUTheme.FERTILE_GREEN_TEXT
-                    pill = "FERTILE"
+                    pill = "Fertile"
                 else:
                     badge_fg = FUTheme.INFERTILE_AMBER_CARD
-                    badge_border = FUTheme.INFERTILE_AMBER_BORDER
                     badge_text = FUTheme.INFERTILE_AMBER_TEXT
-                    pill = "INFERTILE"
+                    pill = "Infertile"
 
                 row_card = ctk.CTkFrame(table_container, fg_color=FUTheme.PANEL_LIGHT, corner_radius=10, border_width=0)
                 row_card.pack(fill="x", pady=4, padx=6)
 
-                # Col 1: Sequence # & Set pill
+                # Col 1: Sequence #
                 ctk.CTkLabel(
-                    row_card, text=f"#{seq_num:03d}", font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"),
-                    text_color=FUTheme.TEXT_PRIMARY, width=48
-                ).pack(side="left", padx=(12, 4), pady=8)
+                    row_card, text=f"#{seq_num:03d}", font=(FUTheme.FONT_FAMILY, 14, "bold"),
+                    text_color=FUTheme.TEXT_PRIMARY, width=52
+                ).pack(side="left", padx=(14, 6), pady=10)
 
+                # Col 2: Classification Badge Pill
+                cls_lbl = ctk.CTkLabel(
+                    row_card, text=pill, font=(FUTheme.FONT_FAMILY, 13, "bold"),
+                    fg_color=badge_fg, text_color=badge_text, corner_radius=8, width=74, pady=3
+                )
+                cls_lbl.pack(side="left", padx=(0, 8), pady=10)
+
+                # Col 3: Subtle Set pill
                 set_num = int(s.get("set_number") or 1)
                 ctk.CTkLabel(
                     row_card,
                     text=f"Set {set_num}",
-                    font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"),
-                    fg_color=FUTheme.PRIMARY_MAROON if set_num >= 2 else FUTheme.PANEL_LIGHT_ALT,
-                    text_color=FUTheme.TEXT_WHITE if set_num >= 2 else FUTheme.TEXT_MUTED,
+                    font=(FUTheme.FONT_FAMILY, 12, "bold"),
+                    fg_color=FUTheme.PANEL_LIGHT_ALT,
+                    text_color=FUTheme.TEXT_SECONDARY,
                     corner_radius=6,
                     padx=8,
                     pady=2,
-                ).pack(side="left", padx=(0, 6), pady=8)
+                ).pack(side="left", padx=(0, 6), pady=10)
 
-                # Col 2: Classification Badge Pill
-                cls_lbl = ctk.CTkLabel(
-                    row_card, text=pill, font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"),
-                    fg_color=badge_fg, text_color=badge_text, corner_radius=6, padx=8, pady=2
-                )
-                cls_lbl.pack(side="left", padx=4, pady=8)
-
-                # Col 3: Batch Code Pill (if viewing ALL batches)
+                # Col 4: Batch Code Pill (if viewing ALL batches)
                 if b_id == "ALL":
                     ctk.CTkLabel(
-                        row_card, text=b_code, font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"),
-                        fg_color=FUTheme.PANEL_LIGHT_ALT, text_color=FUTheme.TEXT_MUTED,
+                        row_card, text=b_code, font=(FUTheme.FONT_FAMILY, 12, "bold"),
+                        fg_color=FUTheme.PANEL_LIGHT_ALT, text_color=FUTheme.TEXT_SECONDARY,
                         corner_radius=6, padx=8, pady=2
-                    ).pack(side="left", padx=4, pady=8)
+                    ).pack(side="left", padx=(0, 6), pady=10)
 
-                # Col 4: Confidence & Action
+                # Col 5: Confidence & Action
                 ctk.CTkLabel(
-                    row_card, text=f"Conf: {conf_pct}  •  {action}",
-                    font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION), text_color=FUTheme.TEXT_SECONDARY
-                ).pack(side="left", padx=8, pady=8)
+                    row_card, text=conf_pct,
+                    font=(FUTheme.FONT_FAMILY, 14, "bold"), text_color=FUTheme.TEXT_PRIMARY
+                ).pack(side="left", padx=(8, 4), pady=10)
+                ctk.CTkLabel(
+                    row_card, text=f"·  {action}",
+                    font=(FUTheme.FONT_FAMILY, 13), text_color=FUTheme.TEXT_SECONDARY
+                ).pack(side="left", padx=(2, 8), pady=10)
 
-                # Col 5 (Right): Time & Latency
-                meta_txt = f"{time_str}  ({lat})"
+                # Col 6 (Right): Time & Latency
                 ctk.CTkLabel(
-                    row_card, text=meta_txt, font=(FUTheme.FONT_FAMILY, 13), text_color=FUTheme.TEXT_MUTED
-                ).pack(side="right", padx=(4, 14), pady=8)
+                    row_card, text=lat, font=(FUTheme.FONT_FAMILY, 13), text_color=FUTheme.TEXT_MUTED
+                ).pack(side="right", padx=(4, 14), pady=10)
+                ctk.CTkLabel(
+                    row_card, text=time_str, font=(FUTheme.FONT_FAMILY, 13, "bold"), text_color=FUTheme.TEXT_SECONDARY
+                ).pack(side="right", padx=(8, 6), pady=10)
 
         def set_filter(flt: str):
             current_filter[0] = flt
             for k, btn in tab_btns.items():
                 if k == flt:
-                    btn.configure(fg_color=FUTheme.PRIMARY_MAROON, hover_color=FUTheme.HOVER_MAROON, text_color=FUTheme.TEXT_WHITE)
+                    btn.configure(fg_color=FUTheme.PANEL_LIGHT, hover_color=FUTheme.PANEL_LIGHT, text_color=FUTheme.TEXT_PRIMARY)
                 else:
-                    btn.configure(fg_color=FUTheme.PANEL_LIGHT_ALT, hover_color=FUTheme.PANEL_ACCENT, text_color=FUTheme.TEXT_PRIMARY)
+                    btn.configure(fg_color="transparent", hover_color=FUTheme.PANEL_LIGHT_ALT, text_color=FUTheme.TEXT_SECONDARY)
             render_table()
 
         def on_batch_change(new_val):
@@ -3539,22 +3547,23 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             ("INFERTILE", "Infertile"),
         ]
 
-        for key, label in tabs_spec:
+        for idx, (key, label) in enumerate(tabs_spec):
             btn = ctk.CTkButton(
-                tab_container, text=label, font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"),
-                fg_color=FUTheme.PRIMARY_MAROON if key == "ALL" else FUTheme.PANEL_LIGHT_ALT,
-                text_color=FUTheme.TEXT_WHITE if key == "ALL" else FUTheme.TEXT_PRIMARY,
-                hover_color=FUTheme.HOVER_MAROON if key == "ALL" else FUTheme.PANEL_ACCENT, height=36, corner_radius=10,
+                tab_container, text=label, font=(FUTheme.FONT_FAMILY, 13, "bold"),
+                fg_color=FUTheme.PANEL_LIGHT if key == "ALL" else "transparent",
+                text_color=FUTheme.TEXT_PRIMARY if key == "ALL" else FUTheme.TEXT_SECONDARY,
+                hover_color=FUTheme.PANEL_LIGHT if key == "ALL" else FUTheme.PANEL_LIGHT_ALT,
+                width=108, height=36, corner_radius=8,
                 border_width=0, command=lambda k=key: set_filter(k),
                 text_color_disabled=FUTheme.TEXT_MUTED)
-            btn.pack(side="left", padx=(0, 6))
+            btn.pack(side="left", padx=(3 if idx == 0 else 2, 3 if idx == len(tabs_spec) - 1 else 2), pady=3)
             tab_btns[key] = btn
 
         render_table()
 
         # Bottom Actions / Export Toolbar
         b_bar = ctk.CTkFrame(card, fg_color="transparent")
-        b_bar.pack(fill="x", padx=18, pady=(0, 14))
+        b_bar.pack(fill="x", pady=(4, 0))
 
         def export_current():
             b_id, flt = get_active_batch_id(), current_filter[0]
@@ -3566,20 +3575,20 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
 
         add_dialog_stop(b_bar, self)
         ctk.CTkButton(
-            b_bar, text="Export current filter (CSV)", fg_color=FUTheme.PRIMARY_MAROON,
+            b_bar, text="Export filtered (CSV)", fg_color=FUTheme.PRIMARY_MAROON,
             hover_color=FUTheme.HOVER_MAROON, text_color=FUTheme.TEXT_WHITE,
-            font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"), command=export_current, height=44, corner_radius=10, border_width=0
-        ).pack(side="left", fill="x", expand=True, padx=(0, 6))
+            font=(FUTheme.FONT_FAMILY, 13, "bold"), command=export_current, width=176, height=44, corner_radius=10, border_width=0
+        ).pack(side="left", padx=(0, 8))
 
         ctk.CTkButton(
-            b_bar, text="Export selected batch (CSV)", fg_color=FUTheme.PANEL_LIGHT_ALT,
+            b_bar, text="Export batch (CSV)", fg_color=FUTheme.PANEL_LIGHT_ALT,
             hover_color=FUTheme.PANEL_ACCENT, border_width=0,
-            text_color=FUTheme.TEXT_PRIMARY, font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"),
-            command=export_all, height=44, corner_radius=10
-        , text_color_disabled=FUTheme.TEXT_MUTED).pack(side="left", fill="x", expand=True, padx=(0, 6))
+            text_color=FUTheme.TEXT_PRIMARY, font=(FUTheme.FONT_FAMILY, 13, "bold"),
+            command=export_all, width=164, height=44, corner_radius=10
+        , text_color_disabled=FUTheme.TEXT_MUTED).pack(side="left")
 
         ctk.CTkButton(
             b_bar, text="Close", fg_color=FUTheme.PANEL_LIGHT_ALT, hover_color=FUTheme.PANEL_ACCENT,
-            text_color=FUTheme.TEXT_SECONDARY, font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION),
-            command=lambda: self._animate_modal_close(dialog), height=44, corner_radius=10, width=84
+            text_color=FUTheme.TEXT_PRIMARY, font=(FUTheme.FONT_FAMILY, 13, "bold"),
+            command=lambda: self._animate_modal_close(dialog), height=44, corner_radius=10, width=88
         , text_color_disabled=FUTheme.TEXT_MUTED, border_width=0).pack(side="right")

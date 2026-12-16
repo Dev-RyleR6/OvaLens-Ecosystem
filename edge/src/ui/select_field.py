@@ -31,15 +31,15 @@ def refresh_style(root):
     # The bundled Tk theme honors field/focus colors on Windows and Linux.
     if 'clam' in style.theme_names() and style.theme_use() != 'clam':
         style.theme_use('clam')
-    style.configure(STYLE, fieldbackground=T.INPUT_BG, background=T.PANEL_LIGHT_ALT,
+    style.configure(STYLE, fieldbackground=T.INPUT_BG, background=T.INPUT_BG,
                     foreground=T.TEXT_PRIMARY, arrowcolor=T.TEXT_SECONDARY,
-                    borderwidth=0, relief='flat', bordercolor=T.INPUT_BG, lightcolor=T.INPUT_BG, darkcolor=T.INPUT_BG, padding=(10, 4, 8, 4), arrowsize=13)
+                    borderwidth=0, relief='flat', bordercolor=T.INPUT_BG, lightcolor=T.INPUT_BG, darkcolor=T.INPUT_BG, padding=(10, 4, 8, 4), arrowsize=12)
     style.map(STYLE, fieldbackground=[('disabled', T.PANEL_LIGHT_ALT), ('readonly', T.INPUT_BG)],
-              background=[('disabled', T.PANEL_LIGHT_ALT), ('active', T.PANEL_ACCENT)],
+              background=[('disabled', T.PANEL_LIGHT_ALT), ('active', T.INPUT_BG), ('!disabled', T.INPUT_BG)],
               foreground=[('disabled', T.TEXT_MUTED), ('readonly', T.TEXT_PRIMARY)],
-              selectbackground=[('readonly', T.PRIMARY_MAROON_BG)],
+              selectbackground=[('readonly', T.INPUT_BG)],
               selectforeground=[('readonly', T.TEXT_PRIMARY)],
-              arrowcolor=[('disabled', T.TEXT_MUTED), ('readonly', T.TEXT_SECONDARY)])
+              arrowcolor=[('disabled', T.TEXT_MUTED), ('active', T.TEXT_PRIMARY), ('readonly', T.TEXT_SECONDARY)])
     for option, value in (('font', (T.FONT_FAMILY, -T.FONT_BODY)), ('background', T.INPUT_BG),
                           ('foreground', T.TEXT_PRIMARY), ('selectBackground', T.PRIMARY_MAROON),
                           ('selectForeground', T.TEXT_WHITE)):
@@ -72,7 +72,7 @@ class SelectField(ctk.CTkFrame):
         self._combo = ttk.Combobox(self, values=self._select_values, textvariable=self._select_variable,
             width=1, height=8, style=STYLE, state='readonly',
             font=self._apply_font_scaling(self._select_font), takefocus=True)
-        self._combo.place(x=3, y=2, relwidth=1, relheight=1, width=-6, height=-4)
+        self._combo.place(x=5, y=2, relwidth=1, relheight=1, width=-10, height=-4)
         root._ovalens_selects.add(self)
         self._combo.bind('<<ComboboxSelected>>', self._selected)
         self._combo.bind('<FocusIn>', lambda _: super(SelectField, self).configure(border_color=T.FOCUS))

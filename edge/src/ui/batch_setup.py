@@ -28,6 +28,8 @@ class BatchSetupWindow(ctk.CTkToplevel):
         self.geometry("760x740")
         self.minsize(540, 500)
         self.configure(fg_color=T.BG_LIGHT)
+        from .branding import apply_app_icon
+        apply_app_icon(self)
         self.transient(app)
         self.grab_set()
         app._center_window(self, 760, 740)

@@ -7,6 +7,7 @@ from ..core.camera import discover_cameras
 from ..core.settings import EdgeSettings
 from ..sync.sync_worker import BackgroundSyncWorker
 from .theme import FUTheme
+from .branding import apply_app_icon
 from .desktop_style import enable_button_keyboard, reveal_in_scroll_frame
 
 
@@ -24,6 +25,7 @@ class StationSettingsWindow(ctk.CTkToplevel):
         app._center_window(self, 1000, 800)
         self.minsize(min(800, app.winfo_width() - 24), min(640, app.winfo_height() - 32))
         self.configure(fg_color=FUTheme.BG_LIGHT)
+        apply_app_icon(self)
         self.transient(app)
         self.grab_set()
         self.pending = False

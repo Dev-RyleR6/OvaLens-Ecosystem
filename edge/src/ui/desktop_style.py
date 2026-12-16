@@ -190,14 +190,17 @@ def add_dialog_stop(parent, app):
     button = ctk.CTkButton(parent, text="STOP", width=84, height=44,
         font=(FUTheme.FONT_FAMILY, 14, "bold"), fg_color=FUTheme.REJECT_RED,
         hover_color=FUTheme.REJECT_RED_HOVER, text_color=FUTheme.TEXT_WHITE,
+        corner_radius=10, border_width=0,
         command=app.trigger_manual_eject)
-    button.pack(side="right", padx=(12, 0))
+    button.pack(side="right", padx=(10, 0))
     enable_button_keyboard(button)
     return button
 
 
 def finish_dialog_layout(dialog):
     """Measure the completed widget tree before fitting prose; early frames can be 1px wide."""
+    from .branding import apply_app_icon
+    apply_app_icon(dialog)
     dialog.update_idletasks()
     fit = getattr(dialog, "_desktop_fit", None)
     if fit is not None:
