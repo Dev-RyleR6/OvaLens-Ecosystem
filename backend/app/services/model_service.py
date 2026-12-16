@@ -10,6 +10,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlparse
 from fastapi import HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
@@ -72,8 +73,28 @@ def _normalize_pct(value: Optional[float], label: str) -> Optional[float]:
     return round(scaled, 2)
 
 
+def _validate_optional_url(raw: Optional[str], label: str) -> Optional[str]:
+    if raw is None:
+        return None
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    if len(cleaned) > 512:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"{label} must be 512 characters or fewer.",
+        )
+    parsed = urlparse(cleaned)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"{label} must be a valid http:// or https:// URL.",
+        )
+    return cleaned
+
+
 def _parse_results_csv(raw_bytes: bytes) -> Dict[str, Any]:
-    """Extract final epoch & precision/recall/mAP metrics from Ultralytics results.csv."""
+    """Extract summary metrics and per-epoch training curves from Ultralytics results.csv."""
     try:
         text = raw_bytes.decode("utf-8", errors="replace")
         reader = csv.DictReader(io.StringIO(text))
@@ -100,28 +121,66 @@ def _parse_results_csv(raw_bytes: bytes) -> Dict[str, Any]:
                     continue
         return None
 
-    # Prefer highest mAP50-95 row if available, otherwise last epoch row
-    best_row = max(
-        rows,
-        key=lambda r: _pick_float(r, ("metrics/mAP50-95(B)", "metrics/mAP50-95", "mAP50-95")) or -1.0,
-    )
-    if (_pick_float(best_row, ("metrics/mAP50-95(B)", "metrics/mAP50-95", "mAP50-95")) or -1.0) < 0:
-        best_row = rows[-1]
+    metric_columns = {
+        "map50": ("metrics/mAP50(B)", "metrics/mAP50", "mAP50"),
+        "map50_95": ("metrics/mAP50-95(B)", "metrics/mAP50-95", "mAP50-95"),
+        "precision": ("metrics/precision(B)", "metrics/precision", "precision"),
+        "recall": ("metrics/recall(B)", "metrics/recall", "recall"),
+    }
+    loss_columns = {
+        "train_box_loss": ("train/box_loss", "box_loss"),
+        "val_box_loss": ("val/box_loss",),
+        "train_cls_loss": ("train/cls_loss", "cls_loss"),
+        "val_cls_loss": ("val/cls_loss",),
+    }
+
+    best_idx = 0
+    best_score = -1.0
+    history: List[Dict[str, Any]] = []
+    for idx, row in enumerate(rows):
+        score = _pick_float(row, metric_columns["map50_95"])
+        if score is not None and score > best_score:
+            best_score = score
+            best_idx = idx
+
+        epoch_raw = _pick_float(row, ("epoch", "Epoch"))
+        point: Dict[str, Any] = {
+            "epoch": int(round(epoch_raw)) if epoch_raw is not None else idx + 1,
+        }
+        has_metric = False
+        for metric_key, cols in metric_columns.items():
+            val = _pick_float(row, cols)
+            if val is not None and 0.0 <= val <= 100.0:
+                point[metric_key] = round(val * 100.0 if val <= 1.0 else val, 2)
+                has_metric = True
+        for loss_key, cols in loss_columns.items():
+            val = _pick_float(row, cols)
+            if val is not None and val >= 0.0:
+                point[loss_key] = round(val, 4)
+                has_metric = True
+        if has_metric:
+            history.append(point)
+
+    best_row = rows[best_idx] if best_score >= 0 else rows[-1]
 
     out: Dict[str, Any] = {}
     epoch_val = _pick_float(rows[-1], ("epoch", "Epoch"))
     if epoch_val is not None:
         out["epochs"] = int(round(epoch_val))
 
-    for metric_key, cols in (
-        ("map50", ("metrics/mAP50(B)", "metrics/mAP50", "mAP50")),
-        ("map50_95", ("metrics/mAP50-95(B)", "metrics/mAP50-95", "mAP50-95")),
-        ("precision", ("metrics/precision(B)", "metrics/precision", "precision")),
-        ("recall", ("metrics/recall(B)", "metrics/recall", "recall")),
-    ):
+    for metric_key, cols in metric_columns.items():
         val = _pick_float(best_row, cols)
         if val is not None:
             out[metric_key] = _normalize_pct(val, metric_key)
+
+    if history:
+        if len(history) > 120:
+            step = len(history) / 120.0
+            keep_indices = {0, len(history) - 1, min(best_idx, len(history) - 1)}
+            for i in range(120):
+                keep_indices.add(min(len(history) - 1, int(round(i * step))))
+            history = [history[i] for i in sorted(keep_indices)]
+        out["training_history"] = history
 
     return out
 
@@ -271,12 +330,16 @@ class ModelService:
         f1: Optional[float] = None,
         epochs: Optional[int] = None,
         dataset_summary: Optional[str] = None,
+        artifacts_url: Optional[str] = None,
+        notebook_url: Optional[str] = None,
         results_csv: Optional[UploadFile] = None,
         client_ip: Optional[str] = None,
     ) -> ModelReleaseModel:
         clean_tag = version_tag.strip()
         if not clean_tag:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Version tag is required.")
+        clean_artifacts_url = _validate_optional_url(artifacts_url, "Google Drive / artifacts link")
+        clean_notebook_url = _validate_optional_url(notebook_url, "Training notebook link")
         if db.query(ModelReleaseModel).filter(ModelReleaseModel.version_tag == clean_tag).first():
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -371,8 +434,11 @@ class ModelService:
             class_names=profile["class_names"],
             metrics=merged_metrics,
             notes=notes.strip() if notes and notes.strip() else None,
+            artifacts_url=clean_artifacts_url,
+            notebook_url=clean_notebook_url,
             uploaded_by=actor_email,
         )
+        audit_metrics = {k: v for k, v in merged_metrics.items() if k != "training_history"}
         db.add(record)
         db.add(AuditLogModel(
             user_id=actor_id,
@@ -384,7 +450,9 @@ class ModelService:
                 "source_format": source_format,
                 "precision": profile["precision"],
                 "sha256": profile["sha256"],
-                "metrics": merged_metrics,
+                "artifacts_url": clean_artifacts_url,
+                "notebook_url": clean_notebook_url,
+                "metrics": audit_metrics,
             },
             ip_address=client_ip,
         ))

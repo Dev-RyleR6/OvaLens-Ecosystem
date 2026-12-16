@@ -2084,12 +2084,15 @@ def test_model_upload_metrics_push_and_edge_decision():
     expected_sha = hashlib.sha256(onnx_src.read_bytes()).hexdigest()
 
     csv_payload = (
-        b"epoch, metrics/precision(B), metrics/recall(B), metrics/mAP50(B), metrics/mAP50-95(B)\n"
-        b"50, 0.9200, 0.9000, 0.9450, 0.7810\n"
+        b"epoch, train/box_loss, train/cls_loss, metrics/precision(B), metrics/recall(B), metrics/mAP50(B), metrics/mAP50-95(B), val/box_loss, val/cls_loss\n"
+        b"1, 1.45, 2.10, 0.7200, 0.6800, 0.7500, 0.5100, 1.32, 1.85\n"
+        b"50, 0.42, 0.31, 0.9200, 0.9000, 0.9450, 0.7810, 0.48, 0.39\n"
     )
+    drive_url = "https://drive.google.com/drive/folders/ovalens-model-weights-test"
+    colab_url = "https://colab.research.google.com/drive/ovalens-training-notebook"
 
     try:
-        # 1. Reject invalid file extension
+        # 1. Reject invalid file extension & invalid URL schemes
         bad = client.post(
             "/api/v1/models/upload",
             headers=admin_headers,
@@ -2098,7 +2101,19 @@ def test_model_upload_metrics_push_and_edge_decision():
         )
         assert bad.status_code == 422
 
-        # 2. Upload real two-class ONNX + results.csv metrics
+        with onnx_src.open("rb") as fh:
+            bad_url = client.post(
+                "/api/v1/models/upload",
+                headers=admin_headers,
+                data={
+                    "version_tag": f"badurl-{tag}",
+                    "artifacts_url": "javascript:alert(1)",
+                },
+                files={"file": ("best_v3.onnx", fh, "application/octet-stream")},
+            )
+        assert bad_url.status_code == 422
+
+        # 2. Upload real two-class ONNX + results.csv metrics + optional Drive/Colab provenance links
         with onnx_src.open("rb") as fh:
             up = client.post(
                 "/api/v1/models/upload",
@@ -2107,6 +2122,8 @@ def test_model_upload_metrics_push_and_edge_decision():
                     "version_tag": version_tag,
                     "notes": "Test darkroom release",
                     "dataset_summary": "500 IP-Kayumanggi eggs",
+                    "artifacts_url": drive_url,
+                    "notebook_url": colab_url,
                 },
                 files={
                     "file": ("best_v3.onnx", fh, "application/octet-stream"),
@@ -2119,12 +2136,18 @@ def test_model_upload_metrics_push_and_edge_decision():
         stored_file = rel["stored_filename"]
         assert rel["sha256"] == expected_sha
         assert rel["input_shape"] == "1x3x640x640"
+        assert rel["artifacts_url"] == drive_url
+        assert rel["notebook_url"] == colab_url
         assert rel["metrics"]["map50"] == pytest.approx(94.5, abs=0.1)
         assert rel["metrics"]["precision"] == pytest.approx(92.0, abs=0.1)
         assert rel["metrics"]["recall"] == pytest.approx(90.0, abs=0.1)
         assert rel["metrics"]["f1"] == pytest.approx(90.99, abs=0.05)
         assert rel["metrics"]["epochs"] == 50
         assert rel["metrics"]["benchmark_ms"] > 0
+        history = rel["metrics"]["training_history"]
+        assert len(history) == 2
+        assert history[0]["epoch"] == 1 and history[0]["train_box_loss"] == pytest.approx(1.45, abs=0.001)
+        assert history[1]["epoch"] == 50 and history[1]["map50"] == pytest.approx(94.5, abs=0.1)
 
         # 3. List & download via Edge API key
         listed = client.get("/api/v1/models", headers=admin_headers)

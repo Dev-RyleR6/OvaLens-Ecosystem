@@ -19,5 +19,7 @@ class ModelReleaseResponse(BaseModel):
     class_names: Dict[str, Any]
     metrics: Dict[str, Any]
     notes: Optional[str] = None
+    artifacts_url: Optional[str] = None
+    notebook_url: Optional[str] = None
     uploaded_by: Optional[str] = None
     created_at: datetime

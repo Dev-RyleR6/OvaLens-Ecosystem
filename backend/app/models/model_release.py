@@ -23,6 +23,8 @@ class ModelReleaseModel(Base):
     class_names = Column(JSON, nullable=False)
     metrics = Column(JSON, nullable=False, default=dict)
     notes = Column(Text, nullable=True)
+    artifacts_url = Column(String(512), nullable=True)
+    notebook_url = Column(String(512), nullable=True)
     uploaded_by = Column(String(128), nullable=True)
     created_at = Column(
         DateTime(timezone=True),

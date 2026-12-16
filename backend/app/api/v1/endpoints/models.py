@@ -41,6 +41,8 @@ async def upload_model_release(
     f1: Optional[float] = Form(None),
     epochs: Optional[int] = Form(None),
     dataset_summary: Optional[str] = Form(None),
+    artifacts_url: Optional[str] = Form(None),
+    notebook_url: Optional[str] = Form(None),
     results_csv: Optional[UploadFile] = File(None),
     db: Session = Depends(get_db),
     current_user: UserModel = Depends(require_manager_or_admin),
@@ -60,6 +62,8 @@ async def upload_model_release(
         f1=f1,
         epochs=epochs,
         dataset_summary=dataset_summary,
+        artifacts_url=artifacts_url,
+        notebook_url=notebook_url,
         results_csv=results_csv,
         client_ip=client_ip,
     )

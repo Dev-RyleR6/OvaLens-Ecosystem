@@ -200,5 +200,11 @@ def run_migrations(engine: Engine) -> None:
             conn.execute(text(
                 "CREATE UNIQUE INDEX IF NOT EXISTS uq_scans_session_seq ON egg_scans(session_id, sequence_number);"
             ))
+            conn.execute(text(
+                "ALTER TABLE model_releases ADD COLUMN IF NOT EXISTS artifacts_url VARCHAR(512);"
+            ))
+            conn.execute(text(
+                "ALTER TABLE model_releases ADD COLUMN IF NOT EXISTS notebook_url VARCHAR(512);"
+            ))
         finally:
             conn.execute(text("SELECT pg_advisory_unlock(842901);"))
