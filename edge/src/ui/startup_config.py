@@ -42,16 +42,19 @@ class StartupConfigWindow(ctk.CTk):
         from .appearance import appearance_picker
         appearance_row = ctk.CTkFrame(self, fg_color="transparent")
         appearance_row.pack(fill="x", padx=24, pady=8)
-        ctk.CTkLabel(appearance_row, text="Appearance", text_color=T.TEXT_PRIMARY).pack(side="left")
+        ctk.CTkLabel(appearance_row, text="Appearance", font=(T.FONT_FAMILY, 13, "bold"),
+                     text_color=T.TEXT_PRIMARY).pack(side="left")
         appearance_picker(appearance_row, self).pack(side="right")
         actions = ctk.CTkFrame(self, fg_color="transparent")
         actions.pack(fill="x", padx=24, pady=(4, 20))
         ctk.CTkButton(actions, text="Cancel", command=self._on_cancel, fg_color=T.PANEL_LIGHT_ALT,
-                       hover_color=T.PANEL_ACCENT, width=96, height=44, corner_radius=10, border_width=0,
+                       hover_color=T.PANEL_ACCENT, font=(T.FONT_FAMILY, 13, "bold"),
+                       width=96, height=44, corner_radius=8, border_width=0,
                        text_color=T.TEXT_PRIMARY, text_color_disabled=T.TEXT_MUTED).pack(side="left")
         ctk.CTkButton(actions, text="Open station", command=self._on_start, fg_color=T.PRIMARY_MAROON,
-                       hover_color=T.HOVER_MAROON, text_color=T.TEXT_WHITE, width=136, height=44,
-                       corner_radius=10, border_width=0).pack(side="right")
+                       hover_color=T.HOVER_MAROON, font=(T.FONT_FAMILY, 13, "bold"),
+                       text_color=T.TEXT_WHITE, width=136, height=44,
+                       corner_radius=8, border_width=0).pack(side="right")
 
     def _on_start(self):
         self.result = {"stage": "DAY_10", "fullscreen": True}

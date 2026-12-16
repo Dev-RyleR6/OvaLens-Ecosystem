@@ -37,6 +37,9 @@ def refresh_style(root):
                     borderwidth=0, relief='flat', bordercolor=T.INPUT_BG, lightcolor=T.INPUT_BG, darkcolor=T.INPUT_BG, padding=(10, 4, 4, 4), arrowsize=12)
     style.map(STYLE, fieldbackground=[('disabled', T.PANEL_LIGHT_ALT), ('readonly', T.INPUT_BG)],
               background=[('disabled', T.PANEL_LIGHT_ALT), ('active', T.INPUT_BG), ('!disabled', T.INPUT_BG)],
+              bordercolor=[('focus', T.INPUT_BG), ('!focus', T.INPUT_BG)],
+              lightcolor=[('focus', T.INPUT_BG), ('!focus', T.INPUT_BG)],
+              darkcolor=[('focus', T.INPUT_BG), ('!focus', T.INPUT_BG)],
               foreground=[('disabled', T.TEXT_MUTED), ('readonly', T.TEXT_PRIMARY)],
               selectbackground=[('readonly', T.INPUT_BG)],
               selectforeground=[('readonly', T.TEXT_PRIMARY)],
@@ -83,9 +86,11 @@ class SelectField(ctk.CTkFrame):
         self._combo.bind('<FocusIn>', lambda _: super(SelectField, self).configure(border_color=T.FOCUS, border_width=2))
         self._combo.bind('<FocusOut>', lambda _: self._restore_border())
         self._combo.bind('<Button-1>', self._open_modern_popup)
+        for ev in ('<ButtonRelease-1>', '<Double-Button-1>', '<Triple-Button-1>', '<Shift-Button-1>'):
+            self._combo.bind(ev, lambda _: 'break')
         self._chevron.bind('<Button-1>', self._open_modern_popup)
         self._combo.bind('<space>', self._open_from_keyboard)
-        self._combo.bind('<Escape>', lambda _: 'break')
+        self._combo.bind('<Escape>', lambda _: (self._close_popup(), 'break')[1])
         # A wheel over a closed picker must not silently change camera modes.
         for event in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
             self._combo.bind(event, self._closed_wheel)
@@ -104,14 +109,55 @@ class SelectField(ctk.CTkFrame):
         super().configure(border_color=T.BORDER if self._select_state == 'disabled' else T.BORDER_CONTROL, border_width=0)
 
     def _close_popup(self):
+        top = getattr(self, '_popup_top', None)
+        self._popup_top = None
+        if top is not None and getattr(top, '_ovalens_active_popup', None) is self:
+            top._ovalens_active_popup = None
         popup = getattr(self, '_popup', None)
         self._popup = None
         if popup is not None and popup.winfo_exists():
-            try:
-                popup.grab_release()
-            except tk.TclError:
-                pass
             popup.destroy()
+
+    @staticmethod
+    def _ensure_popup_hooks(top):
+        if getattr(top, '_ovalens_popup_hooked', False):
+            return
+        top._ovalens_popup_hooked = True
+        top._ovalens_active_popup = None
+
+        def is_inside(widget, field, popup):
+            cur = widget
+            while cur is not None:
+                if cur is popup or cur is field:
+                    return True
+                cur = getattr(cur, 'master', None)
+            return False
+
+        def on_press(ev):
+            field = getattr(top, '_ovalens_active_popup', None)
+            if field is None:
+                return
+            popup = getattr(field, '_popup', None)
+            if popup is None or not popup.winfo_exists():
+                top._ovalens_active_popup = None
+                return
+            if not is_inside(ev.widget, field, popup):
+                field._close_popup()
+
+        def on_escape(ev):
+            field = getattr(top, '_ovalens_active_popup', None)
+            if field is not None and getattr(field, '_popup', None) is not None:
+                field._close_popup()
+                return 'break'
+
+        def on_configure(ev):
+            field = getattr(top, '_ovalens_active_popup', None)
+            if field is not None and ev.widget is top:
+                field._close_popup()
+
+        top.bind('<Button-1>', on_press, add='+')
+        top.bind('<Escape>', on_escape, add='+')
+        top.bind('<Configure>', on_configure, add='+')
 
     def _open_modern_popup(self, event=None):
         if self._select_state == 'disabled' or not self._select_values:
@@ -120,18 +166,49 @@ class SelectField(ctk.CTkFrame):
             self._close_popup()
             return 'break'
         self._combo.focus_set()
-        popup = ctk.CTkToplevel(self)
+        top = self.winfo_toplevel()
+        self._ensure_popup_hooks(top)
+        previous = getattr(top, '_ovalens_active_popup', None)
+        if previous is not None and previous is not self:
+            previous._close_popup()
+        top.update_idletasks()
+        self.update_idletasks()
+
+        use_scroll = len(self._select_values) > 7
+        item_h = 34
+        list_h = min(252, len(self._select_values) * (item_h + 2) + 8)
+        w = max(int(round(self._reverse_widget_scaling(self.winfo_width()))), 176)
+        h = list_h + 6
+
+        rel_x_px = self.winfo_rootx() - top.winfo_rootx()
+        rel_y_px = self.winfo_rooty() - top.winfo_rooty()
+        self_x = int(round(self._reverse_widget_scaling(rel_x_px)))
+        self_w = int(round(self._reverse_widget_scaling(self.winfo_width())))
+        top_w = int(round(self._reverse_widget_scaling(top.winfo_width())))
+        top_h = int(round(self._reverse_widget_scaling(top.winfo_height())))
+        x = self_x
+        if x + w > top_w - 20:
+            x = max(8, self_x + self_w - w)
+        x = max(8, min(x, top_w - w - 8))
+
+        self_h = int(round(self._reverse_widget_scaling(self.winfo_height())))
+        below_y = int(round(self._reverse_widget_scaling(rel_y_px))) + self_h + 4
+        above_y = int(round(self._reverse_widget_scaling(rel_y_px))) - h - 4
+        if below_y + h <= top_h - 8:
+            y = below_y
+        elif above_y >= 8:
+            y = above_y
+        else:
+            y = max(8, top_h - h - 8)
+
+        popup = ctk.CTkFrame(top, width=w, height=h, fg_color=T.PANEL_LIGHT,
+                             corner_radius=10, border_width=1, border_color=T.BORDER)
+        popup.pack_propagate(False)
         self._popup = popup
-        popup.overrideredirect(True)
-        popup.configure(fg_color=T.BORDER)
-        try:
-            popup.transient(self.winfo_toplevel())
-        except tk.TclError:
-            pass
-        card = ctk.CTkFrame(popup, fg_color=T.PANEL_LIGHT, corner_radius=10, border_width=1, border_color=T.BORDER)
-        card.pack(fill='both', expand=True)
-        use_scroll = len(self._select_values) > 8
-        row_parent = ctk.CTkScrollableFrame(card, fg_color='transparent', corner_radius=8, height=280) if use_scroll else ctk.CTkFrame(card, fg_color='transparent')
+        self._popup_top = top
+        top._ovalens_active_popup = self
+
+        row_parent = ctk.CTkScrollableFrame(popup, fg_color='transparent', corner_radius=8, height=list_h - 8) if use_scroll else ctk.CTkFrame(popup, fg_color='transparent')
         row_parent.pack(fill='both', expand=True, padx=4, pady=4)
         current = self.get()
 
@@ -146,7 +223,7 @@ class SelectField(ctk.CTkFrame):
                 row_parent,
                 text=val,
                 anchor='w',
-                height=34,
+                height=item_h,
                 corner_radius=8,
                 border_width=0,
                 font=(T.FONT_FAMILY, 13, 'bold'),
@@ -157,20 +234,8 @@ class SelectField(ctk.CTkFrame):
             )
             item.pack(fill='x', pady=1)
 
-        self.update_idletasks()
-        popup.update_idletasks()
-        scale = self._get_window_scaling()
-        w = max(int(self.winfo_width() / scale), 180)
-        h = min(312, max(44, len(self._select_values) * 36 + 12))
-        x = self.winfo_rootx()
-        y = self.winfo_rooty() + self.winfo_height() + 4
-        if y + int(h * scale) > self.winfo_screenheight() - 24:
-            y = max(8, self.winfo_rooty() - int(h * scale) - 4)
-        popup.geometry(f"{w}x{h}+{x}+{y}")
+        popup.place(x=x, y=y)
         popup.lift()
-        popup.focus_set()
-        popup.bind('<Escape>', lambda _: (self._close_popup(), 'break')[1])
-        popup.bind('<FocusOut>', lambda e: self.after(60, lambda: self._close_popup() if self._popup is popup and str(popup.focus_get() or '').find(str(popup)) != 0 else None))
         return 'break'
 
     def _open_from_keyboard(self, event):
