@@ -355,12 +355,58 @@ def test_measure_focus_and_one_shot_autofocus_sweep():
 
 
 def test_rig_defaults_match_candling_auto_lighting_and_dshow_075_sync(monkeypatch):
+    import sys as _sys
     for settings in (EdgeSettings.unified_board(), EdgeSettings.three_board()):
-        assert settings.camera.auto_exposure in (1.0, 3.0)
+        assert settings.camera.auto_exposure in (0.0, 1.0)
+        if _sys.platform == "win32":
+            assert settings.camera.auto_exposure == 0.0
+            assert settings.camera.exposure == -5.0
+        assert settings.camera.gain == 28.0
         assert settings.camera.autofocus == 0.0
+        assert settings.camera.focus is None
         assert settings.camera.auto_white_balance == 1.0
-        assert settings.camera.exposure is None
-        assert settings.camera.gain is None
+        assert settings.camera.low_light_compensation is True
+
+
+def test_stabilize_low_light_boosts_dim_roi_and_respects_toggle():
+    camera = CameraGrabber()
+    camera.low_light_compensation = True
+    # Dim 64x64 BGR frame with warm dark orange egg center (~p90=60)
+    dim = np.full((64, 64, 3), 12, dtype=np.uint8)
+    dim[16:48, 16:48] = (20, 45, 75)
+
+    stabilized = camera._stabilize_low_light(dim)
+    assert stabilized is not None and stabilized.shape == dim.shape and stabilized.dtype == np.uint8
+    # Lifted toward p90 target=170 while bounded & smooth
+    assert float(np.mean(stabilized[16:48, 16:48])) > float(np.mean(dim[16:48, 16:48]))
+
+    camera.low_light_compensation = False
+    raw = camera._stabilize_low_light(dim)
+    assert np.array_equal(raw, dim)
+
+
+def test_discover_cameras_and_dshow_075_sync(monkeypatch):
+    from src.core.camera import discover_cameras
+
+    class ProbeCap:
+        def __init__(self, idx, backend):
+            self.idx = idx
+            self.backend = backend
+        def isOpened(self):
+            return self.idx == 2 and self.backend == cv2.CAP_DSHOW
+        def read(self):
+            return True, np.zeros((720, 1280, 3), dtype=np.uint8)
+        def getBackendName(self):
+            return "DSHOW"
+        def get(self, prop):
+            return 1280 if prop == cv2.CAP_PROP_FRAME_WIDTH else 720
+        def release(self):
+            pass
+
+    monkeypatch.setattr("src.core.camera.cv2.VideoCapture", lambda idx, backend: ProbeCap(idx, backend))
+    monkeypatch.setattr("src.core.camera.sys.platform", "win32")
+    found = discover_cameras(max_index=4)
+    assert found == [{"index": 2, "identity": "opencv:2:DSHOW", "backend": "DSHOW", "width": 1280, "height": 720}]
 
     class Driver075:
         def __init__(self):

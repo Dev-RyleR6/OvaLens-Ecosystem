@@ -27,6 +27,40 @@ class CameraFrame:
 FRAME_STALENESS_THRESHOLD_S = 1.5
 
 
+def discover_cameras(max_index: int = 8) -> list[dict]:
+    """Probe connected OpenCV camera devices cleanly with backend awareness."""
+    backends = [cv2.CAP_DSHOW, cv2.CAP_ANY] if sys.platform == "win32" else [cv2.CAP_V4L2, cv2.CAP_ANY]
+    found = []
+    for index in range(max(1, int(max_index))):
+        for backend in backends:
+            cap = None
+            try:
+                cap = cv2.VideoCapture(index, backend)
+                if not cap.isOpened():
+                    continue
+                ok, frame = cap.read()
+                if not ok or frame is None:
+                    continue
+                backend_name = cap.getBackendName()
+                found.append({
+                    "index": index,
+                    "identity": f"opencv:{index}:{backend_name}",
+                    "backend": backend_name,
+                    "width": int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or frame.shape[1]),
+                    "height": int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or frame.shape[0]),
+                })
+                break
+            except Exception:
+                continue
+            finally:
+                if cap is not None:
+                    try:
+                        cap.release()
+                    except Exception:
+                        pass
+    return found
+
+
 class CameraGrabber:
     def __init__(self, camera_index: int = 0, width: int = 1280, height: int = 720, fps: int = 30):
         self.camera_index = camera_index
@@ -58,6 +92,10 @@ class CameraGrabber:
         self._applied_stream = None
         self._applied_controls = None
         self._applied_auto = None
+        self.low_light_compensation: bool = True
+        self._ll_last_eval_at: float = 0.0
+        self._ll_brightness_gain: float = 1.0
+        self._ll_channel_gains: np.ndarray = np.ones(3, dtype=np.float32)
 
     def start(self):
         """Open/read the camera on its worker; never silently substitute mock frames."""
@@ -97,6 +135,9 @@ class CameraGrabber:
         self._applied_stream = (self.width, self.height, self.fps)
         self._applied_controls = None
         self._applied_auto = None
+        self._ll_last_eval_at = 0.0
+        self._ll_brightness_gain = 1.0
+        self._ll_channel_gains = np.ones(3, dtype=np.float32)
         self.identity = f"opencv:{self.camera_index}:{self.cap.getBackendName()}"
         normalized = bool(self.cap.get(cv2.CAP_PROP_MODE)) if self.identity.endswith((":V4L2", ":V4L")) else False
         self.exposure_modes = exposure_modes(self.identity, normalized)
@@ -185,6 +226,12 @@ class CameraGrabber:
             except (cv2.error, ValueError) as exc:
                 report[name] = {"requested": requested, "actual": None, "status": str(exc)}
         self.width, self.height, self.fps = settings.width, settings.height, settings.fps
+        new_ll = bool(getattr(settings, "low_light_compensation", True))
+        if new_ll != self.low_light_compensation:
+            self.low_light_compensation = new_ll
+            self._ll_last_eval_at = 0.0
+            self._ll_brightness_gain = 1.0
+            self._ll_channel_gains = np.ones(3, dtype=np.float32)
         self._applied_stream = stream_target
         self._applied_controls = replace(settings)
         self._applied_auto = automatic
@@ -221,6 +268,52 @@ class CameraGrabber:
             future.cancel()
             raise
 
+    def _stabilize_low_light(self, frame: Optional[np.ndarray]) -> Optional[np.ndarray]:
+        """Smoothly stabilize center-ROI brightness (p90 -> 170) and mid-tone tint."""
+        if frame is None or not self.low_light_compensation or frame.ndim != 3 or frame.shape[2] != 3:
+            return frame
+        now = time.monotonic()
+        if (now - self._ll_last_eval_at) >= 0.35:
+            self._ll_last_eval_at = now
+            h, w = frame.shape[:2]
+            y0, y1 = int(h * 0.25), max(int(h * 0.25) + 1, int(h * 0.75))
+            x0, x1 = int(w * 0.25), max(int(w * 0.25) + 1, int(w * 0.75))
+            roi = frame[y0:y1, x0:x1]
+            step_y = max(1, roi.shape[0] // 160)
+            step_x = max(1, roi.shape[1] // 160)
+            sample = roi[::step_y, ::step_x]
+            luma = (
+                0.114 * sample[:, :, 0]
+                + 0.587 * sample[:, :, 1]
+                + 0.299 * sample[:, :, 2]
+            )
+            lit = luma[luma >= 20.0]
+            active_luma = lit if lit.size >= 0.05 * luma.size else luma.ravel()
+            p90 = float(np.percentile(active_luma, 90)) if active_luma.size else 0.0
+            if p90 >= 10.0:
+                target_gain = max(0.75, min(2.4, 170.0 / p90))
+                self._ll_brightness_gain = (0.35 * target_gain) + (0.65 * self._ll_brightness_gain)
+            else:
+                self._ll_brightness_gain = (0.35 * 1.0) + (0.65 * self._ll_brightness_gain)
+
+            mid_mask = (luma >= 35.0) & (luma <= 235.0)
+            if int(np.count_nonzero(mid_mask)) >= 32:
+                means = sample[mid_mask].mean(axis=0).astype(np.float32)
+                gray_mean = float(np.mean(means))
+                if gray_mean >= 15.0:
+                    raw_gains = np.clip(gray_mean / np.maximum(means, 1.0), 0.72, 1.38).astype(np.float32)
+                    self._ll_channel_gains = (0.35 * raw_gains) + (0.65 * self._ll_channel_gains)
+                else:
+                    self._ll_channel_gains = (0.35 * np.ones(3, dtype=np.float32)) + (0.65 * self._ll_channel_gains)
+            else:
+                self._ll_channel_gains = (0.35 * np.ones(3, dtype=np.float32)) + (0.65 * self._ll_channel_gains)
+
+        gains = self._ll_channel_gains * self._ll_brightness_gain
+        if np.all(np.abs(gains - 1.0) < 0.015):
+            return frame
+        mat = np.diag(gains.astype(np.float32))
+        return cv2.transform(frame, mat)
+
     def _publish(self, frame):
         with self._lock:
             self._latest_frame = frame
@@ -248,7 +341,7 @@ class CameraGrabber:
                             ok, image = self.cap.read()
                             if not self._is_running or not ok or image is None:
                                 raise RuntimeError("Fresh camera capture failed")
-                            still.set_result(self._publish(image))
+                            still.set_result(self._publish(self._stabilize_low_light(image)))
                         except Exception as exc:
                             still.set_exception(exc)
                             raise
@@ -268,7 +361,7 @@ class CameraGrabber:
                 if self._discard_frames:
                     self._discard_frames -= 1
                     continue
-                self._publish(frame)
+                self._publish(self._stabilize_low_light(frame))
                 self._update_fps()
         except Exception as exc:
             self.last_error = str(exc)

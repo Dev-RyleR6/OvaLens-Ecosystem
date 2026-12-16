@@ -1,5 +1,6 @@
 """Idle camera tuning alongside the main preview, using background requests."""
 import math
+import sys
 import threading
 from dataclasses import replace
 import customtkinter as ctk
@@ -91,10 +92,10 @@ class CameraControlsPanel(ctk.CTkFrame):
             hover_color=FUTheme.PANEL_ACCENT, border_width=1, border_color=FUTheme.BORDER_CONTROL,
             text_color_disabled=FUTheme.TEXT_MUTED, command=self.check_lighting)
         self.check_lighting_btn.grid(row=0, column=0, padx=(0, 3), pady=(0, 4), sticky="ew")
-        self.auto_preset_btn = ctk.CTkButton(lighting_btns, text="Auto defaults", height=30,
+        self.auto_preset_btn = ctk.CTkButton(lighting_btns, text="Candling preset", height=30,
             font=(FUTheme.FONT_FAMILY, 12, "bold"), fg_color=FUTheme.PANEL_LIGHT, text_color=FUTheme.TEXT_PRIMARY,
             hover_color=FUTheme.PANEL_ACCENT, border_width=1, border_color=FUTheme.BORDER_CONTROL,
-            text_color_disabled=FUTheme.TEXT_MUTED, command=self.apply_auto_preset)
+            text_color_disabled=FUTheme.TEXT_MUTED, command=self.apply_candling_preset)
         self.auto_preset_btn.grid(row=0, column=1, padx=(3, 0), pady=(0, 4), sticky="ew")
         self.balance_exposure_btn = ctk.CTkButton(lighting_btns, text="Auto exposure", height=30,
             font=(FUTheme.FONT_FAMILY, 12, "bold"), fg_color=FUTheme.PANEL_LIGHT, text_color=FUTheme.TEXT_PRIMARY,
@@ -106,7 +107,17 @@ class CameraControlsPanel(ctk.CTkFrame):
             hover_color=FUTheme.PANEL_ACCENT, border_width=1, border_color=FUTheme.BORDER_CONTROL,
             text_color_disabled=FUTheme.TEXT_MUTED, command=self.auto_focus)
         self.auto_focus_btn.grid(row=1, column=1, padx=(3, 0), sticky="ew")
-        self.controls.extend((self.check_lighting_btn, self.auto_preset_btn, self.balance_exposure_btn, self.auto_focus_btn))
+        self.low_light_var = ctk.BooleanVar(master=self, value=bool(getattr(self.base, "low_light_compensation", True)))
+        self.low_light_toggle = ctk.CTkCheckBox(
+            lighting_box,
+            text="Low-light & tint stabilization",
+            variable=self.low_light_var,
+            font=(FUTheme.FONT_FAMILY, 12),
+            text_color=FUTheme.TEXT_PRIMARY,
+            command=self._queue_live,
+        )
+        self.low_light_toggle.pack(anchor="w", padx=10, pady=(0, 8))
+        self.controls.extend((self.check_lighting_btn, self.auto_preset_btn, self.balance_exposure_btn, self.auto_focus_btn, self.low_light_toggle))
         order = ("autofocus", "focus", "auto_exposure", "exposure", "gain",
                  "auto_white_balance", "white_balance", "brightness", "contrast",
                  "saturation", "sharpness")
@@ -221,6 +232,7 @@ class CameraControlsPanel(ctk.CTkFrame):
         camera = camera_values(self.base, {k: e.get() for k, e in self.entries.items()},
                                {k: m.get() for k, m in self.modes.items()}, self._exposure_modes())
         camera.slider_ranges = {k: list(v) for k, v in self.slider_ranges.items()}
+        camera.low_light_compensation = bool(self.low_light_var.get())
         return camera
 
     def _cancel_live(self):
@@ -391,6 +403,8 @@ class CameraControlsPanel(ctk.CTkFrame):
     def fill(self, camera):
         self.base = camera
         self.slider_ranges = {k: list(v) for k, v in camera.slider_ranges.items()}
+        if hasattr(self, "low_light_var"):
+            self.low_light_var.set(bool(getattr(camera, "low_light_compensation", True)))
         for name, entry in self.entries.items():
             entry.configure(state="normal")
             entry.delete(0, "end")
@@ -481,27 +495,30 @@ class CameraControlsPanel(ctk.CTkFrame):
         self._job(self.app.camera.calibrate_optical_tunnel, self._show_lighting_result,
                   "Measuring candling aperture luminance...")
 
-    def apply_auto_preset(self):
+    def apply_candling_preset(self):
         if self.pending or not self.app._camera_tuning_allowed():
             return
         try:
             current = self._values()
         except ValueError:
             current = self.base
-        ae_on = self._exposure_modes().get("On")
+        ae_off = self._exposure_modes().get("Off")
+        identity = getattr(self.app.camera, "identity", "") or current.identity
+        dshow = identity.upper().endswith(":DSHOW") or (not identity and sys.platform == "win32")
         preset = replace(
             current,
-            auto_exposure=ae_on,
+            auto_exposure=ae_off,
+            exposure=-5.0 if dshow else None,
+            gain=28.0,
             autofocus=0.0,
+            focus=255.0,
             auto_white_balance=1.0,
-            exposure=None,
-            gain=None,
-            focus=None,
             white_balance=None,
             brightness=None,
             contrast=None,
             saturation=None,
             sharpness=None,
+            low_light_compensation=True,
         )
         self.app._diagnostic_view = None
         self.app.setup_inspected.set(False)
@@ -511,10 +528,10 @@ class CameraControlsPanel(ctk.CTkFrame):
             self.fill(applied_cam)
             if isinstance(report, dict) and "properties" in report:
                 self.show_report(report["properties"])
-            self.notice.configure(text="Auto-exposure, auto white balance, and locked focus active. Save as default to remember.")
-            self.app._log("[CAMERA] Auto defaults applied (AE On, AWB On, AF Off).")
+            self.notice.configure(text="Candling exposure preset & stabilizer active. Save as default to remember.")
+            self.app._log("[CAMERA] Candling preset applied (AE Off, Exp -5, Gain 28, Focus 255, Stabilizer On).")
         self._job(lambda: self.app.station.apply_camera_controls(preset, live_preview=True),
-                  done, "Applying UVC auto-lighting defaults...")
+                  done, "Applying candling exposure preset...")
 
     def balance_exposure(self):
         if self.pending or not self.app._camera_tuning_allowed():

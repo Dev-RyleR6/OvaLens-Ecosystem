@@ -3,6 +3,7 @@ import os
 import customtkinter as ctk
 from .select_field import SelectField
 from serial.tools import list_ports
+from ..core.camera import discover_cameras
 from ..core.settings import EdgeSettings
 from ..sync.sync_worker import BackgroundSyncWorker
 from .theme import FUTheme
@@ -68,6 +69,7 @@ class StationSettingsWindow(ctk.CTkToplevel):
         self.confirm_camera = ctk.BooleanVar(value=False)
         self.inspected = ctk.BooleanVar(value=False)
         self.dev_mode = ctk.BooleanVar(value=False)
+        self.low_light_compensation = ctk.BooleanVar(value=True)
 
         connection = ctk.CTkScrollableFrame(self.sections.get("Connections"), fg_color="transparent")
         connection.pack(fill="both", expand=True)
@@ -91,6 +93,24 @@ class StationSettingsWindow(ctk.CTkToplevel):
         camera = ctk.CTkScrollableFrame(self.sections.get("Camera"), height=200, fg_color="transparent")
         camera.pack(fill="both", expand=True)
         self._heading(camera, "Camera configuration", "Set the device and capture format here. Tune the image with Camera controls beside the live preview.")
+        self.detected_cameras_label = ctk.CTkLabel(
+            camera,
+            font=(FUTheme.FONT_FAMILY, 13),
+            text="Click Detect cameras to probe attached USB/integrated webcams.",
+            wraplength=760,
+            justify="left",
+            text_color=FUTheme.TEXT_SECONDARY,
+        )
+        self.detected_cameras_label.pack(anchor="w", padx=8, pady=(0, 4))
+        self.camera_picker = SelectField(
+            camera,
+            values=["Detect cameras first"],
+            height=34,
+            font=(FUTheme.FONT_FAMILY, 13),
+            command=self._select_detected_camera,
+        )
+        self.camera_picker.pack(fill="x", padx=8, pady=(0, 4))
+        self._button(camera, "Detect cameras", self._detect_cameras)
         camera_labels = {"index": "Camera index", "width": "Width (pixels)", "height": "Height (pixels)", "fps": "Requested FPS",
                          "auto_exposure": "Auto exposure (native driver value)", "autofocus": "Autofocus (0 off / 1 on)",
                          "auto_white_balance": "Auto white balance (0 off / 1 on)", "exposure": "Exposure (native driver units)",
@@ -100,6 +120,12 @@ class StationSettingsWindow(ctk.CTkToplevel):
             if name == "auto_exposure":
                 self._heading(camera, "Driver defaults", "Optional native values. Blank fields leave the current driver value unchanged.")
             self._entry(camera, "camera." + name, camera_labels[name], "")
+        ctk.CTkCheckBox(
+            camera,
+            font=(FUTheme.FONT_FAMILY, 14),
+            text="Software low-light & tint stabilization (target p90=170)",
+            variable=self.low_light_compensation,
+        ).pack(anchor="w", padx=8, pady=(6, 4))
         ctk.CTkLabel(camera, font=(FUTheme.FONT_FAMILY, 14), text="Blank optional fields leave the driver unchanged. DirectShow uses 0 for manual exposure and 1 for automatic. Use Camera controls beside the preview for backend-aware On / Off choices; verify readback.", wraplength=760, justify="left").pack(anchor="w", padx=8, pady=10)
         ctk.CTkCheckBox(camera, font=(FUTheme.FONT_FAMILY, 14), text="Confirm camera device identity", variable=self.confirm_camera).pack(anchor="w", padx=8, pady=6)
         self._heading(camera, "Driver readback")
@@ -281,6 +307,7 @@ class StationSettingsWindow(ctk.CTkToplevel):
         values = settings.snapshot()
         self.profile.set(next(label for label, value in self.PROFILES.items() if value == settings.rig_profile))
         self.dev_mode.set(bool(values.get("server", {}).get("dev_mode", False)))
+        self.low_light_compensation.set(bool(values.get("camera", {}).get("low_light_compensation", True)))
         for key, entry in self.entries.items():
             if key.startswith("_"):
                 continue
@@ -294,6 +321,8 @@ class StationSettingsWindow(ctk.CTkToplevel):
         values["rig_profile"] = self.PROFILES[self.profile.get()]
         values.setdefault("server", {})
         values["server"]["dev_mode"] = bool(self.dev_mode.get())
+        values.setdefault("camera", {})
+        values["camera"]["low_light_compensation"] = bool(self.low_light_compensation.get())
         for key, entry in self.entries.items():
             if key.startswith("_"):
                 continue
@@ -428,6 +457,29 @@ class StationSettingsWindow(ctk.CTkToplevel):
 
     def _ports(self, value):
         self.port_label.configure(text=value)
+
+    def _detect_cameras(self):
+        def show(cameras):
+            if not cameras:
+                self.camera_picker.configure(values=["No cameras detected"])
+                self.camera_picker.set("No cameras detected")
+                self.detected_cameras_label.configure(text="No active camera devices responded.")
+                return
+            options = [f"Index {c['index']} ({c['backend']}, {c['width']}x{c['height']})" for c in cameras]
+            self.camera_picker.configure(values=options)
+            self.camera_picker.set(options[0])
+            self.detected_cameras_label.configure(text=f"Found {len(cameras)} camera(s). Selecting updates Camera index; check Confirm camera device identity before applying.")
+        self._job(lambda: discover_cameras(8), show)
+
+    def _select_detected_camera(self, label):
+        if not label.startswith("Index "):
+            return
+        idx_str = label.split()[1]
+        entry = self.entries.get("camera.index")
+        if entry is not None:
+            entry.delete(0, "end")
+            entry.insert(0, idx_str)
+            self.confirm_camera.set(True)
 
     def _rig_defaults(self):
         prof = self.PROFILES[self.profile.get()]

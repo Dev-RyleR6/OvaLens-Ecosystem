@@ -31,6 +31,7 @@ class CameraSettings:
     contrast: float | None = None
     saturation: float | None = None
     sharpness: float | None = None
+    low_light_compensation: bool = True
     # UI tuning spans, not hardware-reported limits.
     slider_ranges: dict[str, list[float]] = field(default_factory=dict)
 
@@ -86,14 +87,21 @@ class EdgeSettings:
 
     @staticmethod
     def _apply_candling_camera_defaults(camera: CameraSettings) -> None:
-        """Use hardware UVC auto-exposure + auto-WB with locked autofocus and no forced manual offsets."""
+        """Use manual fast-shutter candling exposure + gain with software low-light stabilization."""
         camera.index = 0
         camera.width = 1280
         camera.height = 720
         camera.fps = 30
-        camera.auto_exposure = 1.0 if sys.platform == "win32" else 3.0
+        if sys.platform == "win32":
+            camera.auto_exposure = 0.0
+            camera.exposure = -5.0
+        else:
+            camera.auto_exposure = 1.0
+            camera.exposure = None
+        camera.gain = 28.0
         camera.autofocus = 0.0
         camera.auto_white_balance = 1.0
+        camera.low_light_compensation = True
 
     @classmethod
     def unified_board(cls):
@@ -160,6 +168,8 @@ class EdgeSettings:
             value = getattr(c, name)
             if value is not None and (type(value) not in (float, int) or not math.isfinite(value)):
                 raise ValueError(f"{name} must be finite or blank")
+        if not isinstance(c.low_light_compensation, bool):
+            raise ValueError("Low-light compensation must be true or false")
         for name, lo in (("confidence", .01), ("iou", .01), ("sort_confidence", .70)):
             value = getattr(d, name)
             if type(value) not in (float, int) or not math.isfinite(value) or not lo <= value <= .99:
