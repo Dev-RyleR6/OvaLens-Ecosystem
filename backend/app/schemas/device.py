@@ -75,6 +75,16 @@ class CalibrationDecisionPayload(BaseModel):
     applied_calibration: Optional[Dict[str, Any]] = None
 
 
+class ModelDecisionPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    revision: int = Field(..., ge=1)
+    decision: Literal["ACCEPTED", "DECLINED"]
+    operator_name: Optional[str] = Field(None, max_length=128)
+    reason: Optional[str] = Field(None, max_length=255)
+    applied_model_version: Optional[str] = Field(None, max_length=64)
+
+
 class DeviceResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -91,4 +101,5 @@ class DeviceResponse(BaseModel):
     edge_url: Optional[str] = None
     telemetry: Optional[Dict[str, Any]] = None
     calibration_sync: Optional[Dict[str, Any]] = None
+    model_sync: Optional[Dict[str, Any]] = None
     created_at: datetime

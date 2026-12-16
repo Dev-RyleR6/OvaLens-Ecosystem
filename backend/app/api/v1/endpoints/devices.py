@@ -14,7 +14,9 @@ from app.schemas.device import (
     DeviceResponse,
     DeviceCalibrationUpdate,
     CalibrationDecisionPayload,
+    ModelDecisionPayload,
 )
+from app.services.model_service import ModelService
 from app.api.deps import verify_api_key, get_current_user, require_admin, require_manager_or_admin
 
 router = APIRouter(prefix="/devices", tags=["Edge Devices"])
@@ -166,6 +168,18 @@ def register_device(
     db.commit()
     db.refresh(device)
     return device
+
+
+@router.post("/{device_id}/model-decision", response_model=DeviceResponse, summary="Record Edge operator accept/decline decision for staged model update")
+def record_model_decision(
+    device_id: str,
+    payload: ModelDecisionPayload,
+    request: Request,
+    db: Session = Depends(get_db),
+    api_key: str = Depends(verify_api_key),
+):
+    client_ip = request.client.host if request.client else None
+    return ModelService.record_device_decision(db=db, device_id=device_id, payload=payload, client_ip=client_ip)
 
 
 @router.patch("/{device_id}", response_model=DeviceResponse, summary="Save device name or calibration record")
@@ -379,3 +393,15 @@ def device_heartbeat(
     db.commit()
     db.refresh(device)
     return device
+
+
+@router.post("/{device_id}/model-decision", response_model=DeviceResponse, summary="Record Edge operator accept/decline decision for staged model update")
+def record_model_decision(
+    device_id: str,
+    payload: ModelDecisionPayload,
+    request: Request,
+    db: Session = Depends(get_db),
+    api_key: str = Depends(verify_api_key),
+):
+    client_ip = request.client.host if request.client else None
+    return ModelService.record_device_decision(db=db, device_id=device_id, payload=payload, client_ip=client_ip)

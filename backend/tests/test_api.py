@@ -2055,3 +2055,136 @@ def test_batch_inventory_recheck_settings_thresholds_and_adapt_notifications():
             db.query(BatchModel).filter(BatchModel.batch_id.in_([batch_id, overdue_batch_id])).delete(synchronize_session=False)
             db.query(DeviceModel).filter(DeviceModel.device_id == device_id).delete(synchronize_session=False)
             db.commit()
+
+
+def test_model_upload_metrics_push_and_edge_decision():
+    import hashlib
+    from pathlib import Path
+    from uuid import uuid4
+    from app.core.config import settings
+    from app.core.database import SessionLocal
+    from app.models.audit import AuditLogModel
+    from app.models.device import DeviceModel
+    from app.models.model_release import ModelReleaseModel
+    from app.services.model_service import get_model_releases_dir
+    import os
+
+    admin_login = client.post("/api/v1/auth/login", json={"email": "admin@ovalens.fu.edu.ph", "password": "Admin@123"})
+    assert admin_login.status_code == 200
+    admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+    edge_headers = {"X-API-Key": settings.API_KEY}
+
+    tag = uuid4().hex[:8].upper()
+    version_tag = f"yolov8n-test-{tag}"
+    device_id = f"EDGE-MDL-{tag}"
+    release_id = None
+    stored_file = None
+    onnx_src = Path(__file__).resolve().parents[2] / "edge" / "models" / "weights" / "best_v3.onnx"
+    assert onnx_src.is_file()
+    expected_sha = hashlib.sha256(onnx_src.read_bytes()).hexdigest()
+
+    csv_payload = (
+        b"epoch, metrics/precision(B), metrics/recall(B), metrics/mAP50(B), metrics/mAP50-95(B)\n"
+        b"50, 0.9200, 0.9000, 0.9450, 0.7810\n"
+    )
+
+    try:
+        # 1. Reject invalid file extension
+        bad = client.post(
+            "/api/v1/models/upload",
+            headers=admin_headers,
+            data={"version_tag": f"bad-{tag}"},
+            files={"file": ("notes.txt", b"not-a-model", "text/plain")},
+        )
+        assert bad.status_code == 422
+
+        # 2. Upload real two-class ONNX + results.csv metrics
+        with onnx_src.open("rb") as fh:
+            up = client.post(
+                "/api/v1/models/upload",
+                headers=admin_headers,
+                data={
+                    "version_tag": version_tag,
+                    "notes": "Test darkroom release",
+                    "dataset_summary": "500 IP-Kayumanggi eggs",
+                },
+                files={
+                    "file": ("best_v3.onnx", fh, "application/octet-stream"),
+                    "results_csv": ("results.csv", csv_payload, "text/csv"),
+                },
+            )
+        assert up.status_code == 201, up.text
+        rel = up.json()
+        release_id = rel["release_id"]
+        stored_file = rel["stored_filename"]
+        assert rel["sha256"] == expected_sha
+        assert rel["input_shape"] == "1x3x640x640"
+        assert rel["metrics"]["map50"] == pytest.approx(94.5, abs=0.1)
+        assert rel["metrics"]["precision"] == pytest.approx(92.0, abs=0.1)
+        assert rel["metrics"]["recall"] == pytest.approx(90.0, abs=0.1)
+        assert rel["metrics"]["f1"] == pytest.approx(90.99, abs=0.05)
+        assert rel["metrics"]["epochs"] == 50
+        assert rel["metrics"]["benchmark_ms"] > 0
+
+        # 3. List & download via Edge API key
+        listed = client.get("/api/v1/models", headers=admin_headers)
+        assert listed.status_code == 200
+        assert any(item["release_id"] == release_id for item in listed.json())
+
+        dl = client.get(f"/api/v1/models/{release_id}/download", headers=edge_headers)
+        assert dl.status_code == 200
+        assert hashlib.sha256(dl.content).hexdigest() == expected_sha
+
+        # 4. Register test station, push release, test 409 delete guard, Decline & Accept
+        assert client.post("/api/v1/devices/register", headers=edge_headers, json={
+            "device_id": device_id,
+            "device_name": "Model Rollout Test Station",
+            "hardware_platform": "Jetson",
+            "model_version": "best.onnx",
+        }).status_code == 200
+
+        push1 = client.post(f"/api/v1/models/{release_id}/push/{device_id}", headers=admin_headers)
+        assert push1.status_code == 200
+        assert push1.json()["model_sync"]["status"] == "PENDING"
+        assert push1.json()["model_sync"]["revision"] == 1
+
+        # Pending release cannot be deleted while awaiting station approval
+        assert client.delete(f"/api/v1/models/{release_id}", headers=admin_headers).status_code == 409
+
+        dec = client.post(f"/api/v1/devices/{device_id}/model-decision", headers=edge_headers, json={
+            "revision": 1,
+            "decision": "DECLINED",
+            "operator_name": "Bench Tester",
+            "reason": "Testing decline path",
+        })
+        assert dec.status_code == 200
+        assert dec.json()["model_sync"]["status"] == "DECLINED"
+
+        push2 = client.post(f"/api/v1/models/{release_id}/push/{device_id}", headers=admin_headers)
+        assert push2.status_code == 200
+        assert push2.json()["model_sync"]["revision"] == 2
+
+        acc = client.post(f"/api/v1/devices/{device_id}/model-decision", headers=edge_headers, json={
+            "revision": 2,
+            "decision": "ACCEPTED",
+            "operator_name": "Bench Tester",
+            "applied_model_version": version_tag,
+        })
+        assert acc.status_code == 200
+        assert acc.json()["model_sync"]["status"] == "ACCEPTED"
+        assert acc.json()["model_version"] == version_tag
+
+        # Now delete succeeds cleanly
+        assert client.delete(f"/api/v1/models/{release_id}", headers=admin_headers).status_code == 204
+        release_id = None
+    finally:
+        with SessionLocal() as db:
+            db.query(AuditLogModel).filter(AuditLogModel.entity_id.in_([device_id, version_tag])).delete(synchronize_session=False)
+            if release_id:
+                db.query(ModelReleaseModel).filter(ModelReleaseModel.release_id == release_id).delete(synchronize_session=False)
+            db.query(DeviceModel).filter(DeviceModel.device_id == device_id).delete(synchronize_session=False)
+            db.commit()
+        if stored_file:
+            fp = os.path.join(get_model_releases_dir(), stored_file)
+            if os.path.isfile(fp):
+                os.remove(fp)

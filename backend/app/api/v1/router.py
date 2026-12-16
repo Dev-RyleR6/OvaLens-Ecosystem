@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 from app.api.v1.endpoints import operators
-from app.api.v1.endpoints import auth, devices, batches, sessions, scans, analytics, reports, users, audit_logs, settings, notifications
+from app.api.v1.endpoints import auth, devices, batches, sessions, scans, analytics, reports, users, audit_logs, settings, notifications, models
 
 api_router = APIRouter()
 api_router.include_router(operators.router)
@@ -8,6 +8,7 @@ api_router.include_router(auth.router)
 api_router.include_router(users.router)
 api_router.include_router(audit_logs.router)
 api_router.include_router(devices.router)
+api_router.include_router(models.router)
 api_router.include_router(batches.router)
 api_router.include_router(sessions.router)
 api_router.include_router(scans.router)

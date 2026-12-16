@@ -81,6 +81,9 @@ def run_migrations(engine: Engine) -> None:
             conn.execute(text(
                 "ALTER TABLE devices ADD COLUMN IF NOT EXISTS calibration_sync JSON;"
             ))
+            conn.execute(text(
+                "ALTER TABLE devices ADD COLUMN IF NOT EXISTS model_sync JSON;"
+            ))
 
             # 5. Singleton key & invariants on hatchery_settings, batches, and egg_scans
             conn.execute(text(

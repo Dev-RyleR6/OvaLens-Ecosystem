@@ -74,6 +74,7 @@ class BackupService:
                 "edge_url": d.edge_url,
                 "telemetry": d.telemetry,
                 "calibration_sync": d.calibration_sync,
+                "model_sync": d.model_sync,
                 "created_at": _iso(d.created_at),
             }
             for d in db.query(DeviceModel).all()
@@ -311,6 +312,7 @@ class BackupService:
                 "edge_url": d.get("edge_url"),
                 "telemetry": d.get("telemetry"),
                 "calibration_sync": d.get("calibration_sync"),
+                "model_sync": d.get("model_sync"),
                 "created_at": _parse_dt(d.get("created_at")) or datetime.now(timezone.utc),
             }
             for d in data.get("devices", [])
