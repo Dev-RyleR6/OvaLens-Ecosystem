@@ -43,14 +43,16 @@ class BatchSetupWindow(ctk.CTkToplevel):
         footer.pack(side="bottom", fill="x", padx=24, pady=(12, 20))
         actions = ctk.CTkFrame(footer, fg_color="transparent")
         actions.pack(side="bottom", fill="x")
-        self.cancel = ctk.CTkButton(actions, text="Cancel", width=100, height=44,
-            fg_color=T.PANEL_LIGHT_ALT, border_width=1, border_color=T.BORDER_CONTROL,
+        self.cancel = ctk.CTkButton(actions, text="Cancel", width=96, height=40,
+            fg_color=T.PANEL_LIGHT_ALT, hover_color=T.PANEL_ACCENT,
+            corner_radius=10, border_width=0,
             command=self.close, text_color=T.TEXT_PRIMARY, text_color_disabled=T.TEXT_MUTED)
         self.cancel.pack(side="left")
         self.save = ctk.CTkButton(actions, text="Use batch", height=44, fg_color=T.PRIMARY_MAROON,
-            hover_color=T.HOVER_MAROON, text_color=T.TEXT_WHITE, command=self.apply, state="disabled")
+            hover_color=T.HOVER_MAROON, text_color=T.TEXT_WHITE, corner_radius=10, border_width=0,
+            command=self.apply, state="disabled")
         self.save.pack(side="right", fill="x", expand=True, padx=(12, 0))
-        self.body = ctk.CTkScrollableFrame(self, fg_color=T.PANEL_LIGHT, corner_radius=8)
+        self.body = ctk.CTkScrollableFrame(self, fg_color=T.PANEL_LIGHT, corner_radius=12)
         self.body.pack(fill="both", expand=True, padx=16)
         self.operator_id = getattr(app, "operator_id", None)
         self.operator_records, self.operator_labels = {}, {}
@@ -66,13 +68,14 @@ class BatchSetupWindow(ctk.CTkToplevel):
         self.operator_status = ctk.CTkLabel(self.operator_area, text="", wraplength=450,
                                            justify="left", text_color=T.TEXT_MUTED)
         self.operator_status.pack(fill="x", pady=(0, 4))
-        ctk.CTkButton(operator_actions, text="Refresh staff", height=32, width=106, fg_color="transparent",
+        ctk.CTkButton(operator_actions, text="Refresh staff", height=36, width=96, fg_color="transparent",
                      text_color=T.TEXT_SECONDARY, hover_color=T.PANEL_ACCENT,
+                     corner_radius=10, border_width=0,
                      command=app.refresh_registered_operators).pack(side="right")
         self.server_btn = ctk.CTkButton(
-            operator_actions, text="Server setup", height=32, width=104,
+            operator_actions, text="Server setup", height=36, width=96,
             fg_color=T.PANEL_LIGHT_ALT, text_color=T.TEXT_PRIMARY,
-            hover_color=T.PANEL_ACCENT, border_width=1, border_color=T.BORDER_CONTROL,
+            hover_color=T.PANEL_ACCENT, corner_radius=10, border_width=0,
             command=self.open_server_setup,
         )
         self.server_btn.pack(side="right", padx=(0, 6))
@@ -635,21 +638,22 @@ class BatchSetupWindow(ctk.CTkToplevel):
         dialog.key_entry = key_entry
         dialog.dev_entry = dev_entry
         dialog.test_btn = ctk.CTkButton(
-            actions, text="Test", width=84, height=40,
+            actions, text="Test", width=76, height=36,
             fg_color=T.PANEL_LIGHT_ALT, hover_color=T.PANEL_ACCENT,
-            border_width=1, border_color=T.BORDER_CONTROL, text_color=T.TEXT_PRIMARY,
+            corner_radius=10, border_width=0, text_color=T.TEXT_PRIMARY,
             command=test_conn,
         )
         dialog.test_btn.pack(side="left", padx=(0, 8))
         ctk.CTkButton(
-            actions, text="Cancel", width=90, height=40,
+            actions, text="Cancel", width=84, height=36,
             fg_color=T.PANEL_LIGHT_ALT, hover_color=T.PANEL_ACCENT,
-            border_width=1, border_color=T.BORDER_CONTROL, text_color=T.TEXT_PRIMARY,
+            corner_radius=10, border_width=0, text_color=T.TEXT_PRIMARY,
             command=close_dialog,
         ).pack(side="left")
         dialog.save_btn = ctk.CTkButton(
-            actions, text="Save & refresh", height=40,
+            actions, text="Save & refresh", height=44,
             fg_color=T.PRIMARY_MAROON, hover_color=T.HOVER_MAROON,
+            corner_radius=10, border_width=0,
             text_color=T.TEXT_WHITE, font=(T.FONT_FAMILY, 13, "bold"),
             command=save_and_refresh,
         )

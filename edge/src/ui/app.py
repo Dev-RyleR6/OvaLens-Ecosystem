@@ -1137,7 +1137,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         dialog.grab_set()
         self._center_window(dialog, 760, 700)
 
-        card = ctk.CTkFrame(dialog, fg_color=FUTheme.PANEL_LIGHT, corner_radius=8, border_width=1, border_color=FUTheme.BORDER)
+        card = ctk.CTkFrame(dialog, fg_color=FUTheme.PANEL_LIGHT, corner_radius=12, border_width=1, border_color=FUTheme.BORDER)
         card.pack(fill="both", expand=True, padx=16, pady=16)
 
         actions = ctk.CTkFrame(card, fg_color="transparent")
@@ -1176,25 +1176,25 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         penoy_salvage_val = self.infertile_count * 14.00
 
         # Tile 1: Total Processed
-        t1 = ctk.CTkFrame(grid, fg_color=FUTheme.PANEL_LIGHT_ALT, corner_radius=8, border_width=1, border_color=FUTheme.BORDER)
+        t1 = ctk.CTkFrame(grid, fg_color=FUTheme.PANEL_LIGHT_ALT, corner_radius=10, border_width=1, border_color=FUTheme.BORDER)
         t1.grid(row=0, column=0, padx=4, pady=4, sticky="nsew")
         ctk.CTkLabel(t1, text="TOTAL SCANNED", font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"), text_color=FUTheme.TEXT_MUTED).pack(anchor="w", padx=10, pady=(6, 0))
         ctk.CTkLabel(t1, text=f"{self.total_count} / {self.target_egg_count} Eggs", font=(FUTheme.FONT_FAMILY, 15, "bold"), text_color=FUTheme.TEXT_PRIMARY).pack(anchor="w", padx=10, pady=(0, 6))
 
         # Tile 2: Fertile Embryos
-        t2 = ctk.CTkFrame(grid, fg_color=FUTheme.FERTILE_GREEN_CARD, corner_radius=8, border_width=1, border_color=FUTheme.FERTILE_GREEN_BORDER)
+        t2 = ctk.CTkFrame(grid, fg_color=FUTheme.FERTILE_GREEN_CARD, corner_radius=10, border_width=1, border_color=FUTheme.FERTILE_GREEN_BORDER)
         t2.grid(row=0, column=1, padx=4, pady=4, sticky="nsew")
         ctk.CTkLabel(t2, text="FERTILE (ACCEPT)", font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"), text_color=FUTheme.FERTILE_GREEN_TEXT).pack(anchor="w", padx=10, pady=(6, 0))
         ctk.CTkLabel(t2, text=f"{self.fertile_count} ({pct:.1f}%)", font=(FUTheme.FONT_FAMILY, 15, "bold"), text_color=FUTheme.FERTILE_GREEN_TEXT).pack(anchor="w", padx=10, pady=(0, 6))
 
         # Tile 3: Penoy Salvage
-        t3 = ctk.CTkFrame(grid, fg_color=FUTheme.INFERTILE_AMBER_CARD, corner_radius=8, border_width=1, border_color=FUTheme.INFERTILE_AMBER_BORDER)
+        t3 = ctk.CTkFrame(grid, fg_color=FUTheme.INFERTILE_AMBER_CARD, corner_radius=10, border_width=1, border_color=FUTheme.INFERTILE_AMBER_BORDER)
         t3.grid(row=1, column=0, padx=4, pady=4, sticky="nsew")
         ctk.CTkLabel(t3, text="PENOY SALVAGE YIELD", font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"), text_color=FUTheme.INFERTILE_AMBER_TEXT).pack(anchor="w", padx=10, pady=(6, 0))
         ctk.CTkLabel(t3, text=f"{self.infertile_count} eggs -> ₱{penoy_salvage_val:,.2f}", font=(FUTheme.FONT_FAMILY, 14, "bold"), text_color=FUTheme.INFERTILE_AMBER_TEXT).pack(anchor="w", padx=10, pady=(0, 6))
 
         # Tile 4: Manual review fallback
-        t4 = ctk.CTkFrame(grid, fg_color=FUTheme.PANEL_LIGHT_ALT, corner_radius=8, border_width=1, border_color=FUTheme.BORDER)
+        t4 = ctk.CTkFrame(grid, fg_color=FUTheme.PANEL_LIGHT_ALT, corner_radius=10, border_width=1, border_color=FUTheme.BORDER)
         t4.grid(row=1, column=1, padx=4, pady=4, sticky="nsew")
         ctk.CTkLabel(t4, text="MANUAL REVIEW", font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"), text_color=FUTheme.TEXT_MUTED).pack(anchor="w", padx=10, pady=(6, 0))
         ctk.CTkLabel(t4, text=f"{self.review_count} Eggs", font=(FUTheme.FONT_FAMILY, 15, "bold"), text_color=FUTheme.TEXT_PRIMARY).pack(anchor="w", padx=10, pady=(0, 6))
@@ -1224,7 +1224,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         ctk.CTkButton(
             export_box, text="Export records as CSV", fg_color=FUTheme.PRIMARY_MAROON,
             hover_color=FUTheme.HOVER_MAROON, text_color=FUTheme.TEXT_WHITE, font=(FUTheme.FONT_FAMILY, 13, "bold"),
-            command=export_csv, height=36, corner_radius=8
+            command=export_csv, height=40, corner_radius=10, border_width=0
         ).pack(fill="x", padx=14, pady=(0, 10))
 
         prior_scanned = int(getattr(self, "_batch_prior_scanned", 0) or 0)
@@ -1278,16 +1278,16 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         dialog.protocol("WM_DELETE_WINDOW", resume)
         ctk.CTkButton(
             btn_row, text="Cancel run" if automatic else "Confirm and end session", fg_color=FUTheme.REJECT_RED_BG,
-            hover_color=FUTheme.REJECT_RED_CARD, border_width=1, border_color=FUTheme.REJECT_RED_BORDER,
+            hover_color=FUTheme.REJECT_RED_CARD, border_width=0,
             text_color=FUTheme.REJECT_RED_TEXT, font=(FUTheme.FONT_FAMILY, 13, "bold"),
-            command=confirm_end, height=44, corner_radius=8
+            command=confirm_end, height=44, corner_radius=10
         ).pack(side="left", fill="x", expand=True, padx=(0, 8))
 
         ctk.CTkButton(
             btn_row, text="Keep run" if automatic else "Return to session", fg_color=FUTheme.PANEL_LIGHT_ALT,
-            hover_color=FUTheme.PANEL_ACCENT, border_width=1, border_color=FUTheme.BORDER_CONTROL,
+            hover_color=FUTheme.PANEL_ACCENT, border_width=0,
             text_color=FUTheme.TEXT_PRIMARY, font=(FUTheme.FONT_FAMILY, 13),
-            command=resume, height=44, corner_radius=8, width=140
+            command=resume, height=44, corner_radius=10, width=136
         , text_color_disabled=FUTheme.TEXT_MUTED).pack(side="right")
 
     def stop_or_cancel_session(self, *, discard=False, mark_batch_candled=None):
@@ -1682,7 +1682,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         dialog.grab_set()
         self._center_window(dialog, 680, 440)
 
-        card = ctk.CTkFrame(dialog, fg_color=FUTheme.PANEL_LIGHT, corner_radius=8, border_width=1, border_color=FUTheme.BORDER)
+        card = ctk.CTkFrame(dialog, fg_color=FUTheme.PANEL_LIGHT, corner_radius=12, border_width=1, border_color=FUTheme.BORDER)
         card.pack(fill="both", expand=True, padx=16, pady=16)
 
         ctk.CTkLabel(card, text="Conveyor jam detected",
@@ -1713,13 +1713,13 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
 
         ctk.CTkButton(btn_row, text="Resume sorting", fg_color=FUTheme.PRIMARY_MAROON,
                       hover_color=FUTheme.HOVER_MAROON, text_color=FUTheme.TEXT_WHITE,
-                      font=(FUTheme.FONT_FAMILY, 13, "bold"), command=resume, height=44, corner_radius=8
+                      font=(FUTheme.FONT_FAMILY, 13, "bold"), command=resume, height=44, corner_radius=10, border_width=0
                       ).pack(side="left", fill="x", expand=True, padx=(0, 8))
         ctk.CTkButton(btn_row, text="End Session", fg_color=FUTheme.PANEL_LIGHT_ALT,
-                      hover_color=FUTheme.REJECT_RED_BG, border_width=1, border_color=FUTheme.BORDER_CONTROL,
+                      hover_color=FUTheme.REJECT_RED_BG, border_width=0,
                       text_color=FUTheme.TEXT_PRIMARY, font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION),
                       command=lambda: self._animate_modal_close(dialog, on_close=self.stop_or_cancel_session),
-                      height=44, corner_radius=8, width=130, text_color_disabled=FUTheme.TEXT_MUTED).pack(side="right")
+                      height=44, corner_radius=10, width=120, text_color_disabled=FUTheme.TEXT_MUTED).pack(side="right")
 
     def _update_cycle_hud(self, dot_icon: str, dot_color: str, status_text: str, bg_color: str = None, detail=""):
         dot_color = {FUTheme.PRIMARY_MAROON: FUTheme.BRAND_TEXT,
@@ -2266,7 +2266,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         dialog.grab_set()
         self._center_window(dialog, 720, 320)
 
-        card = ctk.CTkFrame(dialog, fg_color=FUTheme.PANEL_LIGHT, corner_radius=8, border_width=1, border_color=FUTheme.BORDER)
+        card = ctk.CTkFrame(dialog, fg_color=FUTheme.PANEL_LIGHT, corner_radius=12, border_width=1, border_color=FUTheme.BORDER)
         card.pack(fill="both", expand=True, padx=16, pady=16)
         btn_row = ctk.CTkFrame(card, fg_color="transparent")
         btn_row.pack(side="bottom", fill="x", padx=20, pady=20)
@@ -2323,20 +2323,21 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             after_stop()
 
         dialog.protocol("WM_DELETE_WINDOW", keep_working)
-        stay = ctk.CTkButton(btn_row, text="Keep working", width=124, height=44,
+        stay = ctk.CTkButton(btn_row, text="Keep working", width=116, height=44,
             fg_color=FUTheme.PANEL_LIGHT_ALT, hover_color=FUTheme.PANEL_ACCENT,
-            border_width=1, border_color=FUTheme.BORDER_CONTROL, text_color=FUTheme.TEXT_PRIMARY,
+            corner_radius=10, border_width=0, text_color=FUTheme.TEXT_PRIMARY,
             text_color_disabled=FUTheme.TEXT_MUTED, command=keep_working)
         stay.pack(side="left")
         save = ctk.CTkButton(btn_row, text="Save and exit" if has_progress else "Exit OvaLens",
-            width=124, height=44, fg_color=FUTheme.PRIMARY_MAROON, hover_color=FUTheme.HOVER_MAROON,
+            width=120, height=44, fg_color=FUTheme.PRIMARY_MAROON, hover_color=FUTheme.HOVER_MAROON,
+            corner_radius=10, border_width=0,
             text_color=FUTheme.TEXT_WHITE, text_color_disabled=FUTheme.TEXT_MUTED, command=exit_station)
         save.pack(side="right")
         choices = [stay, save]
         if has_progress:
-            discard = ctk.CTkButton(btn_row, text="Discard and exit", width=146, height=44,
+            discard = ctk.CTkButton(btn_row, text="Discard and exit", width=138, height=44,
                 fg_color=FUTheme.REJECT_RED_BG, hover_color=FUTheme.REJECT_RED_CARD,
-                border_width=1, border_color=FUTheme.REJECT_RED_BORDER, text_color=FUTheme.REJECT_RED_TEXT,
+                corner_radius=10, border_width=0, text_color=FUTheme.REJECT_RED_TEXT,
                 text_color_disabled=FUTheme.TEXT_MUTED, command=lambda: exit_station(discard=True))
             discard.pack(side="right", padx=8)
             choices.append(discard)
@@ -2423,9 +2424,9 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         footer = ctk.CTkFrame(dialog, fg_color="transparent")
         footer.pack(side="bottom", fill="x", padx=28, pady=20)
         add_dialog_stop(footer, self)
-        ctk.CTkButton(footer, text="Close guide", height=44,
+        ctk.CTkButton(footer, text="Close guide", width=112, height=44, corner_radius=10, border_width=0,
             command=lambda: self._animate_modal_close(dialog)).pack(side="right")
-        content = ctk.CTkScrollableFrame(dialog, fg_color=FUTheme.PANEL_LIGHT)
+        content = ctk.CTkScrollableFrame(dialog, fg_color=FUTheme.PANEL_LIGHT, corner_radius=12)
         content.pack(fill="both", expand=True, padx=20, pady=8)
         for title, detail in (
             ("1. Set up the run", "Choose registered staff and a saved batch, or create a batch with its actual set date, breed, incubator and original egg count. Check the run quantity. Batch details and scans save locally, including while offline."),
@@ -2599,7 +2600,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         dialog.grab_set()
         self._center_window(dialog, 680, 540)
 
-        card = ctk.CTkFrame(dialog, fg_color=FUTheme.PANEL_LIGHT, corner_radius=8, border_width=1, border_color=FUTheme.BORDER)
+        card = ctk.CTkFrame(dialog, fg_color=FUTheme.PANEL_LIGHT, corner_radius=12, border_width=1, border_color=FUTheme.BORDER)
         card.pack(fill="both", expand=True, padx=16, pady=16)
 
         ctk.CTkLabel(
@@ -2708,18 +2709,19 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
                 err_label.configure(text=str(exc))
 
         ctk.CTkButton(
-            btn_row, text="Decline", width=105, height=40,
-            fg_color="transparent", border_width=1, border_color=FUTheme.REJECT_RED,
-            text_color=FUTheme.REJECT_RED, hover_color=FUTheme.PANEL_ACCENT, command=on_decline
+            btn_row, text="Decline", width=96, height=40,
+            fg_color=FUTheme.REJECT_RED_BG, border_width=0, corner_radius=10,
+            text_color=FUTheme.REJECT_RED_TEXT, hover_color=FUTheme.REJECT_RED_CARD, command=on_decline
         ).pack(side="left")
         ctk.CTkButton(
-            btn_row, text="Later", width=95, height=40,
-            fg_color="transparent", border_width=1, border_color=FUTheme.BORDER_CONTROL,
-            text_color=FUTheme.TEXT_SECONDARY, hover_color=FUTheme.PANEL_ACCENT, command=on_later
+            btn_row, text="Later", width=84, height=40,
+            fg_color=FUTheme.PANEL_LIGHT_ALT, border_width=0, corner_radius=10,
+            text_color=FUTheme.TEXT_PRIMARY, hover_color=FUTheme.PANEL_ACCENT, command=on_later
         ).pack(side="left", padx=(8, 0))
         ctk.CTkButton(
-            btn_row, text="Accept & Apply", height=40,
+            btn_row, text="Accept & Apply", height=44,
             fg_color=FUTheme.PRIMARY_MAROON, hover_color=FUTheme.HOVER_MAROON,
+            corner_radius=10, border_width=0,
             text_color=FUTheme.TEXT_WHITE, command=on_accept
         ).pack(side="right", fill="x", expand=True, padx=(12, 0))
 
@@ -2790,7 +2792,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         dialog.grab_set()
         self._center_window(dialog, 640, 520)
 
-        card = ctk.CTkFrame(dialog, fg_color=FUTheme.PANEL_LIGHT, corner_radius=8, border_width=1, border_color=FUTheme.BORDER)
+        card = ctk.CTkFrame(dialog, fg_color=FUTheme.PANEL_LIGHT, corner_radius=12, border_width=1, border_color=FUTheme.BORDER)
         card.pack(fill="both", expand=True, padx=16, pady=16)
 
         ctk.CTkLabel(
@@ -2865,20 +2867,21 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             self._animate_modal_close(dialog)
 
         decline_btn = ctk.CTkButton(
-            btn_row, text="Decline", width=105, height=40,
-            fg_color="transparent", border_width=1, border_color=FUTheme.REJECT_RED,
-            text_color=FUTheme.REJECT_RED, hover_color=FUTheme.PANEL_ACCENT, command=on_decline
+            btn_row, text="Decline", width=96, height=40,
+            fg_color=FUTheme.REJECT_RED_BG, border_width=0, corner_radius=10,
+            text_color=FUTheme.REJECT_RED_TEXT, hover_color=FUTheme.REJECT_RED_CARD, command=on_decline
         )
         decline_btn.pack(side="left")
         later_btn = ctk.CTkButton(
-            btn_row, text="Ignore / Later", width=115, height=40,
-            fg_color="transparent", border_width=1, border_color=FUTheme.BORDER_CONTROL,
-            text_color=FUTheme.TEXT_SECONDARY, hover_color=FUTheme.PANEL_ACCENT, command=on_later
+            btn_row, text="Ignore / Later", width=112, height=40,
+            fg_color=FUTheme.PANEL_LIGHT_ALT, border_width=0, corner_radius=10,
+            text_color=FUTheme.TEXT_PRIMARY, hover_color=FUTheme.PANEL_ACCENT, command=on_later
         )
         later_btn.pack(side="left", padx=(8, 0))
         accept_btn = ctk.CTkButton(
-            btn_row, text="Accept & Install", height=40,
+            btn_row, text="Accept & Install", height=44,
             fg_color=FUTheme.PRIMARY_MAROON, hover_color=FUTheme.HOVER_MAROON,
+            corner_radius=10, border_width=0,
             text_color=FUTheme.TEXT_WHITE
         )
 
@@ -3051,7 +3054,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
 
         actions = ctk.CTkFrame(dialog, fg_color="transparent")
         actions.pack(side="bottom", fill="x", padx=24, pady=(0, 20))
-        card = ctk.CTkScrollableFrame(dialog, fg_color=FUTheme.PANEL_LIGHT, corner_radius=8, border_width=1, border_color=FUTheme.BORDER)
+        card = ctk.CTkScrollableFrame(dialog, fg_color=FUTheme.PANEL_LIGHT, corner_radius=12, border_width=1, border_color=FUTheme.BORDER)
         card.pack(fill="both", expand=True, padx=16, pady=16)
         # Header with Trophy / Check Icon
         ctk.CTkLabel(
@@ -3075,25 +3078,25 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         penoy_salvage_val = stats['infertile_count'] * 14.00
 
         # Tile 1: Total Processed
-        t1 = ctk.CTkFrame(grid, fg_color=FUTheme.PANEL_LIGHT_ALT, corner_radius=8, border_width=1, border_color=FUTheme.BORDER)
+        t1 = ctk.CTkFrame(grid, fg_color=FUTheme.PANEL_LIGHT_ALT, corner_radius=10, border_width=1, border_color=FUTheme.BORDER)
         t1.grid(row=0, column=0, padx=4, pady=4, sticky="nsew")
         ctk.CTkLabel(t1, text="SCANS RECORDED", font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"), text_color=FUTheme.TEXT_MUTED).pack(anchor="w", padx=10, pady=(6, 0))
         ctk.CTkLabel(t1, text=f"{stats['total_scanned']} scans", font=(FUTheme.FONT_FAMILY, 15, "bold"), text_color=FUTheme.TEXT_PRIMARY).pack(anchor="w", padx=10, pady=(0, 6))
 
         # Tile 2: Fertile Embryos
-        t2 = ctk.CTkFrame(grid, fg_color=FUTheme.FERTILE_GREEN_CARD, corner_radius=8, border_width=1, border_color=FUTheme.FERTILE_GREEN_BORDER)
+        t2 = ctk.CTkFrame(grid, fg_color=FUTheme.FERTILE_GREEN_CARD, corner_radius=10, border_width=1, border_color=FUTheme.FERTILE_GREEN_BORDER)
         t2.grid(row=0, column=1, padx=4, pady=4, sticky="nsew")
         ctk.CTkLabel(t2, text="FERTILE (ACCEPT)", font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"), text_color=FUTheme.FERTILE_GREEN_TEXT).pack(anchor="w", padx=10, pady=(6, 0))
         ctk.CTkLabel(t2, text=f"{stats['fertile_count']} ({pct:.1f}%)", font=(FUTheme.FONT_FAMILY, 15, "bold"), text_color=FUTheme.FERTILE_GREEN_TEXT).pack(anchor="w", padx=10, pady=(0, 6))
 
         # Tile 3: Penoy Salvage
-        t3 = ctk.CTkFrame(grid, fg_color=FUTheme.INFERTILE_AMBER_CARD, corner_radius=8, border_width=1, border_color=FUTheme.INFERTILE_AMBER_BORDER)
+        t3 = ctk.CTkFrame(grid, fg_color=FUTheme.INFERTILE_AMBER_CARD, corner_radius=10, border_width=1, border_color=FUTheme.INFERTILE_AMBER_BORDER)
         t3.grid(row=1, column=0, padx=4, pady=4, sticky="nsew")
         ctk.CTkLabel(t3, text="PENOY SALVAGE YIELD", font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"), text_color=FUTheme.INFERTILE_AMBER_TEXT).pack(anchor="w", padx=10, pady=(6, 0))
         ctk.CTkLabel(t3, text=f"{stats['infertile_count']} eggs -> ₱{penoy_salvage_val:,.2f}", font=(FUTheme.FONT_FAMILY, 14, "bold"), text_color=FUTheme.INFERTILE_AMBER_TEXT).pack(anchor="w", padx=10, pady=(0, 6))
 
         # Tile 4: Manual review fallback
-        t4 = ctk.CTkFrame(grid, fg_color=FUTheme.PANEL_LIGHT_ALT, corner_radius=8, border_width=1, border_color=FUTheme.BORDER)
+        t4 = ctk.CTkFrame(grid, fg_color=FUTheme.PANEL_LIGHT_ALT, corner_radius=10, border_width=1, border_color=FUTheme.BORDER)
         t4.grid(row=1, column=1, padx=4, pady=4, sticky="nsew")
         ctk.CTkLabel(t4, text="MANUAL REVIEW", font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"), text_color=FUTheme.TEXT_MUTED).pack(anchor="w", padx=10, pady=(6, 0))
         ctk.CTkLabel(t4, text=f"{stats['manual_review_count']} Eggs", font=(FUTheme.FONT_FAMILY, 15, "bold"), text_color=FUTheme.TEXT_PRIMARY).pack(anchor="w", padx=10, pady=(0, 6))
@@ -3224,9 +3227,9 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         # Export Button
         ctk.CTkButton(
             actions, text="Export local CSV report", fg_color=FUTheme.PANEL_LIGHT_ALT,
-            hover_color=FUTheme.PANEL_ACCENT, border_width=1, border_color=FUTheme.BORDER_CONTROL,
+            hover_color=FUTheme.PANEL_ACCENT, border_width=0,
             text_color=FUTheme.TEXT_PRIMARY, font=(FUTheme.FONT_FAMILY, 13, "bold"),
-            command=export_csv, height=44, corner_radius=8
+            command=export_csv, height=40, corner_radius=10
         , text_color_disabled=FUTheme.TEXT_MUTED).pack(fill="x", padx=16, pady=(0, 8))
 
         can_redo = self._can_redo_batch(stats)
@@ -3273,14 +3276,14 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             btn_row, text="Set up next batch", fg_color=FUTheme.PRIMARY_MAROON,
             hover_color=FUTheme.HOVER_MAROON, text_color=FUTheme.TEXT_WHITE,
             font=(FUTheme.FONT_FAMILY, 13, "bold"), command=start_next,
-            height=44, corner_radius=8
+            height=44, corner_radius=10, border_width=0
         ).pack(side="left", fill="x", expand=True, padx=(0, 8))
 
         if can_redo:
             ctk.CTkButton(
-                btn_row, text="Redo batch", width=116, height=44, corner_radius=8,
+                btn_row, text="Redo batch", width=112, height=44, corner_radius=10,
                 fg_color=FUTheme.PANEL_LIGHT_ALT, hover_color=FUTheme.PANEL_ACCENT,
-                border_width=1, border_color=FUTheme.BORDER_CONTROL,
+                border_width=0,
                 text_color=FUTheme.TEXT_PRIMARY, text_color_disabled=FUTheme.TEXT_MUTED,
                 font=(FUTheme.FONT_FAMILY, 13), command=redo,
             ).pack(side="left", padx=(0, 8))
@@ -3289,7 +3292,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             btn_row, text="Finish and close", fg_color=FUTheme.FERTILE_GREEN,
             hover_color=FUTheme.FERTILE_GREEN_HOVER, text_color=FUTheme.TEXT_WHITE,
             font=(FUTheme.FONT_FAMILY, 13, "bold"), command=finish_done,
-            height=44, corner_radius=8, width=130
+            height=44, corner_radius=10, border_width=0, width=132
         ).pack(side="right")
 
     @_building_dialog
@@ -3303,7 +3306,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         dialog.grab_set()
         self._center_window(dialog, 960, 760)
 
-        card = ctk.CTkFrame(dialog, fg_color=FUTheme.PANEL_LIGHT, corner_radius=8, border_width=1, border_color=FUTheme.BORDER)
+        card = ctk.CTkFrame(dialog, fg_color=FUTheme.PANEL_LIGHT, corner_radius=12, border_width=1, border_color=FUTheme.BORDER)
         card.pack(fill="both", expand=True, padx=16, pady=16)
 
         # Header Row
@@ -3320,7 +3323,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         current_filter = ["ALL"]
 
         # Batch Selection & Search Bar
-        control_bar = ctk.CTkFrame(card, fg_color=FUTheme.PANEL_LIGHT_ALT, corner_radius=8, border_width=1, border_color=FUTheme.BORDER)
+        control_bar = ctk.CTkFrame(card, fg_color=FUTheme.PANEL_LIGHT_ALT, corner_radius=10, border_width=1, border_color=FUTheme.BORDER)
         control_bar.pack(fill="x", padx=16, pady=(0, 10))
 
         ctk.CTkLabel(
@@ -3375,7 +3378,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         tab_container.pack(side="left")
 
         # Scrollable table container
-        table_container = ctk.CTkScrollableFrame(card, fg_color=FUTheme.PANEL_LIGHT_ALT, corner_radius=8)
+        table_container = ctk.CTkScrollableFrame(card, fg_color=FUTheme.PANEL_LIGHT_ALT, corner_radius=12)
         table_container.pack(fill="both", expand=True, padx=16, pady=(0, 10))
 
         # Status toast for CSV exports
@@ -3510,9 +3513,9 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             current_filter[0] = flt
             for k, btn in tab_btns.items():
                 if k == flt:
-                    btn.configure(fg_color=FUTheme.PRIMARY_MAROON, text_color=FUTheme.TEXT_WHITE)
+                    btn.configure(fg_color=FUTheme.PRIMARY_MAROON, hover_color=FUTheme.HOVER_MAROON, text_color=FUTheme.TEXT_WHITE)
                 else:
-                    btn.configure(fg_color=FUTheme.PANEL_LIGHT_ALT, text_color=FUTheme.TEXT_PRIMARY)
+                    btn.configure(fg_color=FUTheme.PANEL_LIGHT_ALT, hover_color=FUTheme.PANEL_ACCENT, text_color=FUTheme.TEXT_PRIMARY)
             render_table()
 
         def on_batch_change(new_val):
@@ -3533,9 +3536,9 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
                 tab_container, text=label, font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"),
                 fg_color=FUTheme.PRIMARY_MAROON if key == "ALL" else FUTheme.PANEL_LIGHT_ALT,
                 text_color=FUTheme.TEXT_WHITE if key == "ALL" else FUTheme.TEXT_PRIMARY,
-                hover_color=FUTheme.HOVER_MAROON, height=28, corner_radius=6,
-                command=lambda k=key: set_filter(k)
-            , text_color_disabled=FUTheme.TEXT_MUTED, border_color=FUTheme.BORDER_CONTROL, border_width=1)
+                hover_color=FUTheme.HOVER_MAROON if key == "ALL" else FUTheme.PANEL_ACCENT, height=36, corner_radius=10,
+                border_width=0, command=lambda k=key: set_filter(k),
+                text_color_disabled=FUTheme.TEXT_MUTED)
             btn.pack(side="left", padx=(0, 6))
             tab_btns[key] = btn
 
@@ -3557,18 +3560,18 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         ctk.CTkButton(
             b_bar, text="Export current filter (CSV)", fg_color=FUTheme.PRIMARY_MAROON,
             hover_color=FUTheme.HOVER_MAROON, text_color=FUTheme.TEXT_WHITE,
-            font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"), command=export_current, height=36, corner_radius=8
+            font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"), command=export_current, height=44, corner_radius=10, border_width=0
         ).pack(side="left", fill="x", expand=True, padx=(0, 6))
 
         ctk.CTkButton(
             b_bar, text="Export selected batch (CSV)", fg_color=FUTheme.PANEL_LIGHT_ALT,
-            hover_color=FUTheme.PANEL_ACCENT, border_width=1, border_color=FUTheme.BORDER_CONTROL,
+            hover_color=FUTheme.PANEL_ACCENT, border_width=0,
             text_color=FUTheme.TEXT_PRIMARY, font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"),
-            command=export_all, height=36, corner_radius=8
+            command=export_all, height=44, corner_radius=10
         , text_color_disabled=FUTheme.TEXT_MUTED).pack(side="left", fill="x", expand=True, padx=(0, 6))
 
         ctk.CTkButton(
             b_bar, text="Close", fg_color=FUTheme.PANEL_LIGHT_ALT, hover_color=FUTheme.PANEL_ACCENT,
             text_color=FUTheme.TEXT_SECONDARY, font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION),
-            command=lambda: self._animate_modal_close(dialog), height=36, corner_radius=8, width=80
-        , text_color_disabled=FUTheme.TEXT_MUTED, border_color=FUTheme.BORDER_CONTROL, border_width=1).pack(side="right")
+            command=lambda: self._animate_modal_close(dialog), height=44, corner_radius=10, width=84
+        , text_color_disabled=FUTheme.TEXT_MUTED, border_width=0).pack(side="right")

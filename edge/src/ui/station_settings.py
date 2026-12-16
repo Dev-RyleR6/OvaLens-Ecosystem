@@ -37,12 +37,12 @@ class StationSettingsWindow(ctk.CTkToplevel):
         ctk.CTkLabel(appearance_row, text="Appearance", text_color=FUTheme.TEXT_PRIMARY).pack(side="left")
         self.appearance = appearance_picker(appearance_row, app)
         self.appearance.pack(side="right")
-        workspace = ctk.CTkFrame(self, fg_color=FUTheme.PANEL_LIGHT, corner_radius=8,
+        workspace = ctk.CTkFrame(self, fg_color=FUTheme.PANEL_LIGHT, corner_radius=12,
                                  border_width=1, border_color=FUTheme.BORDER)
         workspace.pack(fill="both", expand=True, padx=20, pady=12)
         workspace.grid_columnconfigure(1, weight=1)
         workspace.grid_rowconfigure(0, weight=1)
-        navigation = ctk.CTkFrame(workspace, width=164, fg_color=FUTheme.PANEL_LIGHT_ALT, corner_radius=0)
+        navigation = ctk.CTkFrame(workspace, width=156, fg_color=FUTheme.PANEL_LIGHT_ALT, corner_radius=0)
         navigation.grid(row=0, column=0, sticky="ns", padx=1, pady=1)
         navigation.grid_propagate(False)
         navigation.grid_columnconfigure(0, weight=1)
@@ -54,11 +54,12 @@ class StationSettingsWindow(ctk.CTkToplevel):
         for index, name in enumerate(("Connections", "Camera", "Detection", "Calibration", "Maintenance", "Developer")):
             frame = ctk.CTkFrame(content, fg_color="transparent")
             self.sections[name] = frame
-            button = ctk.CTkButton(navigation, text=name, anchor="w", height=40, width=144,
+            button = ctk.CTkButton(navigation, text=name, anchor="w", height=36, width=136,
                 font=(FUTheme.FONT_FAMILY, 13), fg_color="transparent",
                 text_color=FUTheme.TEXT_SECONDARY, hover_color=FUTheme.PANEL_ACCENT,
+                corner_radius=10, border_width=0,
                 command=lambda name=name: self._show_section(name))
-            button.grid(row=index, column=0, sticky="ew", padx=8, pady=(12 if index == 0 else 2, 2))
+            button.grid(row=index, column=0, sticky="ew", padx=10, pady=(12 if index == 0 else 3, 3))
             self.section_buttons[name] = button
             enable_button_keyboard(button)
         recovery = getattr(self.station, "recovery", None)
@@ -105,7 +106,7 @@ class StationSettingsWindow(ctk.CTkToplevel):
         self.camera_picker = SelectField(
             camera,
             values=["Detect cameras first"],
-            height=34,
+            height=36,
             font=(FUTheme.FONT_FAMILY, 13),
             command=self._select_detected_camera,
         )
@@ -130,7 +131,7 @@ class StationSettingsWindow(ctk.CTkToplevel):
         ctk.CTkCheckBox(camera, font=(FUTheme.FONT_FAMILY, 14), text="Confirm camera device identity", variable=self.confirm_camera).pack(anchor="w", padx=8, pady=6)
         self._heading(camera, "Driver readback")
         self.report = ctk.CTkTextbox(camera, height=150, font=(FUTheme.FONT_FAMILY, 13),
-            fg_color=FUTheme.BG_LIGHT, text_color=FUTheme.TEXT_SECONDARY)
+            fg_color=FUTheme.BG_LIGHT, text_color=FUTheme.TEXT_SECONDARY, corner_radius=10)
         self.report.pack(fill="x", padx=8, pady=(8, 12))
         self.report.insert("1.0", "No camera property report yet. Apply settings to start idle preview and inspect readback.")
         self.report.configure(state="disabled")
@@ -222,12 +223,13 @@ class StationSettingsWindow(ctk.CTkToplevel):
                                ("Load saved", self._restore)):
             self._button(actions, label, command, side="left")
         self.stop_button = ctk.CTkButton(actions, text="STOP", fg_color=FUTheme.REJECT_RED,
-            hover_color=FUTheme.REJECT_RED_HOVER, command=self.station.halt, width=75, height=44)
+            hover_color=FUTheme.REJECT_RED_HOVER, command=self.station.halt, width=76, height=44,
+            corner_radius=10, border_width=0)
         self.stop_button.pack(side="right", padx=4)
         enable_button_keyboard(self.stop_button)
-        self.done_button = ctk.CTkButton(actions, text="Done", width=72, height=40,
+        self.done_button = ctk.CTkButton(actions, text="Done", width=72, height=36,
             fg_color=FUTheme.PANEL_LIGHT_ALT, hover_color=FUTheme.PANEL_ACCENT,
-            text_color=FUTheme.TEXT_PRIMARY, border_width=1, border_color=FUTheme.BORDER_CONTROL,
+            text_color=FUTheme.TEXT_PRIMARY, corner_radius=10, border_width=0,
             command=self._close)
         self.done_button.pack(side="right", padx=4)
         enable_button_keyboard(self.done_button)
@@ -291,15 +293,15 @@ class StationSettingsWindow(ctk.CTkToplevel):
 
     def _button(self, parent, label, command, side=None):
         primary = label == "Apply for this run"
-        button = ctk.CTkButton(parent, text=label, command=command, height=44 if primary else 40,
-                              width=max(100, len(label) * 7 + 20),
-                              font=(FUTheme.FONT_FAMILY, 14, "bold"),
+        button = ctk.CTkButton(parent, text=label, command=command, height=44 if primary else 36,
+                              width=max(92, len(label) * 7 + 16),
+                              font=(FUTheme.FONT_FAMILY, 13, "bold" if primary else "normal"),
                               fg_color=FUTheme.PRIMARY_MAROON if primary else FUTheme.PANEL_LIGHT_ALT,
                               hover_color=FUTheme.HOVER_MAROON if primary else FUTheme.PANEL_ACCENT,
-                              border_width=1, border_color=FUTheme.BORDER_CONTROL,
+                              corner_radius=10, border_width=0,
                               text_color=FUTheme.TEXT_WHITE if primary else FUTheme.TEXT_PRIMARY,
                               text_color_disabled=FUTheme.TEXT_DISABLED_ON_ACCENT if primary else FUTheme.TEXT_MUTED)
-        button.pack(side=side or "top", anchor="w", padx=6, pady=4)
+        button.pack(side=side or "top", anchor="w", padx=5, pady=4)
         enable_button_keyboard(button)
         self.buttons.append(button)
         return button

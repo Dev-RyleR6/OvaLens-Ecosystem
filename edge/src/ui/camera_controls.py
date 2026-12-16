@@ -147,9 +147,10 @@ class CameraControlsPanel(ctk.CTkFrame):
         self.lift()
 
     def _slider(self, group, row, name):
-        button = ctk.CTkButton(row, text="Range", width=52, height=30,
+        button = ctk.CTkButton(row, text="Range", width=54, height=36,
             fg_color=FUTheme.PANEL_LIGHT_ALT, hover_color=FUTheme.PANEL_ACCENT, text_color=FUTheme.TEXT_PRIMARY,
-            command=lambda: self._toggle_range(name), text_color_disabled=FUTheme.TEXT_MUTED, border_color=FUTheme.BORDER_CONTROL, border_width=1)
+            corner_radius=8, border_width=0,
+            command=lambda: self._toggle_range(name), text_color_disabled=FUTheme.TEXT_MUTED)
         button.pack(side="right", padx=4)
         slider = ctk.CTkSlider(group, from_=0, to=255, number_of_steps=255,
             progress_color=FUTheme.BRAND_TEXT, button_color=FUTheme.TEXT_PRIMARY,
@@ -162,8 +163,9 @@ class CameraControlsPanel(ctk.CTkFrame):
             field = ctk.CTkEntry(editor, width=75, height=30)
             field.pack(side="left", padx=(0, 5))
             fields.append(field)
-        set_button = ctk.CTkButton(editor, text="Set", width=48, height=30,
-            fg_color=FUTheme.PANEL_LIGHT_ALT, text_color=FUTheme.TEXT_PRIMARY, command=lambda: self._set_range(name), text_color_disabled=FUTheme.TEXT_MUTED, border_color=FUTheme.BORDER_CONTROL, border_width=1)
+        set_button = ctk.CTkButton(editor, text="Set", width=48, height=36,
+            fg_color=FUTheme.PANEL_LIGHT_ALT, hover_color=FUTheme.PANEL_ACCENT, text_color=FUTheme.TEXT_PRIMARY,
+            corner_radius=8, border_width=0, command=lambda: self._set_range(name), text_color_disabled=FUTheme.TEXT_MUTED)
         set_button.pack(side="left")
         self.sliders[name] = slider
         self.range_fields[name] = (editor, *fields)
@@ -315,8 +317,9 @@ class CameraControlsPanel(ctk.CTkFrame):
             font=(FUTheme.FONT_FAMILY, 13), command=self._alignment_states,
             fg_color=FUTheme.PRIMARY_MAROON, hover_color=FUTheme.HOVER_MAROON)
         check.pack(fill="x", pady=(6, 10))
-        self.connect_alignment = ctk.CTkButton(body, text="Connect for alignment", height=36,
+        self.connect_alignment = ctk.CTkButton(body, text="Connect for alignment", height=44,
             fg_color=FUTheme.PRIMARY_MAROON, hover_color=FUTheme.HOVER_MAROON,
+            corner_radius=10, border_width=0,
             command=self._prepare_alignment)
         self.connect_alignment.pack(fill="x", pady=4)
         row = ctk.CTkFrame(body, fg_color="transparent")
@@ -330,9 +333,10 @@ class CameraControlsPanel(ctk.CTkFrame):
         jogs.grid_columnconfigure((0, 1), weight=1)
         self.jog_buttons = []
         for col, (label, direction) in enumerate((("Backward", -1), ("Forward", 1))):
-            button = ctk.CTkButton(jogs, text=label, width=140, height=38,
+            button = ctk.CTkButton(jogs, text=label, width=136, height=36,
                 fg_color=FUTheme.PANEL_LIGHT_ALT, hover_color=FUTheme.PANEL_ACCENT, text_color=FUTheme.TEXT_PRIMARY,
-                command=lambda direction=direction: self._jog(direction), text_color_disabled=FUTheme.TEXT_MUTED, border_color=FUTheme.BORDER_CONTROL, border_width=1)
+                corner_radius=10, border_width=0,
+                command=lambda direction=direction: self._jog(direction), text_color_disabled=FUTheme.TEXT_MUTED)
             button.grid(row=0, column=col, sticky="ew", padx=3)
             self.jog_buttons.append(button)
         ctk.CTkLabel(body, text="Connect opens the saved COM ports, acknowledges startup/STOP faults, holds the conveyor and turns the lamp on. Each click makes one slow move, then holds again. The IR sensor can stop it early. Done turns the lamp off; re-inspect before sorting. STOP [R] cancels movement.",

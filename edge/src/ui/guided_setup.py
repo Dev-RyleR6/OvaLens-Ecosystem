@@ -62,7 +62,7 @@ class GuidedSetupFlow:
         self._center_window(dialog, 680, height)
         actions = ctk.CTkFrame(dialog, fg_color="transparent")
         actions.pack(side="bottom", fill="x", padx=40, pady=(12, 24))
-        body = ctk.CTkScrollableFrame(dialog, fg_color=T.PANEL_LIGHT)
+        body = ctk.CTkScrollableFrame(dialog, fg_color=T.PANEL_LIGHT, corner_radius=12)
         body.pack(fill="both", expand=True, padx=20, pady=20)
         ctk.CTkLabel(body, text="Inspect the empty station", font=(T.FONT_FAMILY, 20, "bold"),
                      text_color=T.TEXT_PRIMARY).pack(anchor="w", padx=20, pady=(20, 8))
@@ -110,11 +110,12 @@ class GuidedSetupFlow:
             if self._require_batch_override_if_needed(dialog, proceed_prepare):
                 return
             proceed_prepare()
-        cancel_button = ctk.CTkButton(actions, text="Cancel", height=44, fg_color=T.PANEL_LIGHT_ALT,
-                                     text_color=T.TEXT_PRIMARY, command=cancel, text_color_disabled=T.TEXT_MUTED, border_color=T.BORDER_CONTROL, border_width=1)
+        cancel_button = ctk.CTkButton(actions, text="Cancel", width=96, height=44, fg_color=T.PANEL_LIGHT_ALT,
+                                     hover_color=T.PANEL_ACCENT, corner_radius=10, border_width=0,
+                                     text_color=T.TEXT_PRIMARY, command=cancel, text_color_disabled=T.TEXT_MUTED)
         cancel_button.pack(side="left")
-        button = ctk.CTkButton(actions, text="Prepare station", height=44, fg_color=T.PRIMARY_MAROON,
-                              hover_color=T.HOVER_MAROON, command=confirm)
+        button = ctk.CTkButton(actions, text="Prepare station", width=144, height=44, fg_color=T.PRIMARY_MAROON,
+                              hover_color=T.HOVER_MAROON, corner_radius=10, border_width=0, command=confirm)
         button.pack(side="right")
         dialog.inspected, dialog.confirm_button, dialog.notice = inspected, button, notice
         dialog.cancel_button = cancel_button
@@ -140,7 +141,7 @@ class GuidedSetupFlow:
         prompt.grab_set()
         self._center_window(prompt, 540, 320)
 
-        card = ctk.CTkFrame(prompt, fg_color=T.PANEL_LIGHT, corner_radius=8, border_width=1, border_color=T.BORDER)
+        card = ctk.CTkFrame(prompt, fg_color=T.PANEL_LIGHT, corner_radius=12, border_width=1, border_color=T.BORDER)
         card.pack(fill="both", expand=True, padx=16, pady=16)
         ctk.CTkLabel(
             card, text="Current batch is overdue or already done",
@@ -185,14 +186,15 @@ class GuidedSetupFlow:
 
         prompt.protocol("WM_DELETE_WINDOW", change_batch)
         prompt.cancel_button = ctk.CTkButton(
-            actions, text="Choose another batch", height=42, fg_color=T.PANEL_LIGHT_ALT,
-            hover_color=T.PANEL_ACCENT, border_width=1, border_color=T.BORDER_CONTROL,
+            actions, text="Choose another batch", height=40, fg_color=T.PANEL_LIGHT_ALT,
+            hover_color=T.PANEL_ACCENT, corner_radius=10, border_width=0,
             text_color=T.TEXT_PRIMARY, command=change_batch,
         )
         prompt.cancel_button.pack(side="left")
         prompt.override_button = ctk.CTkButton(
-            actions, text="Force use batch (Override)", height=42, fg_color=T.PRIMARY_MAROON,
-            hover_color=T.HOVER_MAROON, text_color=T.TEXT_WHITE, font=(T.FONT_FAMILY, 13, "bold"),
+            actions, text="Force use batch (Override)", height=44, fg_color=T.PRIMARY_MAROON,
+            hover_color=T.HOVER_MAROON, corner_radius=10, border_width=0,
+            text_color=T.TEXT_WHITE, font=(T.FONT_FAMILY, 13, "bold"),
             command=force_override,
         )
         prompt.override_button.pack(side="right")
