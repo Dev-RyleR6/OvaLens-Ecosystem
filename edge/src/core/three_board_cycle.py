@@ -324,7 +324,8 @@ class ThreeBoardCycle(SortingCycle):
             holder.final_class = result["final_class"]
             action = "MANUAL_REVIEW" if manual else "ACCEPT" if holder.final_class == "FERTILE" else "REJECT"
             self._state("SAVING", holder=holder.number)
-            self.db.record_scan(holder.scan_id, self.session_id, self.batch_id, self.count + 1,
+            seq_arg = None if getattr(self.db, "BATCH_CONTINUOUS_SEQ", False) else self.count + 1
+            self.db.record_scan(holder.scan_id, self.session_id, self.batch_id, seq_arg,
                 holder.final_class, result["confidence"], int(result.get("inference_ms", 0)), action,
                 finite_evidence(result.get("detections", [])), image_path=self.pending_capture.get("image_path"),
                 evidence={"settings": self.settings.snapshot(), "holder": holder.number,

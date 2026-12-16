@@ -1725,7 +1725,8 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             self.scan_sequence = self.total_count = self.fertile_count = self.infertile_count = self.review_count = 0
         session_id = self.current_session_id or str(uuid.uuid4())
         self.current_session_id = session_id
-        batch_id, sequence = self.current_batch_id, self.scan_sequence + 1
+        batch_id = self.current_batch_id
+        seq_arg = None if getattr(self.db, "BATCH_CONTINUOUS_SEQ", False) else (self.scan_sequence + 1)
         device_id, stage, operator = self.device_id, self.current_stage, self.operator_name
         operator_id = getattr(self, "operator_id", None)
         scan_id = str(uuid.uuid4())
@@ -1746,14 +1747,15 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             if generation != self._operation_generation:
                 return None
             image_path = self.db.save_scan_image(scan_id, image) if image is not None else None
-            return self.db.record_scan(scan_id, session_id, batch_id, sequence,
+            return self.db.record_scan(scan_id, session_id, batch_id, seq_arg,
                                        final_cls, conf, latency, action, result["detections"], image_path=image_path)
 
         def saved(record):
             if generation != self._operation_generation or record is None:
                 return
             self._scan_busy = False
-            self.scan_sequence = sequence
+            assigned_seq = int(record.get("sequence_number") or (self.scan_sequence + 1))
+            self.scan_sequence = assigned_seq
             self.is_session_active = True
             self._session_start_time = self._session_start_time or time.time()
             self.total_count += 1
@@ -1768,7 +1770,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             self._set_session_active_state(True)
             self._update_counters_ui()
             self._update_result_banner(final_cls, conf, action, latency)
-            self._log(f"#{sequence:03d} | {final_cls} | {conf:.1%} | {action} | saved locally; not physically routed")
+            self._log(f"#{assigned_seq:03d} | {final_cls} | {conf:.1%} | {action} | saved locally; not physically routed")
             self._set_operation_state(OperatorState.REVIEW if action == "MANUAL_REVIEW" else OperatorState.READY,
                                       "SCAN SAVED - MANUAL REVIEW REQUIRED" if action == "MANUAL_REVIEW" else "SCAN SAVED - READY FOR NEXT DIAGNOSTIC")
             if self.total_count >= self.target_egg_count:

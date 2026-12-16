@@ -18,6 +18,7 @@ from typing import Optional, List, Dict, Any
 
 
 class LocalDatabaseManager:
+    BATCH_CONTINUOUS_SEQ = True
     _locks_guard = threading.Lock()
     _file_locks = {}
 
@@ -196,6 +197,33 @@ class LocalDatabaseManager:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_scans_session ON local_scans(session_id);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_scans_batch_seq ON local_scans(batch_id, sequence_number);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_scans_batch_class ON local_scans(batch_id, final_class, sequence_number);")
+            # Normalize any legacy intra-session duplicate sequence numbers before enforcing uniqueness.
+            dups = conn.execute("""
+                SELECT l1.scan_id, l1.session_id
+                FROM local_scans l1
+                WHERE EXISTS (
+                    SELECT 1 FROM local_scans l2
+                    WHERE l2.session_id = l1.session_id
+                      AND l2.sequence_number = l1.sequence_number
+                      AND (l2.scanned_at < l1.scanned_at OR (l2.scanned_at = l1.scanned_at AND l2.rowid < l1.rowid))
+                )
+                ORDER BY l1.session_id, l1.scanned_at, l1.rowid;
+            """).fetchall()
+            if dups:
+                max_by_sess = {}
+                for row in dups:
+                    sid = row["session_id"]
+                    if sid not in max_by_sess:
+                        max_by_sess[sid] = int(conn.execute(
+                            "SELECT COALESCE(MAX(sequence_number), 0) FROM local_scans WHERE session_id = ?;",
+                            (sid,),
+                        ).fetchone()[0] or 0)
+                    max_by_sess[sid] += 1
+                    conn.execute(
+                        "UPDATE local_scans SET sequence_number = ? WHERE scan_id = ?;",
+                        (max_by_sess[sid], row["scan_id"]),
+                    )
+            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_local_scans_session_seq ON local_scans(session_id, sequence_number);")
             self._migrate_legacy_contract(conn)
             conn.commit()
 
@@ -624,7 +652,21 @@ class LocalDatabaseManager:
                 os.unlink(temporary)
         return target
 
-    def record_scan(self, scan_id: str, session_id: str, batch_id: str, sequence_number: int,
+    def next_batch_sequence(self, batch_id: str) -> int:
+        """Compute the next continuous scan sequence number across all local and known backend scans for a batch."""
+        with self._get_connection() as conn:
+            local_max = int(conn.execute(
+                "SELECT COALESCE(MAX(sequence_number), 0) FROM local_scans WHERE batch_id = ?;",
+                (batch_id,),
+            ).fetchone()[0] or 0)
+            batch_row = conn.execute(
+                "SELECT COALESCE(remote_total_scanned, 0) FROM local_batches WHERE batch_id = ?;",
+                (batch_id,),
+            ).fetchone()
+            remote_floor = int(batch_row[0] or 0) if batch_row else 0
+            return max(local_max, remote_floor) + 1
+
+    def record_scan(self, scan_id: str, session_id: str, batch_id: str, sequence_number: Optional[int],
                     final_class: str, confidence: float, inference_ms: int, routing_action: str,
                     detections: list, image_path: Optional[str] = None,
                     evidence: Optional[dict] = None) -> Dict[str, Any]:
@@ -640,7 +682,9 @@ class LocalDatabaseManager:
         # stopped evidence before this durable write. Diagnostics still use 75%.
         if confidence < 0.70 and routing_action != "MANUAL_REVIEW":
             raise ValueError("Low confidence requires MANUAL_REVIEW.")
-        if type(sequence_number) is not int or sequence_number < 1 or type(inference_ms) is not int or inference_ms < 0:
+        if sequence_number is not None and (type(sequence_number) is not int or sequence_number < 1):
+            raise ValueError("Sequence and latency must be nonnegative integers (sequence >= 1).")
+        if type(inference_ms) is not int or inference_ms < 0:
             raise ValueError("Sequence and latency must be nonnegative integers (sequence >= 1).")
         scanned_at = datetime.now(timezone.utc).isoformat()
         det_json = json.dumps(detections)
@@ -651,6 +695,17 @@ class LocalDatabaseManager:
                                    (session_id,)).fetchone()
             if session is None or session["batch_id"] != batch_id or session["ended_at"]:
                 raise ValueError("Scan requires an open session with the same batch ID.")
+            if sequence_number is None:
+                local_max = int(conn.execute(
+                    "SELECT COALESCE(MAX(sequence_number), 0) FROM local_scans WHERE batch_id = ?;",
+                    (batch_id,),
+                ).fetchone()[0] or 0)
+                batch_row = conn.execute(
+                    "SELECT COALESCE(remote_total_scanned, 0) FROM local_batches WHERE batch_id = ?;",
+                    (batch_id,),
+                ).fetchone()
+                remote_floor = int(batch_row[0] or 0) if batch_row else 0
+                sequence_number = max(local_max, remote_floor) + 1
             conn.execute("""
                 INSERT INTO local_scans (
                     scan_id, session_id, batch_id, sequence_number,

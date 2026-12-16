@@ -346,3 +346,46 @@ def test_edge_telemetry_server_and_heartbeat_payload(tmp_path):
         assert active_tel["active_batch_code"] == "BATCH-TEL-01"
     finally:
         server.stop()
+
+
+def test_batch_continuous_scan_sequence_and_session_lock(tmp_path):
+    """Sequence numbers continue per batch across sessions and reject intra-session duplicates."""
+    import sqlite3
+    from src.core.batches import new_batch_record
+
+    db = LocalDatabaseManager(db_path=str(tmp_path / "edge_seq_lock.db"))
+    op_id = str(uuid.uuid4())
+    db.cache_operators([{"user_id": op_id, "full_name": "Tester", "role": "OPERATOR"}])
+    batch = new_batch_record("KAYUMANGGI", "INC-1", 50, "2026-11-10", batch_code="BATCH-SEQ-01")
+    batch_id = batch["batch_id"]
+    db.save_local_batch(batch, "TEST-RIG-01", "Tester", op_id)
+
+    session_1 = str(uuid.uuid4())
+    db.create_session(session_1, batch_id, "TEST-RIG-01", "DAY_10", "Tester", op_id, defer_sync=True)
+    rec_1 = db.record_scan(str(uuid.uuid4()), session_1, batch_id, None, "FERTILE", 0.95, 12, "ACCEPT", [])
+    rec_2 = db.record_scan(str(uuid.uuid4()), session_1, batch_id, None, "INFERTILE", 0.91, 14, "REJECT", [])
+    assert rec_1["sequence_number"] == 1
+    assert rec_2["sequence_number"] == 2
+
+    # Simulate batch synced + remote backend telemetry reporting 5 scans already uploaded
+    db.mark_batch_attempt(batch_id, synced=True)
+    db.cache_batches([{
+        "batch_id": batch_id,
+        "batch_code": "BATCH-SEQ-01",
+        "breed": "KAYUMANGGI",
+        "incubator_id": "INC-1",
+        "initial_egg_count": 50,
+        "set_date": "2026-11-10T00:00:00Z",
+        "total_scanned": 5,
+    }])
+    assert db.next_batch_sequence(batch_id) == 6
+
+    session_2 = str(uuid.uuid4())
+    db.create_session(session_2, batch_id, "TEST-RIG-01", "DAY_10", "Tester", op_id, defer_sync=True)
+    rec_3 = db.record_scan(str(uuid.uuid4()), session_2, batch_id, None, "FERTILE", 0.96, 11, "ACCEPT", [])
+    assert rec_3["sequence_number"] == 6
+
+    # Explicit duplicate (session_id, sequence_number) is blocked by uq_local_scans_session_seq
+    with pytest.raises(sqlite3.IntegrityError):
+        db.record_scan(str(uuid.uuid4()), session_2, batch_id, 6, "FERTILE", 0.92, 13, "ACCEPT", [])
+
