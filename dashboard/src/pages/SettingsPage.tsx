@@ -649,7 +649,7 @@ export const SettingsPage: React.FC = () => {
           <section aria-labelledby="facility-sorter-heading" className="fu-card p-5 sm:p-6">
             <header className="mb-5 space-y-1 border-b border-border pb-4">
               <h2 id="facility-sorter-heading" className="section-heading">AI Vision Baseline Parameters</h2>
-              <p className="max-w-prose text-sm text-muted-foreground">Facility-wide minimum confidence cutoff. Station-specific stepper timing and servo angles are calibrated per sorter in Sorter devices.</p>
+              <p className="max-w-prose text-sm text-muted-foreground">Facility-wide minimum confidence cutoff. Station-specific stepper timing and servo angles are calibrated per sorter in Device configuration.</p>
             </header>
             <div className="max-w-md">
               <div className="space-y-1.5">

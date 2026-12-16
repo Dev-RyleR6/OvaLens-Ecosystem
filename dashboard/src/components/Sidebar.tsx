@@ -52,7 +52,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
     { to: '/batches', label: 'Incubation batches', icon: Layers },
     { to: '/scans', label: 'Candling scans', icon: ScanLine },
     { to: '/analytics', label: 'Analytics', icon: ChartNoAxesCombined },
-    { to: '/devices', label: 'Sorter devices', icon: Cpu },
+    { to: '/devices', label: 'Device configuration', icon: Cpu },
     ...(user?.role === 'ADMIN' || user?.role === 'MANAGER' ? [{ to: '/logs', label: 'Audit logs', icon: FileText }] : []),
     ...(user?.role === 'ADMIN' ? [{ to: '/users', label: 'Users & access', icon: Users }] : []),
     { to: user?.role === 'OPERATOR' ? '/settings?tab=account' : '/settings', label: user?.role === 'OPERATOR' ? 'My account' : 'Settings', icon: Settings },

@@ -645,7 +645,7 @@ export function DevicesPage() {
           <section className="sorter-section" aria-labelledby="sorter-management-title">
             <div className="sorter-section-bar">
               <div>
-                <h3 id="sorter-management-title">Station configuration &amp; management</h3>
+                <h3 id="sorter-management-title">Device management &amp; identity</h3>
                 <p className="sorter-muted">Edit display name (preserved across edge reconnects) or remove decommissioned stations without session history.</p>
               </div>
               {isAdmin && (
@@ -949,8 +949,8 @@ export function DevicesPage() {
     <div className="sorter-devices" aria-busy={isRefreshing}>
       <header className="page-header">
         <div>
-          <h1>Sorter devices</h1>
-          <p className="page-description">Live edge station status, camera inspection, controller telemetry, and conveyor timing records.</p>
+          <h1>Device configuration</h1>
+          <p className="page-description">Live edge station status, device management, camera inspection, controller telemetry, and conveyor timing records.</p>
         </div>
         <div className="page-actions">
           <button type="button" className="secondary-action" onClick={() => void fetchDevices()} disabled={isRefreshing}>
