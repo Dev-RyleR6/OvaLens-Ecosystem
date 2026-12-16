@@ -20,6 +20,7 @@ import {
   NotificationFeedResponse,
   EdgeCalibrationPatch,
   HatcherySettings,
+  ModelRelease,
 } from '../types';
 
 const api = axios.create({
@@ -205,6 +206,28 @@ export const apiClient = {
 
   deleteDevice: async (deviceId: string): Promise<void> => {
     await api.delete(`/devices/${deviceId}`);
+  },
+
+  // Vision Model Releases & Edge Push
+  getModelReleases: async (): Promise<ModelRelease[]> => {
+    const res = await api.get<ModelRelease[]>('/models');
+    return res.data;
+  },
+
+  uploadModelRelease: async (formData: FormData): Promise<ModelRelease> => {
+    const res = await api.post<ModelRelease>('/models/upload', formData, {
+      timeout: 120000,
+    });
+    return res.data;
+  },
+
+  pushModelToDevice: async (releaseId: string, deviceId: string): Promise<Device> => {
+    const res = await api.post<Device>(`/models/${encodeURIComponent(releaseId)}/push/${encodeURIComponent(deviceId)}`);
+    return res.data;
+  },
+
+  deleteModelRelease: async (releaseId: string): Promise<void> => {
+    await api.delete(`/models/${encodeURIComponent(releaseId)}`);
   },
 
   // User Management

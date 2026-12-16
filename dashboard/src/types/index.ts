@@ -365,6 +365,55 @@ export interface CalibrationSyncState {
   applied_calibration?: Record<string, any> | null;
 }
 
+export interface ModelMetrics {
+  map50?: number;
+  map50_95?: number;
+  precision?: number;
+  recall?: number;
+  f1?: number;
+  epochs?: number;
+  dataset_summary?: string;
+  benchmark_ms?: number;
+}
+
+export interface ModelRelease {
+  release_id: string;
+  version_tag: string;
+  original_filename: string;
+  stored_filename: string;
+  source_format: 'ONNX' | 'PT_EXPORTED' | string;
+  sha256: string;
+  file_size_bytes: number;
+  input_shape: string;
+  precision: string;
+  class_names: Record<string, string>;
+  metrics: ModelMetrics;
+  notes?: string | null;
+  uploaded_by?: string | null;
+  created_at: string;
+}
+
+export interface ModelSyncState {
+  revision: number;
+  status: 'PENDING' | 'ACCEPTED' | 'DECLINED';
+  release_id: string;
+  version_tag: string;
+  original_filename?: string;
+  source_format?: string;
+  sha256?: string;
+  file_size_bytes?: number;
+  precision?: string;
+  input_shape?: string;
+  metrics?: ModelMetrics;
+  notes?: string | null;
+  download_path?: string;
+  requested_by?: string | null;
+  requested_at?: string | null;
+  responded_by?: string | null;
+  responded_at?: string | null;
+  response_reason?: string | null;
+}
+
 export interface Device {
   device_id: string;
   device_name: string;
@@ -379,6 +428,7 @@ export interface Device {
   edge_url?: string;
   telemetry?: DeviceTelemetry;
   calibration_sync?: CalibrationSyncState | null;
+  model_sync?: ModelSyncState | null;
   created_at: string;
 }
 
