@@ -80,6 +80,8 @@ class BatchResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     total_scanned: Optional[int] = None
+    session_count: Optional[int] = None
+    max_set_number: Optional[int] = None
 
 
 class BatchSummaryResponse(BaseModel):
@@ -124,6 +126,7 @@ class SessionSummaryItem(BaseModel):
 
     session_id: UUID
     stage: str
+    set_number: int = 1
     operator_name: str
     operator_id: Optional[UUID] = None
     started_at: datetime

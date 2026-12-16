@@ -43,6 +43,10 @@ class EggScanModel(Base):
     session = relationship("CandlingSessionModel", back_populates="scans", foreign_keys="[EggScanModel.session_id]")
     batch = relationship("BatchModel", back_populates="scans", foreign_keys="[EggScanModel.batch_id]")
 
+    @property
+    def set_number(self):
+        return self.session.set_number if self.session is not None else None
+
     __table_args__ = (
         ForeignKeyConstraint(
             ["session_id", "batch_id"],

@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.batch import DuckBreed, BatchStatus, BatchModel
 from app.models.scan import EggScanModel
+from app.models.session import CandlingSessionModel
 from app.models.user import UserModel
 from app.models.audit import AuditLogModel
 from app.schemas.batch import (
@@ -43,18 +44,34 @@ def list_active_batches(
     batches = db.query(BatchModel).filter(or_(*filters)).all()
     if not batches:
         return []
+    batch_id_list = [b.batch_id for b in batches]
     counts = {
         batch_id: int(count or 0)
         for batch_id, count in db.query(
             EggScanModel.batch_id,
             func.count(EggScanModel.scan_id),
         )
-        .filter(EggScanModel.batch_id.in_([b.batch_id for b in batches]))
+        .filter(EggScanModel.batch_id.in_(batch_id_list))
         .group_by(EggScanModel.batch_id)
         .all()
     }
+    session_meta = {
+        batch_id: (int(cnt or 0), int(max_set or 0))
+        for batch_id, cnt, max_set in db.query(
+            CandlingSessionModel.batch_id,
+            func.count(CandlingSessionModel.session_id),
+            func.coalesce(func.max(CandlingSessionModel.set_number), 0),
+        )
+        .filter(CandlingSessionModel.batch_id.in_(batch_id_list))
+        .group_by(CandlingSessionModel.batch_id)
+        .all()
+    }
     return [
-        BatchResponse.model_validate(b).model_copy(update={"total_scanned": counts.get(b.batch_id, 0)})
+        BatchResponse.model_validate(b).model_copy(update={
+            "total_scanned": counts.get(b.batch_id, 0),
+            "session_count": session_meta.get(b.batch_id, (0, 0))[0],
+            "max_set_number": session_meta.get(b.batch_id, (0, 0))[1],
+        })
         for b in batches
     ]
 

@@ -1,5 +1,5 @@
 from collections import defaultdict
-from typing import List
+from typing import List, Optional
 from uuid import UUID
 from datetime import datetime, timezone
 from sqlalchemy.orm import Session
@@ -12,6 +12,23 @@ from app.models.scan import EggScanModel, FertilityClass, RoutingAction
 from app.models.session import CandlingSessionModel, CandlingStage
 from app.schemas.scan import ScanSyncPayload, ScanSyncResponse
 from app.core.exceptions import EntityNotFoundException, OvaLensAPIException
+
+
+def allocate_batch_set_number(
+    db: Session, batch_id: str, requested_set: Optional[int] = None
+) -> int:
+    """Assign a unique per-batch set number, resolving offline collisions cleanly."""
+    db.query(BatchModel.batch_id).filter(BatchModel.batch_id == batch_id).with_for_update().first()
+    existing_sets = {
+        int(row[0])
+        for row in db.query(CandlingSessionModel.set_number)
+        .filter(CandlingSessionModel.batch_id == batch_id)
+        .all()
+        if row[0] is not None
+    }
+    if requested_set is not None and requested_set >= 1 and requested_set not in existing_sets:
+        return int(requested_set)
+    return (max(existing_sets) if existing_sets else 0) + 1
 
 
 class ScanService:
@@ -64,11 +81,13 @@ class ScanService:
                 if expected_batch_id not in existing_batches:
                     raise EntityNotFoundException(f"Batch '{expected_batch_id}' not found.")
                 earliest_scan = min(item.scanned_at for item in items)
+                assigned_set = allocate_batch_set_number(db, expected_batch_id, None)
                 session = CandlingSessionModel(
                     session_id=session_id,
                     batch_id=expected_batch_id,
                     device_id=fallback_device.device_id,
                     stage=CandlingStage.DAY_10,
+                    set_number=assigned_set,
                     operator_name="Edge Conveyor Operator",
                     started_at=earliest_scan,
                 )

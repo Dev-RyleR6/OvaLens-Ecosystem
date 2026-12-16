@@ -206,5 +206,33 @@ def run_migrations(engine: Engine) -> None:
             conn.execute(text(
                 "ALTER TABLE model_releases ADD COLUMN IF NOT EXISTS notebook_url VARCHAR(512);"
             ))
+            conn.execute(text(
+                "ALTER TABLE candling_sessions ADD COLUMN IF NOT EXISTS set_number INTEGER NOT NULL DEFAULT 1;"
+            ))
+            conn.execute(text(
+                """
+                WITH ranked AS (
+                    SELECT
+                        session_id,
+                        ROW_NUMBER() OVER (PARTITION BY batch_id ORDER BY started_at ASC, session_id ASC) AS expected_set
+                    FROM candling_sessions
+                ),
+                clashes AS (
+                    SELECT batch_id
+                    FROM candling_sessions
+                    GROUP BY batch_id, set_number
+                    HAVING COUNT(*) > 1
+                )
+                UPDATE candling_sessions s
+                SET set_number = ranked.expected_set
+                FROM ranked
+                WHERE s.session_id = ranked.session_id
+                  AND s.batch_id IN (SELECT batch_id FROM clashes);
+                """
+            ))
+            conn.execute(text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_candling_sessions_batch_set ON candling_sessions(batch_id, set_number);"
+            ))
+            _add_constraint_if_missing(conn, "candling_sessions", "ck_sessions_set_positive", "CHECK (set_number >= 1)")
         finally:
             conn.execute(text("SELECT pg_advisory_unlock(842901);"))

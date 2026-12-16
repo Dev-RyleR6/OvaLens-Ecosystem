@@ -2334,3 +2334,98 @@ def test_session_sequence_uniqueness_lock_prevents_intra_session_duplicates():
             db.query(DeviceModel).filter(DeviceModel.device_id == device_id).delete(synchronize_session=False)
             db.commit()
 
+
+def test_batch_reuse_allocates_unique_sets_and_resolves_offline_conflicts():
+    from datetime import datetime, timezone
+    from uuid import uuid4
+    from app.core.config import settings
+    from app.core.database import SessionLocal
+    from app.models.audit import AuditLogModel
+    from app.models.batch import BatchModel
+    from app.models.device import DeviceModel
+    from app.models.scan import EggScanModel
+    from app.models.session import CandlingSessionModel
+
+    tag = uuid4().hex[:6].upper()
+    device_id = f"DEV-SET-{tag}"
+    batch_id = f"BATCH-SET-{tag}"
+    s1, s2, s3 = str(uuid4()), str(uuid4()), str(uuid4())
+    headers = {"X-API-Key": settings.API_KEY}
+    now = datetime.now(timezone.utc)
+
+    try:
+        dev = client.post("/api/v1/devices/register", headers=headers, json={
+            "device_id": device_id,
+            "device_name": "Set Allocation Rig",
+            "hardware_platform": "RPi5",
+            "model_version": "best_v3.onnx",
+        })
+        assert dev.status_code == 200, dev.text
+
+        reg = client.post("/api/v1/batches/register", headers=headers, json={
+            "batch_id": batch_id,
+            "batch_code": f"BATCH SET {tag}",
+            "breed": "KAYUMANGGI",
+            "incubator_id": "INC-SET",
+            "initial_egg_count": 50,
+            "set_date": now.isoformat(),
+            "device_id": device_id,
+            "operator_name": "Set Tester",
+        })
+        assert reg.status_code == 200, reg.text
+
+        r1 = client.post("/api/v1/sessions", headers=headers, json={
+            "session_id": s1, "batch_id": batch_id, "device_id": device_id,
+            "stage": "DAY_10", "operator_name": "Set Tester", "started_at": now.isoformat(),
+        })
+        assert r1.status_code == 200 and r1.json()["set_number"] == 1
+
+        r2 = client.post("/api/v1/sessions", headers=headers, json={
+            "session_id": s2, "batch_id": batch_id, "device_id": device_id,
+            "stage": "DAY_10", "set_number": 2, "operator_name": "Set Tester", "started_at": now.isoformat(),
+        })
+        assert r2.status_code == 200 and r2.json()["set_number"] == 2
+
+        # Simulate a second offline rig claiming set_number=2 too; backend resolves it to Set 3 cleanly
+        r3 = client.post("/api/v1/sessions", headers=headers, json={
+            "session_id": s3, "batch_id": batch_id, "device_id": device_id,
+            "stage": "DAY_10", "set_number": 2, "operator_name": "Set Tester", "started_at": now.isoformat(),
+        })
+        assert r3.status_code == 200 and r3.json()["set_number"] == 3
+
+        sync = client.post("/api/v1/scans/sync", headers=headers, json={
+            "scans": [
+                {
+                    "scan_id": str(uuid4()), "session_id": s1, "batch_id": batch_id,
+                    "sequence_number": 1, "final_class": "FERTILE", "confidence": 0.94,
+                    "inference_ms": 11, "routing_action": "ACCEPT", "scanned_at": now.isoformat(),
+                },
+                {
+                    "scan_id": str(uuid4()), "session_id": s2, "batch_id": batch_id,
+                    "sequence_number": 1, "final_class": "INFERTILE", "confidence": 0.91,
+                    "inference_ms": 14, "routing_action": "REJECT", "scanned_at": now.isoformat(),
+                },
+            ]
+        })
+        assert sync.status_code == 200
+
+        search = client.get(f"/api/v1/scans/search?batch_id={batch_id}")
+        assert search.status_code == 200
+        returned_sets = sorted(item["set_number"] for item in search.json()["items"])
+        assert returned_sets == [1, 2]
+
+        active = client.get("/api/v1/batches/active")
+        assert active.status_code == 200
+        row = next(item for item in active.json() if item["batch_id"] == batch_id)
+        assert row["session_count"] == 3
+        assert row["max_set_number"] == 3
+    finally:
+        with SessionLocal() as db:
+            db.query(AuditLogModel).filter(AuditLogModel.entity_id.in_([batch_id, device_id])).delete(synchronize_session=False)
+            db.query(EggScanModel).filter(EggScanModel.batch_id == batch_id).delete(synchronize_session=False)
+            db.query(CandlingSessionModel).filter(CandlingSessionModel.batch_id == batch_id).delete(synchronize_session=False)
+            db.query(BatchModel).filter(BatchModel.batch_id == batch_id).delete(synchronize_session=False)
+            db.query(DeviceModel).filter(DeviceModel.device_id == device_id).delete(synchronize_session=False)
+            db.commit()
+
+

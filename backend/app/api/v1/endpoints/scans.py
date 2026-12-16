@@ -1,7 +1,7 @@
 from typing import List, Optional, Literal
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form, status, Request
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import desc, or_, cast, String
 from app.core.config import settings
 from app.core.database import get_db
@@ -53,7 +53,7 @@ def list_scans(
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db)
 ):
-    query = db.query(EggScanModel)
+    query = db.query(EggScanModel).options(joinedload(EggScanModel.session))
     if batch_id:
         query = query.filter(EggScanModel.batch_id == batch_id)
     if session_id:
@@ -75,7 +75,7 @@ def search_scans(
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
 ):
-    query = db.query(EggScanModel)
+    query = db.query(EggScanModel).options(joinedload(EggScanModel.session))
     if batch_id:
         query = query.filter(EggScanModel.batch_id == batch_id)
     if final_class:
@@ -105,7 +105,7 @@ def search_scans(
 
 @router.get("/{scan_id}", response_model=ScanDetailResponse, summary="Get full scan record with bounding boxes")
 def get_scan(scan_id: UUID, db: Session = Depends(get_db)):
-    scan = db.query(EggScanModel).filter(EggScanModel.scan_id == scan_id).first()
+    scan = db.query(EggScanModel).options(joinedload(EggScanModel.session)).filter(EggScanModel.scan_id == scan_id).first()
     if not scan:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Scan '{scan_id}' not found.")
     return scan

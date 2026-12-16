@@ -389,7 +389,12 @@ class BatchService:
         hatch_rate = (batch.hatched_count / batch.initial_egg_count * 100.0) if batch.initial_egg_count > 0 else 0.0
 
         # Candling runs
-        sessions = db.query(CandlingSessionModel).filter(CandlingSessionModel.batch_id == batch_id).order_by(CandlingSessionModel.started_at.asc()).all()
+        sessions = (
+            db.query(CandlingSessionModel)
+            .filter(CandlingSessionModel.batch_id == batch_id)
+            .order_by(CandlingSessionModel.set_number.asc(), CandlingSessionModel.started_at.asc())
+            .all()
+        )
         session_items = []
         for s in sessions:
             recorded = scan_totals(db, session_id=s.session_id)
@@ -397,6 +402,7 @@ class BatchService:
             session_items.append(SessionSummaryItem(
                 session_id=s.session_id,
                 stage=s.stage.value,
+                set_number=int(s.set_number or 1),
                 operator_name=s.operator_name,
                 operator_id=s.operator_id,
                 started_at=s.started_at,

@@ -13,6 +13,7 @@ from app.core.exceptions import OvaLensAPIException
 from app.models.audit import AuditLogModel
 from app.models.user import UserModel
 from app.services.batch_service import BatchService
+from app.services.scan_service import allocate_batch_set_number
 
 router = APIRouter(prefix="/sessions", tags=["Candling Sessions"])
 
@@ -51,11 +52,13 @@ def create_session(
     if payload.operator_id is not None and db.get(UserModel, payload.operator_id) is None:
         raise OvaLensAPIException("Registered operator was not found.", 422, "INVALID_OPERATOR")
 
+    assigned_set = allocate_batch_set_number(db, payload.batch_id, payload.set_number)
     session = CandlingSessionModel(
         session_id=payload.session_id,
         batch_id=payload.batch_id,
         device_id=payload.device_id,
         stage=payload.stage,
+        set_number=assigned_set,
         operator_name=payload.operator_name,
         operator_id=payload.operator_id,
         started_at=payload.started_at

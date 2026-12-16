@@ -10,6 +10,7 @@ class SessionCreate(BaseModel):
     batch_id: str = Field(..., max_length=64)
     device_id: str = Field(..., max_length=64)
     stage: CandlingStage
+    set_number: Optional[int] = Field(None, ge=1)
     operator_name: str = Field(..., max_length=128)
     operator_id: Optional[UUID] = None
     started_at: datetime
@@ -27,6 +28,7 @@ class SessionResponse(BaseModel):
     batch_id: str
     device_id: str
     stage: CandlingStage
+    set_number: int = 1
     operator_name: str
     operator_id: Optional[UUID] = None
     started_at: datetime

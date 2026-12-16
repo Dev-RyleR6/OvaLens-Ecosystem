@@ -46,6 +46,7 @@ class ScanListItem(BaseModel):
     scan_id: UUID
     session_id: UUID
     batch_id: str
+    set_number: Optional[int] = None
     sequence_number: int = Field(..., ge=1)
     final_class: FertilityClass
     confidence: float
@@ -69,6 +70,7 @@ class ScanDetailResponse(BaseModel):
     scan_id: UUID
     session_id: UUID
     batch_id: str
+    set_number: Optional[int] = None
     sequence_number: int = Field(..., ge=1)
     final_class: FertilityClass
     confidence: float

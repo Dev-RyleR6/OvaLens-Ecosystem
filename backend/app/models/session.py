@@ -18,6 +18,7 @@ class CandlingSessionModel(Base):
     batch_id = Column(String(64), ForeignKey("batches.batch_id", ondelete="CASCADE"), nullable=False, index=True)
     device_id = Column(String(64), ForeignKey("devices.device_id", ondelete="RESTRICT"), nullable=False)
     stage = Column(Enum(CandlingStage), nullable=False)
+    set_number = Column(Integer, nullable=False, default=1)
     operator_name = Column(String(128), nullable=False)
     operator_id = Column(PGUUID(as_uuid=True), ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True)
     started_at = Column(DateTime(timezone=True), nullable=False)
@@ -40,6 +41,7 @@ class CandlingSessionModel(Base):
 
     __table_args__ = (
         UniqueConstraint("session_id", "batch_id", name="uq_candling_sessions_session_batch"),
+        UniqueConstraint("batch_id", "set_number", name="uq_candling_sessions_batch_set"),
     )
 
     @property
