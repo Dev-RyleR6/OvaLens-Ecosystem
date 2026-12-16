@@ -42,16 +42,12 @@
   .scan-filter-fields :is(input, select) { font-size: 1rem; }
 }
 
-.scan-result-actions, .scan-view-switch {
+.scan-result-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  gap: .75rem;
 }
-
-.scan-result-actions { flex-wrap: wrap; gap: .75rem; }
-.scan-view-switch > :first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
-.scan-view-switch > :last-child { margin-inline-start: -1px; border-start-start-radius: 0; border-end-start-radius: 0; }
-.scan-view-switch > [aria-pressed='true'], .scan-view-switch > :focus-visible { position: relative; }
-.scan-view-switch > :focus-visible { z-index: 1; }
 
 .scan-table th { padding-block: .25rem; font-size: .8125rem; }
 .scan-table-batch { min-width: 10rem; max-width: 16rem; overflow-wrap: anywhere; }

@@ -183,7 +183,8 @@
   :focus-visible { outline: 2px solid var(--focus) !important; outline-offset: 3px; }
   ::selection { background: #800000; color: white; }
   table { font-variant-numeric: tabular-nums; font-size: .875rem; }
-  th { font-weight: 500; font-size: .75rem; }
+  thead th { font-weight: 500; font-size: .75rem; }
+  th[scope="row"] { font-weight: 500; }
   h1, h2, h3 { text-wrap: balance; }
   button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
   button, a { touch-action: manipulation; }
@@ -321,6 +322,11 @@
 .table-pagination-controls { display: flex; align-items: center; gap: .5rem; }
 .table-pagination-page { padding-inline: .5rem; font-weight: 600; color: var(--foreground); font-variant-numeric: tabular-nums; }
 .page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.view-switch { display: inline-flex; align-items: center; }
+.view-switch > :first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
+.view-switch > :last-child { margin-inline-start: -1px; border-start-start-radius: 0; border-end-start-radius: 0; }
+.view-switch > [aria-pressed='true'], .view-switch > :focus-visible { position: relative; }
+.view-switch > :focus-visible { z-index: 1; }
 .action-link { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; color: var(--brand-ink); font-weight: 500; text-underline-offset: 4px; }
 .action-link:hover { text-decoration: underline; }
 .close-button { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0; border: 0; border-radius: .5rem; background: rgb(var(--slate-100)); color: rgb(var(--slate-600)); cursor: pointer; transition: background-color 150ms ease-out, color 150ms ease-out; }
@@ -335,8 +341,8 @@
 .filter-panel { padding: 1.25rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--card); }
 @media (max-width: 639px) {
   .page-header { gap: 1rem; }
-  .page-actions { width: 100%; }
-  .page-actions > .primary-action, .page-actions > .secondary-action { flex: 1 1 auto; }
+  .page-header > .page-actions { width: 100%; }
+  .page-header > .page-actions > .primary-action, .page-header > .page-actions > .secondary-action { flex: 1 1 auto; }
   .filter-toolbar > div { flex-basis: 100%; }
   .filter-panel { padding: 1rem; }
   .chart-panel { padding: 1rem .75rem; }

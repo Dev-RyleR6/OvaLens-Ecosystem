@@ -493,64 +493,63 @@ export const BatchesPage: React.FC = () => {
                 setSearchQuery(e.target.value);
                 setCurrentPage(1);
               }}
-              className="w-full min-w-0 h-11 pl-9 pr-3 text-sm bg-card border border-slate-200 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#800000] "
+              className="w-full min-w-0 h-11 pl-9 pr-3 text-sm bg-card border border-input rounded-lg text-foreground placeholder-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10"
             />
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200">
-              <button
-                onClick={() => setViewMode('TABLE')}
-                className={`secondary-action ${
-                  viewMode === 'TABLE' ? 'bg-card text-brand ' : 'text-slate-500 hover:text-slate-800'
-                }`}
-                aria-pressed={viewMode === 'TABLE'} aria-label="Table View" title="Table View"
-              >
-                <List aria-hidden="true" className="w-3.5 h-3.5" />
-                <span>Table</span>
-              </button>
-              <button
-                onClick={() => setViewMode('GRID')}
-                className={`secondary-action ${
-                  viewMode === 'GRID' ? 'bg-card text-brand ' : 'text-slate-500 hover:text-slate-800'
-                }`}
-                aria-pressed={viewMode === 'GRID'} aria-label="Grid Cards View" title="Grid Cards View"
-              >
-                <LayoutGrid aria-hidden="true" className="w-3.5 h-3.5" />
-                <span>Grid</span>
-              </button>
-            </div>
+          <div className="view-switch" role="group" aria-label="Batches view">
+            <button
+              type="button"
+              onClick={() => setViewMode('TABLE')}
+              className="secondary-action"
+              aria-pressed={viewMode === 'TABLE'}
+              aria-label="Table View"
+              title="Table View"
+            >
+              <List aria-hidden="true" className="w-3.5 h-3.5" />
+              <span>Table</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('GRID')}
+              className="secondary-action"
+              aria-pressed={viewMode === 'GRID'}
+              aria-label="Grid Cards View"
+              title="Grid Cards View"
+            >
+              <LayoutGrid aria-hidden="true" className="w-3.5 h-3.5" />
+              <span>Grid</span>
+            </button>
           </div>
         </div>
 
         <details className="batch-filter-disclosure" open={filtersExpanded} onToggle={event => setFiltersExpanded(event.currentTarget.open)}>
           <summary>Filters<ChevronDown aria-hidden="true" className="w-4 h-4" />{[breedFilter, stageFilter, statusFilter].filter(value => value !== 'ALL').length > 0 && <span> · {[breedFilter, stageFilter, statusFilter].filter(value => value !== 'ALL').length} applied</span>}</summary>
           <div className="batch-filter-fields grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
-          <div><label className="batch-filter-label" htmlFor="batch-filter-breed">Breed</label><div className="relative">
+          <div><label className="batch-filter-label" htmlFor="batch-filter-breed">Breed</label>
             <select id="batch-filter-breed"
               aria-label="Breed" value={breedFilter}
               onChange={(e) => {
                 setBreedFilter(e.target.value);
                 setCurrentPage(1);
               }}
-              className="w-full min-w-0 h-11 pl-3 pr-8 bg-card border border-slate-200 rounded-lg text-slate-700 font-medium focus:outline-none focus:border-[#800000] focus:ring-2 focus:ring-[#800000]/10  cursor-pointer appearance-none no-bg-chevron"
+              className="w-full min-w-0 h-11 pl-3 pr-9 bg-card border border-input rounded-lg text-foreground font-medium hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-colors cursor-pointer"
             >
               <option value="ALL">All Duck Breeds</option>
               <option value="KAYUMANGGI">IP-Kayumanggi</option>
               <option value="ITIM">IP-Itim</option>
               <option value="KHAKI">IP-Khaki</option>
             </select>
-            <ChevronDown aria-hidden="true" className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          </div></div>
+          </div>
 
-          <div><label className="batch-filter-label" htmlFor="batch-filter-stage">Stage</label><div className="relative">
+          <div><label className="batch-filter-label" htmlFor="batch-filter-stage">Stage</label>
             <select id="batch-filter-stage"
               aria-label="Incubation stage" value={stageFilter}
               onChange={(e) => {
                 setStageFilter(e.target.value);
                 setCurrentPage(1);
               }}
-              className="w-full min-w-0 h-11 pl-3 pr-8 bg-card border border-slate-200 rounded-lg text-slate-700 font-medium focus:outline-none focus:border-[#800000] focus:ring-2 focus:ring-[#800000]/10  cursor-pointer appearance-none no-bg-chevron"
+              className="w-full min-w-0 h-11 pl-3 pr-9 bg-card border border-input rounded-lg text-foreground font-medium hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-colors cursor-pointer"
             >
               <option value="ALL">All Incubation Stages</option>
               <option value="SETTING">Setting (Day 0-9)</option>
@@ -558,17 +557,16 @@ export const BatchesPage: React.FC = () => {
               <option value="HATCHED">Hatched</option>
               <option value="COMPLETED">Completed</option>
             </select>
-            <ChevronDown aria-hidden="true" className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          </div></div>
+          </div>
 
-          <div><label className="batch-filter-label" htmlFor="batch-filter-status">Status</label><div className="relative">
+          <div><label className="batch-filter-label" htmlFor="batch-filter-status">Status</label>
             <select id="batch-filter-status"
               aria-label="Batch status" value={statusFilter}
               onChange={(e) => {
                 setStatusFilter(e.target.value);
                 setCurrentPage(1);
               }}
-              className="w-full min-w-0 h-11 pl-3 pr-8 bg-card border border-slate-200 rounded-lg text-slate-700 font-medium focus:outline-none focus:border-[#800000] focus:ring-2 focus:ring-[#800000]/10  cursor-pointer appearance-none no-bg-chevron"
+              className="w-full min-w-0 h-11 pl-3 pr-9 bg-card border border-input rounded-lg text-foreground font-medium hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-colors cursor-pointer"
             >
               <option value="ALL">All Statuses</option>
               <option value="INCUBATING">Incubating</option>
@@ -576,8 +574,7 @@ export const BatchesPage: React.FC = () => {
               <option value="ARCHIVED">Archived</option>
               <option value="COMPLETED">Completed</option>
             </select>
-            <ChevronDown aria-hidden="true" className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          </div></div>
+          </div>
           </div>
         </details>
       </div>
@@ -685,30 +682,30 @@ export const BatchesPage: React.FC = () => {
                         isSelected ? 'bg-maroon-50/30' : ''
                       }`}
                             >
-                      <td className="py-3 px-4 text-center" onClick={e => e.stopPropagation()}>
+                      <td className="px-4 text-center" onClick={e => e.stopPropagation()}>
                         <label className="inline-flex min-h-11 min-w-11 items-center justify-center">
                           <input type="checkbox" aria-label={`Select batch ${b.batch_code}`} checked={isSelected} onChange={() => toggleSelectBatch(b.batch_id)} />
                         </label>
                       </td>
-                      <td className="py-3 px-4 batch-identity">
+                      <td className="px-4 batch-identity">
                         <button className="action-link text-left" onClick={() => { void handleSelectBatch(b); }} aria-label={`Open batch details for ${b.batch_code}`}>{b.batch_code}</button>
                         <p>{b.breed === 'KAYUMANGGI' ? 'IP-Kayumanggi' : b.breed === 'ITIM' ? 'IP-Itim' : 'IP-Khaki'} · {b.incubator_id}</p>
                         <p>Set {new Date(b.set_date).toLocaleDateString()}{b.elapsed_days !== undefined ? ` · Day ${b.elapsed_days}` : ''}</p>
                       </td>
-                      <td className="py-3 px-4 batch-numbers">
+                      <td className="px-4 batch-numbers">
                         <strong>{b.initial_egg_count.toLocaleString()}</strong>
                         <p>
                           {b.total_scanned.toLocaleString()} / {b.initial_egg_count.toLocaleString()} scanned
                           {b.candling_status === 'PARTIAL' ? ' (Partial)' : b.candling_status === 'COMPLETED' ? ' (Done)' : ''}
                         </p>
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="px-4">
                         <BatchIncubationStatus batch={b} />
                       </td>
-                      <td className="py-3 px-4 batch-numbers">
+                      <td className="px-4 batch-numbers">
                         {b.total_scanned > 0 ? <><strong>{b.fertility_rate}%</strong><p>{b.fertile_count.toLocaleString()} fertile</p></> : <span className="text-slate-500">Awaiting scans</span>}
                       </td>
-                      <td className="py-3 px-4 batch-numbers">
+                      <td className="px-4 batch-numbers">
                         {b.total_scan_duration_seconds != null ? (
                           <strong title={formatRunDuration(b.total_scan_duration_seconds)} className="cursor-help underline decoration-dotted underline-offset-4 decoration-slate-400">
                             {formatReadableDuration(b.total_scan_duration_seconds)}
@@ -717,7 +714,7 @@ export const BatchesPage: React.FC = () => {
                           <span className="text-slate-500">—</span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-right">
+                      <td className="px-4 text-right">
                         <div className="batch-row-actions">
                           <button onClick={e => handleOpenAnalytics(b, e)} className="secondary-action" aria-label={`Analytics for ${b.batch_code}`}><Activity aria-hidden="true" className="w-4 h-4" />Analytics</button>
                           <ActionsMenu label={`More actions for ${b.batch_code}`} actions={[
@@ -865,7 +862,7 @@ export const BatchesPage: React.FC = () => {
               placeholder="e.g. BATCH-2026-08-KAY-03"
               value={batchCode}
               onChange={(e) => setBatchCode(e.target.value)}
-              className="w-full min-w-0 h-11 px-3 text-xs bg-card border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:border-[#800000]"
+              className="w-full min-w-0 h-11 px-3 text-xs bg-card border border-input rounded-lg text-foreground focus:outline-none focus:border-brand"
             />
           </div>
 
@@ -888,7 +885,7 @@ export const BatchesPage: React.FC = () => {
                 required
                 value={incubatorId}
                 onChange={(e) => setIncubatorId(e.target.value)}
-                className="w-full min-w-0 h-11 px-3 text-xs bg-card border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:border-[#800000]"
+                className="w-full min-w-0 h-11 px-3 text-xs bg-card border border-input rounded-lg text-foreground focus:outline-none focus:border-brand"
               />
             </div>
           </div>
@@ -901,14 +898,14 @@ export const BatchesPage: React.FC = () => {
               required
               value={initialCount}
               onChange={(e) => setInitialCount(Number(e.target.value))}
-              className="w-full min-w-0 h-11 px-3 text-xs bg-card border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:border-[#800000]"
+              className="w-full min-w-0 h-11 px-3 text-xs bg-card border border-input rounded-lg text-foreground focus:outline-none focus:border-brand"
             />
           </div>
 
           <div className="space-y-1.5">
             <label htmlFor="batch-set-date" className="font-semibold text-xs text-slate-700">Set Date</label>
             <input id="batch-set-date" type="date" required value={setDate} onChange={event => setSetDate(event.target.value)}
-              className="w-full min-w-0 max-w-full px-3 bg-card border border-slate-200 rounded-lg text-slate-800" />
+              className="w-full min-w-0 max-w-full h-11 px-3 py-2.5 text-xs bg-card border border-input rounded-lg text-foreground focus:outline-none focus:border-brand" />
           </div>
 
           <div className="space-y-1.5">
@@ -918,7 +915,7 @@ export const BatchesPage: React.FC = () => {
               placeholder="Breeder farm source, flock age, initial candling condition..."
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className="w-full min-w-0 px-3 py-2 text-xs bg-card border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:border-[#800000]"
+              className="w-full min-w-0 px-3 py-2 text-xs bg-card border border-input rounded-lg text-foreground focus:outline-none focus:border-brand"
             />
           </div>
 
@@ -966,7 +963,7 @@ export const BatchesPage: React.FC = () => {
                   <button
                     onClick={handleAdvanceStage}
                     disabled={isAdvancing}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#800000] hover:bg-[#6B0000] text-white text-[11px] font-bold  cursor-pointer disabled:opacity-50"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-primary hover:bg-[var(--primary-dark)] text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
                   >
                     <FastForward aria-hidden="true" className="w-3 h-3" />
                     <span>Advance to {getNextStage(selectedBatch.current_stage)}</span>

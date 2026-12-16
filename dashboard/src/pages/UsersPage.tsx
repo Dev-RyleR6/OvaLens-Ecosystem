@@ -44,7 +44,7 @@ export const UsersPage: React.FC = () => {
   const [hasLoaded, setHasLoaded] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isError, setIsError] = useState(false);
-  const [viewMode, setViewMode] = useState<ViewMode>('TABLE');
+  const [viewMode, setViewMode] = useState<ViewMode>(() => window.matchMedia('(max-width: 639px)').matches ? 'GRID' : 'TABLE');
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -236,7 +236,7 @@ export const UsersPage: React.FC = () => {
         </div>
         <div className="page-actions">
           <button type="button" onClick={() => { void fetchUsers(); }} disabled={isLoading} className="secondary-action">
-            <RefreshCw aria-hidden="true" />{isLoading ? 'Refreshing…' : 'Refresh'}
+            <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} aria-hidden="true" />{isLoading ? 'Refreshing…' : 'Refresh'}
           </button>
           <button type="button" onClick={() => { setSaveError(null); setIsRegisterOpen(true); }} className="primary-action">
             <UserPlus aria-hidden="true" />Register New Operator
@@ -255,9 +255,9 @@ export const UsersPage: React.FC = () => {
               <input id="users-search" type="search" placeholder="Operator name or email" value={searchQuery} onChange={e => { setSearchQuery(e.target.value); setCurrentPage(1); }} className="w-full pl-10 pr-3 py-2.5 bg-card border border-slate-300 rounded-lg" />
             </div>
           </div>
-          <div className="page-actions" role="group" aria-label="User list view">
-            <button type="button" onClick={() => setViewMode('TABLE')} aria-pressed={viewMode === 'TABLE'} className={viewMode === 'TABLE' ? 'primary-action' : 'secondary-action'}><List aria-hidden="true" />Table</button>
-            <button type="button" onClick={() => setViewMode('GRID')} aria-pressed={viewMode === 'GRID'} className={viewMode === 'GRID' ? 'primary-action' : 'secondary-action'}><LayoutGrid aria-hidden="true" />Grid</button>
+          <div className="view-switch" role="group" aria-label="User list view">
+            <button type="button" onClick={() => setViewMode('TABLE')} aria-pressed={viewMode === 'TABLE'} className="secondary-action"><List aria-hidden="true" />Table</button>
+            <button type="button" onClick={() => setViewMode('GRID')} aria-pressed={viewMode === 'GRID'} className="secondary-action"><LayoutGrid aria-hidden="true" />Grid</button>
           </div>
         </div>
         <div className="filter-toolbar">

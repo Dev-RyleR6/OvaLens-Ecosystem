@@ -66,7 +66,7 @@ export function ScanExplorerPage() {
   const [page, setPage] = useState<ScanPage | null>(null);
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [batches, setBatches] = useState<BatchSummary[]>([]);
-  const [viewMode, setViewMode] = useState<ViewMode>('TABLE');
+  const [viewMode, setViewMode] = useState<ViewMode>(() => window.matchMedia('(max-width: 639px)').matches ? 'GRID' : 'TABLE');
   const [isLoading, setIsLoading] = useState(true);
   const [isError, setIsError] = useState(false);
 
@@ -251,7 +251,8 @@ export function ScanExplorerPage() {
         </div>
         <div className="page-actions">
           <button type="button" onClick={() => { void fetchScans(); }} className="secondary-action" disabled={isLoading}>
-            <RefreshCw aria-hidden="true" /> Refresh
+            <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <span>{isLoading ? 'Refreshing…' : 'Refresh'}</span>
           </button>
           <button
             type="button"
@@ -354,7 +355,7 @@ export function ScanExplorerPage() {
             {hasFilters && (
               <button type="button" className="action-link" onClick={clearFilters}>Clear filters</button>
             )}
-            <div className="scan-view-switch" role="group" aria-label="Results view">
+            <div className="view-switch" role="group" aria-label="Results view">
               <button type="button" className="secondary-action" aria-pressed={viewMode === 'TABLE'} onClick={() => setViewMode('TABLE')}>
                 <List aria-hidden="true" /> Table
               </button>

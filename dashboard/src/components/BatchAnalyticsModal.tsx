@@ -99,7 +99,7 @@ export const BatchAnalyticsModal: React.FC<BatchAnalyticsModalProps> = ({
         {/* Modal Header */}
         <div className="p-4 sm:p-6 border-b border-slate-100 flex items-center justify-between bg-card/95  flex-shrink-0 z-10">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#800000]/10 text-brand flex items-center justify-center font-semibold flex-shrink-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-maroon-50 border border-maroon-200 text-brand flex items-center justify-center font-semibold flex-shrink-0">
               <Activity className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div>
@@ -107,7 +107,7 @@ export const BatchAnalyticsModal: React.FC<BatchAnalyticsModalProps> = ({
                 <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
                   {data?.batch_code || displayBatchId} Analytics
                 </h2>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#800000]/10 text-brand border border-[#800000]/20">
+                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-maroon-50 text-brand border border-maroon-200">
                   {data?.breed || 'Breed unavailable'}
                 </span>
                 <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
@@ -217,7 +217,15 @@ export const BatchAnalyticsModal: React.FC<BatchAnalyticsModalProps> = ({
                             <Cell key={`cell-${index}`} fill={entry.color} />
                           ))}
                         </Pie>
-                        <Tooltip />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: 'var(--card)',
+                            borderColor: 'var(--border)',
+                            color: 'var(--foreground)',
+                            borderRadius: 8,
+                            fontSize: 13,
+                          }}
+                        />
                       </PieChart>
                     </ResponsiveContainer>
                   </div>

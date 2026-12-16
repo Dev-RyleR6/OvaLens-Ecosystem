@@ -97,7 +97,7 @@ export const LoginPage: React.FC = () => {
       <div className="w-full max-w-sm">
         <header className="page-header mb-7">
           <div className="w-full text-center">
-            <div className="inline-flex items-center justify-center w-16 h-16 rounded-xl bg-[#F8FAFC] mb-3">
+            <div className="inline-flex items-center justify-center w-16 h-16 rounded-xl bg-card border border-border mb-3">
               <img src={ovalensLogo} alt="OvaLens logo" className="w-14 h-14 object-contain" width={56} height={56} />
             </div>
             <h1>OvaLens Hatchery System</h1>

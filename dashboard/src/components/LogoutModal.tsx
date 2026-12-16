@@ -138,7 +138,7 @@ export const LogoutModal: React.FC<LogoutModalProps> = ({
             type="button"
             disabled={isLoggingOut}
             onClick={handleConfirm}
-            className="py-2.5 px-5 text-xs font-semibold text-white bg-[#800000] hover:bg-[#6b0000] active:bg-[#520000] rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer  disabled:opacity-60 active:scale-[0.98]"
+            className="primary-action text-xs font-semibold"
           >
             {isLoggingOut ? (
               <>

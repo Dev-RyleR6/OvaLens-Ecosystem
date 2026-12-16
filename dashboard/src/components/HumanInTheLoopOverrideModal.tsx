@@ -172,7 +172,7 @@ export const HumanInTheLoopOverrideModal: React.FC<HumanInTheLoopOverrideModalPr
                   onClick={() => handleSelectPreset(preset)}
                   className={`w-full text-left p-2.5 rounded-lg border text-xs font-medium transition-all cursor-pointer flex items-start gap-2 ${
                     reason === preset
-                      ? 'bg-maroon-50/60 border-[#800000] text-brand  font-semibold'
+                      ? 'bg-maroon-50/60 border-brand text-brand font-semibold'
                       : 'bg-card border-slate-200 text-slate-700 hover:bg-slate-50'
                   }`}
                 >

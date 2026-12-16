@@ -121,7 +121,7 @@ export const AuditLogsPage: React.FC = () => {
   const [isError, setIsError] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
-  const [viewMode, setViewMode] = useState<ViewMode>('TABLE');
+  const [viewMode, setViewMode] = useState<ViewMode>(() => window.matchMedia('(max-width: 639px)').matches ? 'GRID' : 'TABLE');
   const [searchQuery, setSearchQuery] = useState('');
   const [severityFilter, setSeverityFilter] = useState('ALL');
   const [entityFilter, setEntityFilter] = useState('ALL');
@@ -462,7 +462,7 @@ export const AuditLogsPage: React.FC = () => {
                 Clear filters
               </button>
             )}
-            <div className="page-actions" role="group" aria-label="Audit log view">
+            <div className="view-switch" role="group" aria-label="Audit log view">
               <button
                 type="button"
                 onClick={() => setViewMode('TABLE')}

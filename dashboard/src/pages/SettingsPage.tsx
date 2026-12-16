@@ -453,7 +453,7 @@ export const SettingsPage: React.FC = () => {
       {canManage && activeTab === 'facility' && isLoading && !originalFacility && (
         <div role="status" aria-busy="true" className="fu-card p-5 sm:p-6 space-y-4">
           <p className="text-slate-600">Loading facility settings…</p>
-          <div aria-hidden="true" className="h-24 bg-slate-100 dark:bg-slate-800 rounded animate-pulse" />
+          <div aria-hidden="true" className="h-24 bg-slate-100 rounded animate-pulse" />
         </div>
       )}
       {canManage && activeTab === 'facility' && isError && originalFacility && (
@@ -473,8 +473,8 @@ export const SettingsPage: React.FC = () => {
         <form onSubmit={(e) => { e.preventDefault(); setIsConfirmOpen(true); }} className="space-y-6">
           {saveError && <p role="alert" className="p-4 bg-red-50 text-red-800 border border-red-300 rounded-xl">{saveError}</p>}
           {saveSuccess && (
-            <div role="status" className="p-3.5 bg-emerald-500/10 border border-emerald-500/20 rounded-lg flex items-center gap-2.5 text-emerald-800 dark:text-emerald-300 text-sm font-medium">
-              <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <div role="status" className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center gap-2.5 text-emerald-800 text-sm font-medium">
+              <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>Facility settings successfully saved to PostgreSQL database!</span>
             </div>
           )}
@@ -745,15 +745,15 @@ export const SettingsPage: React.FC = () => {
             </div>
 
             {profileSuccess && (
-              <div role="status" className="mb-4 p-3.5 bg-emerald-500/10 border border-emerald-500/20 rounded-lg flex items-center gap-2.5 text-emerald-800 dark:text-emerald-300 text-sm font-medium">
-                <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <div role="status" className="mb-4 p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center gap-2.5 text-emerald-800 text-sm font-medium">
+                <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>Profile name updated successfully!</span>
               </div>
             )}
 
             {profileError && (
-              <div role="alert" className="mb-4 p-4 bg-red-500/10 border border-red-500/20 rounded-lg flex items-center gap-2.5 text-red-800 dark:text-red-300 text-sm font-medium">
-                <AlertTriangle aria-hidden="true" className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
+              <div role="alert" className="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg flex items-center gap-2.5 text-red-800 text-sm font-medium">
+                <AlertTriangle aria-hidden="true" className="w-4 h-4 text-red-600 shrink-0" />
                 <span>{profileError}</span>
               </div>
             )}
@@ -792,7 +792,7 @@ export const SettingsPage: React.FC = () => {
           <div className="fu-card p-5 sm:p-6">
             <div className="flex items-start justify-between gap-4 pb-4 mb-5 border-b border-border">
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
+                <div className="w-9 h-9 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700 shrink-0">
                   <Key aria-hidden="true" className="w-4 h-4" />
                 </div>
                 <div>
@@ -803,15 +803,15 @@ export const SettingsPage: React.FC = () => {
             </div>
 
             {passwordSuccess && (
-              <div role="status" className="mb-4 p-3.5 bg-emerald-500/10 border border-emerald-500/20 rounded-lg flex items-center gap-2.5 text-emerald-800 dark:text-emerald-300 text-sm font-medium">
-                <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <div role="status" className="mb-4 p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center gap-2.5 text-emerald-800 text-sm font-medium">
+                <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>Password changed successfully! Keep your new credentials secure.</span>
               </div>
             )}
 
             {passwordError && (
-              <div role="alert" className="mb-4 p-4 bg-red-500/10 border border-red-500/20 rounded-lg flex items-center gap-2.5 text-red-800 dark:text-red-300 text-sm font-medium">
-                <AlertTriangle aria-hidden="true" className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
+              <div role="alert" className="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg flex items-center gap-2.5 text-red-800 text-sm font-medium">
+                <AlertTriangle aria-hidden="true" className="w-4 h-4 text-red-600 shrink-0" />
                 <span>{passwordError}</span>
               </div>
             )}
@@ -988,7 +988,7 @@ export const SettingsPage: React.FC = () => {
                 </div>
               )}
               {hasLoadedBackups && backups.length === 0 ? (
-                <div className="py-8 text-center text-slate-600 bg-slate-50 dark:bg-slate-800/50 rounded-lg border border-slate-200 dark:border-slate-700">
+                <div className="py-8 text-center text-slate-600 bg-slate-50 rounded-lg border border-border">
                   No backup archives found. Click "Create Backup Snapshot" to generate the first archive.
                 </div>
               ) : hasLoadedBackups && backups.length > 0 ? (
@@ -1005,17 +1005,17 @@ export const SettingsPage: React.FC = () => {
                     <tbody className="divide-y divide-border">
                       {backups.map((b) => (
                         <tr key={b.filename} className="hover:bg-muted/30 transition-colors">
-                          <td className="px-4 py-3 font-mono text-foreground font-medium max-w-80 [overflow-wrap:anywhere]">
+                          <td className="px-4 font-mono text-foreground font-medium max-w-80 [overflow-wrap:anywhere]">
                             <div className="flex items-center gap-2">
-                              <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-brand/10 text-brand uppercase border border-brand/20">
+                              <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-maroon-50 text-brand uppercase border border-maroon-200">
                                 JSON.GZ
                               </span>
                               <span>{b.filename}</span>
                             </div>
                           </td>
-                          <td className="px-4 py-3 text-muted-foreground tabular-nums">{b.file_size_kb} KB</td>
-                          <td className="px-4 py-3 text-muted-foreground tabular-nums">{new Date(b.created_at).toLocaleString()}</td>
-                          <td className="px-4 py-3 text-right">
+                          <td className="px-4 text-muted-foreground tabular-nums">{b.file_size_kb} KB</td>
+                          <td className="px-4 text-muted-foreground tabular-nums">{new Date(b.created_at).toLocaleString()}</td>
+                          <td className="px-4 text-right">
                             <div className="inline-flex items-center justify-end gap-2">
                               <button
                                 type="button"
@@ -1062,8 +1062,8 @@ export const SettingsPage: React.FC = () => {
       {activeTab === 'preferences' && (
         <form onSubmit={handleSavePreferences} className="space-y-6">
           {prefSaved && (
-            <div role="status" className="p-3.5 bg-emerald-500/10 border border-emerald-500/20 rounded-lg flex items-center gap-2.5 text-emerald-800 dark:text-emerald-300 text-sm font-medium">
-              <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <div role="status" className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center gap-2.5 text-emerald-800 text-sm font-medium">
+              <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>Display and notification preferences saved to browser storage!</span>
             </div>
           )}
@@ -1136,7 +1136,7 @@ export const SettingsPage: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <Layers aria-hidden="true" className="w-4 h-4 text-brand" />
                   <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block">
-                    Scan Explorer Table Density
+                    Table Row Density
                   </span>
                 </div>
                 <p className="text-xs text-muted-foreground leading-relaxed">

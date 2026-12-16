@@ -90,7 +90,7 @@ export const FinalizeHatchModal: React.FC<FinalizeHatchModalProps> = ({
         {/* Modal Header */}
         <div className="p-4 sm:p-5 border-b border-slate-100 flex items-start justify-between gap-2 bg-card flex-shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 shrink-0 rounded-xl bg-[#800000]/10 text-brand flex items-center justify-center font-semibold">
+            <div className="w-9 h-9 shrink-0 rounded-xl bg-maroon-50 border border-maroon-200 text-brand flex items-center justify-center font-semibold">
               <Award aria-hidden="true" className="w-5 h-5" />
             </div>
             <div className="min-w-0">
@@ -142,7 +142,7 @@ export const FinalizeHatchModal: React.FC<FinalizeHatchModalProps> = ({
               value={hatchedCount}
               onChange={(e) => setHatchedCount(Number(e.target.value))}
               placeholder="e.g. 450"
-              className="w-full min-w-0 h-11 px-3 bg-card border border-slate-200 rounded-lg text-sm text-slate-900 font-bold focus:outline-none focus:border-[#800000]"
+              className="w-full min-w-0 h-11 px-3 bg-card border border-slate-200 rounded-lg text-sm text-slate-900 font-bold focus:outline-none focus:border-brand"
             />
           </div>
 
@@ -167,7 +167,7 @@ export const FinalizeHatchModal: React.FC<FinalizeHatchModalProps> = ({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="e.g. Successful hatch, high duckling vigor, clean shell separation."
-              className="w-full min-w-0 p-2.5 bg-card border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-[#800000]"
+              className="w-full min-w-0 p-2.5 bg-card border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-brand"
             />
           </div>
 
