@@ -73,6 +73,43 @@ def _normalize_pct(value: Optional[float], label: str) -> Optional[float]:
     return round(scaled, 2)
 
 
+def _parse_optional_pct_form(raw: Optional[str], label: str) -> tuple[bool, Optional[float]]:
+    if raw is None:
+        return False, None
+    cleaned = raw.strip()
+    if not cleaned:
+        return True, None
+    try:
+        parsed = float(cleaned)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"{label} must be a valid number.",
+        )
+    return True, _normalize_pct(parsed, label)
+
+
+def _parse_optional_epochs_form(raw: Optional[str]) -> tuple[bool, Optional[int]]:
+    if raw is None:
+        return False, None
+    cleaned = raw.strip()
+    if not cleaned:
+        return True, None
+    try:
+        parsed = int(float(cleaned))
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Epochs must be a whole number between 1 and 5000.",
+        )
+    if parsed < 1 or parsed > 5000:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Epochs must be between 1 and 5000.",
+        )
+    return True, parsed
+
+
 def _validate_optional_url(raw: Optional[str], label: str) -> Optional[str]:
     if raw is None:
         return None
@@ -452,6 +489,137 @@ class ModelService:
                 "sha256": profile["sha256"],
                 "artifacts_url": clean_artifacts_url,
                 "notebook_url": clean_notebook_url,
+                "metrics": audit_metrics,
+            },
+            ip_address=client_ip,
+        ))
+        db.commit()
+        db.refresh(record)
+        return record
+
+    @staticmethod
+    async def update_release(
+        db: Session,
+        release_id: uuid.UUID,
+        actor_email: str,
+        actor_id: Optional[uuid.UUID],
+        version_tag: Optional[str] = None,
+        notes: Optional[str] = None,
+        map50: Optional[str] = None,
+        map50_95: Optional[str] = None,
+        precision: Optional[str] = None,
+        recall: Optional[str] = None,
+        f1: Optional[str] = None,
+        epochs: Optional[str] = None,
+        dataset_summary: Optional[str] = None,
+        artifacts_url: Optional[str] = None,
+        notebook_url: Optional[str] = None,
+        results_csv: Optional[UploadFile] = None,
+        client_ip: Optional[str] = None,
+    ) -> ModelReleaseModel:
+        record = ModelService.get_release(db, release_id)
+
+        if version_tag is not None:
+            clean_tag = version_tag.strip()
+            if not clean_tag:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Version tag is required.",
+                )
+            if clean_tag != record.version_tag:
+                dup = (
+                    db.query(ModelReleaseModel)
+                    .filter(
+                        ModelReleaseModel.version_tag == clean_tag,
+                        ModelReleaseModel.release_id != release_id,
+                    )
+                    .first()
+                )
+                if dup:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail=f"A model release with version tag '{clean_tag}' already exists.",
+                    )
+                record.version_tag = clean_tag
+
+        if artifacts_url is not None:
+            record.artifacts_url = _validate_optional_url(artifacts_url, "Google Drive / artifacts link")
+        if notebook_url is not None:
+            record.notebook_url = _validate_optional_url(notebook_url, "Training notebook link")
+        if notes is not None:
+            record.notes = notes.strip() or None
+
+        merged_metrics: Dict[str, Any] = dict(record.metrics or {})
+        if results_csv and results_csv.filename:
+            csv_bytes = await results_csv.read()
+            if csv_bytes:
+                csv_metrics = _parse_results_csv(csv_bytes)
+                merged_metrics.update(csv_metrics)
+
+        for key, label, raw_val in (
+            ("map50", "mAP@50", map50),
+            ("map50_95", "mAP@50-95", map50_95),
+            ("precision", "Precision", precision),
+            ("recall", "Recall", recall),
+        ):
+            provided, val = _parse_optional_pct_form(raw_val, label)
+            if provided:
+                if val is None:
+                    merged_metrics.pop(key, None)
+                else:
+                    merged_metrics[key] = val
+
+        f1_provided, f1_val = _parse_optional_pct_form(f1, "F1 score")
+        if f1_provided:
+            if f1_val is None:
+                merged_metrics.pop("f1", None)
+            else:
+                merged_metrics["f1"] = f1_val
+        elif (
+            "f1" not in merged_metrics
+            and isinstance(merged_metrics.get("precision"), (int, float))
+            and isinstance(merged_metrics.get("recall"), (int, float))
+            and (merged_metrics["precision"] + merged_metrics["recall"]) > 0
+        ):
+            p_val = merged_metrics["precision"]
+            r_val = merged_metrics["recall"]
+            merged_metrics["f1"] = round(2 * p_val * r_val / (p_val + r_val), 2)
+
+        epochs_provided, epochs_val = _parse_optional_epochs_form(epochs)
+        if epochs_provided:
+            if epochs_val is None:
+                merged_metrics.pop("epochs", None)
+            else:
+                merged_metrics["epochs"] = epochs_val
+
+        if dataset_summary is not None:
+            cleaned_summary = dataset_summary.strip()[:255]
+            if cleaned_summary:
+                merged_metrics["dataset_summary"] = cleaned_summary
+            else:
+                merged_metrics.pop("dataset_summary", None)
+
+        record.metrics = merged_metrics
+
+        for device in db.query(DeviceModel).all():
+            sync = dict(device.model_sync or {})
+            if sync.get("status") == "PENDING" and sync.get("release_id") == str(release_id):
+                sync["version_tag"] = record.version_tag
+                sync["metrics"] = merged_metrics
+                sync["notes"] = record.notes
+                device.model_sync = sync
+
+        audit_metrics = {k: v for k, v in merged_metrics.items() if k != "training_history"}
+        db.add(AuditLogModel(
+            user_id=actor_id,
+            action="MODEL_UPDATED",
+            entity_type="MODEL",
+            entity_id=record.version_tag,
+            details={
+                "release_id": str(release_id),
+                "updated_by": actor_email,
+                "artifacts_url": record.artifacts_url,
+                "notebook_url": record.notebook_url,
                 "metrics": audit_metrics,
             },
             ip_address=client_ip,

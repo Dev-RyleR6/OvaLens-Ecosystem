@@ -2158,6 +2158,37 @@ def test_model_upload_metrics_push_and_edge_decision():
         assert dl.status_code == 200
         assert hashlib.sha256(dl.content).hexdigest() == expected_sha
 
+        # 3b. Edit release metadata, metrics, and provenance URLs (binary sha256 stays immutable)
+        edited_tag = f"{version_tag}-edited"
+        patch_bad = client.patch(
+            f"/api/v1/models/{release_id}",
+            headers=admin_headers,
+            data={"notebook_url": "ftp://invalid.example.com/nb"},
+        )
+        assert patch_bad.status_code == 422
+
+        patch_ok = client.patch(
+            f"/api/v1/models/{release_id}",
+            headers=admin_headers,
+            data={
+                "version_tag": edited_tag,
+                "notes": "Updated darkroom notes",
+                "map50": "96.2",
+                "artifacts_url": "",
+                "notebook_url": "https://colab.research.google.com/drive/updated-notebook",
+            },
+        )
+        assert patch_ok.status_code == 200, patch_ok.text
+        edited = patch_ok.json()
+        assert edited["version_tag"] == edited_tag
+        assert edited["sha256"] == expected_sha
+        assert edited["notes"] == "Updated darkroom notes"
+        assert edited["artifacts_url"] is None
+        assert edited["notebook_url"] == "https://colab.research.google.com/drive/updated-notebook"
+        assert edited["metrics"]["map50"] == pytest.approx(96.2, abs=0.05)
+        assert len(edited["metrics"]["training_history"]) == 2
+        version_tag = edited_tag
+
         # 4. Register test station, push release, test 409 delete guard, Decline & Accept
         assert client.post("/api/v1/devices/register", headers=edge_headers, json={
             "device_id": device_id,
@@ -2202,7 +2233,9 @@ def test_model_upload_metrics_push_and_edge_decision():
         release_id = None
     finally:
         with SessionLocal() as db:
-            db.query(AuditLogModel).filter(AuditLogModel.entity_id.in_([device_id, version_tag])).delete(synchronize_session=False)
+            db.query(AuditLogModel).filter(
+                AuditLogModel.entity_id.in_([device_id, f"yolov8n-test-{tag}", version_tag])
+            ).delete(synchronize_session=False)
             if release_id:
                 db.query(ModelReleaseModel).filter(ModelReleaseModel.release_id == release_id).delete(synchronize_session=False)
             db.query(DeviceModel).filter(DeviceModel.device_id == device_id).delete(synchronize_session=False)

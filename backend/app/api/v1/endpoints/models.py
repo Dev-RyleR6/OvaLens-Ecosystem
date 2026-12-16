@@ -113,6 +113,58 @@ def push_model_to_device(
     )
 
 
+@router.patch(
+    "/{release_id}",
+    response_model=ModelReleaseResponse,
+    summary="Update model release metadata, metrics, results CSV, or provenance links",
+)
+async def update_model_release(
+    release_id: UUID,
+    request: Request,
+    version_tag: Optional[str] = Form(None, max_length=64),
+    notes: Optional[str] = Form(None),
+    map50: Optional[str] = Form(None),
+    map50_95: Optional[str] = Form(None),
+    precision: Optional[str] = Form(None),
+    recall: Optional[str] = Form(None),
+    f1: Optional[str] = Form(None),
+    epochs: Optional[str] = Form(None),
+    dataset_summary: Optional[str] = Form(None),
+    artifacts_url: Optional[str] = Form(None),
+    notebook_url: Optional[str] = Form(None),
+    results_csv: Optional[UploadFile] = File(None),
+    db: Session = Depends(get_db),
+    current_user: UserModel = Depends(require_manager_or_admin),
+):
+    client_ip = request.client.host if request.client else None
+    form_data = await request.form()
+
+    def _form_or_clear(field_name: str, parsed_value: Optional[str]) -> Optional[str]:
+        if parsed_value is not None:
+            return parsed_value
+        return "" if field_name in form_data else None
+
+    return await ModelService.update_release(
+        db=db,
+        release_id=release_id,
+        actor_email=current_user.email,
+        actor_id=current_user.user_id,
+        version_tag=version_tag,
+        notes=_form_or_clear("notes", notes),
+        map50=_form_or_clear("map50", map50),
+        map50_95=_form_or_clear("map50_95", map50_95),
+        precision=_form_or_clear("precision", precision),
+        recall=_form_or_clear("recall", recall),
+        f1=_form_or_clear("f1", f1),
+        epochs=_form_or_clear("epochs", epochs),
+        dataset_summary=_form_or_clear("dataset_summary", dataset_summary),
+        artifacts_url=_form_or_clear("artifacts_url", artifacts_url),
+        notebook_url=_form_or_clear("notebook_url", notebook_url),
+        results_csv=results_csv,
+        client_ip=client_ip,
+    )
+
+
 @router.delete(
     "/{release_id}",
     status_code=status.HTTP_204_NO_CONTENT,
