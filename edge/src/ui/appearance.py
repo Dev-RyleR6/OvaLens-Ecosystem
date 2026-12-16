@@ -98,7 +98,7 @@ def apply_appearance(root, appearance, remember=True):
 
 def appearance_picker(parent, root):
     from .select_field import SelectField
-    field = SelectField(parent, values=['Dim slate', 'Soft light'], width=144, height=36,
+    field = SelectField(parent, values=['Dim slate', 'Soft light'], width=136, height=36,
                         command=lambda value: apply_appearance(root, 'light' if value == 'Soft light' else 'dim'))
     field.set('Soft light' if T.appearance == 'light' else 'Dim slate')
     field._appearance_picker = True

@@ -124,12 +124,12 @@ class CameraControlsPanel(ctk.CTkFrame):
         for name in order:
             row = self._row(body, name, (AUTO_CONTROLS | NUMERIC_CONTROLS)[name])
             if name in AUTO_CONTROLS:
-                control = SelectField(row, values=['Unchanged', 'On', 'Off', 'Saved value'], width=140, height=34, font=(FUTheme.FONT_FAMILY, 13), command=self._mode_changed)
+                control = SelectField(row, values=['Unchanged', 'On', 'Off', 'Saved value'], width=140, height=36, font=(FUTheme.FONT_FAMILY, 13), command=self._mode_changed)
                 self.modes[name] = control
             else:
-                control = ctk.CTkEntry(row, width=92, height=34, font=(FUTheme.FONT_FAMILY, 13),
-                    fg_color=FUTheme.BG_LIGHT, border_color=FUTheme.BORDER_DARK,
-                    placeholder_text="")
+                control = ctk.CTkEntry(row, width=92, height=36, font=(FUTheme.FONT_FAMILY, 13),
+                    fg_color=FUTheme.INPUT_BG, border_color=FUTheme.BORDER_CONTROL,
+                    corner_radius=10, text_color=FUTheme.TEXT_PRIMARY, placeholder_text="")
                 self.entries[name] = control
                 self._slider(row.master, row, name)
                 control.bind("<KeyRelease>", lambda _, name=name: self._entry_changed(name))
@@ -160,7 +160,8 @@ class CameraControlsPanel(ctk.CTkFrame):
         fields = []
         for label in ("Min", "Max"):
             ctk.CTkLabel(editor, text=label, width=28, font=(FUTheme.FONT_FAMILY, 13)).pack(side="left")
-            field = ctk.CTkEntry(editor, width=75, height=30)
+            field = ctk.CTkEntry(editor, width=75, height=36, corner_radius=8,
+                fg_color=FUTheme.INPUT_BG, border_color=FUTheme.BORDER_CONTROL, text_color=FUTheme.TEXT_PRIMARY)
             field.pack(side="left", padx=(0, 5))
             fields.append(field)
         set_button = ctk.CTkButton(editor, text="Set", width=48, height=36,
@@ -325,7 +326,7 @@ class CameraControlsPanel(ctk.CTkFrame):
         row = ctk.CTkFrame(body, fg_color="transparent")
         row.pack(fill="x", pady=8)
         ctk.CTkLabel(row, text="Steps per click", font=(FUTheme.FONT_FAMILY, 13)).pack(side="left")
-        self.jog_steps = SelectField(row, values=['10', '25', '50', '100', '250', '500', '1000'], width=100)
+        self.jog_steps = SelectField(row, values=['10', '25', '50', '100', '250', '500', '1000'], width=96, height=36)
         self.jog_steps.set("25")
         self.jog_steps.pack(side="right")
         jogs = ctk.CTkFrame(body, fg_color="transparent")

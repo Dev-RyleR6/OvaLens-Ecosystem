@@ -89,6 +89,8 @@ class BatchSetupWindow(ctk.CTkToplevel):
         self.label(self.pick_frame, "Find a saved batch", bold=True)
         self.search_text = ctk.StringVar(master=self, value="")
         self.search = ctk.CTkEntry(self.pick_frame, textvariable=self.search_text, height=44,
+                                  corner_radius=10, fg_color=T.INPUT_BG, border_color=T.BORDER_CONTROL,
+                                  text_color=T.TEXT_PRIMARY, placeholder_text_color=T.TEXT_MUTED,
                                   placeholder_text="Search batch code or incubator")
         self.search.pack(fill="x", pady=(2, 6))
         self.search_text.trace_add("write", lambda *_: self.populate_pick())
@@ -111,7 +113,8 @@ class BatchSetupWindow(ctk.CTkToplevel):
         self.common = ctk.CTkFrame(footer, fg_color="transparent")
         self.common.pack(fill="x", pady=(0, 12))
         self._quantity_custom = False
-        self.target = ctk.CTkEntry(self.common, height=44, width=120)
+        self.target = ctk.CTkEntry(self.common, height=44, width=120, corner_radius=10,
+                                  fg_color=T.INPUT_BG, border_color=T.BORDER_CONTROL, text_color=T.TEXT_PRIMARY)
         self.target.pack(side="bottom", fill="x", pady=(8, 0))
         ctk.CTkLabel(self.common, text="Eggs to scan this run", anchor="w",
             font=(T.FONT_FAMILY, 14, "bold"), text_color=T.TEXT_PRIMARY).pack(fill="x")
@@ -130,7 +133,8 @@ class BatchSetupWindow(ctk.CTkToplevel):
 
     def entry(self, parent, label, placeholder=""):
         self.label(parent, label)
-        widget = ctk.CTkEntry(parent, fg_color=T.PANEL_LIGHT_ALT, text_color=T.TEXT_PRIMARY,
+        widget = ctk.CTkEntry(parent, fg_color=T.INPUT_BG, border_color=T.BORDER_CONTROL,
+                            text_color=T.TEXT_PRIMARY, corner_radius=10,
                             placeholder_text=placeholder, placeholder_text_color=T.TEXT_MUTED, height=44)
         widget.pack(fill="x", pady=(2, 8))
         return widget
@@ -382,7 +386,7 @@ class BatchSetupWindow(ctk.CTkToplevel):
         dialog.grab_set()
         self.app._center_window(dialog, 540, 320)
 
-        card = ctk.CTkFrame(dialog, fg_color=T.PANEL_LIGHT, corner_radius=8, border_width=1, border_color=T.BORDER)
+        card = ctk.CTkFrame(dialog, fg_color=T.PANEL_LIGHT, corner_radius=12, border_width=1, border_color=T.BORDER)
         card.pack(fill="both", expand=True, padx=16, pady=16)
         ctk.CTkLabel(
             card, text="Batch unavailable — Overdue or already done",
@@ -476,7 +480,7 @@ class BatchSetupWindow(ctk.CTkToplevel):
         dialog.grab_set()
         self.app._center_window(dialog, 540, 480)
 
-        card = ctk.CTkFrame(dialog, fg_color=T.PANEL_LIGHT, corner_radius=8, border_width=1, border_color=T.BORDER)
+        card = ctk.CTkFrame(dialog, fg_color=T.PANEL_LIGHT, corner_radius=12, border_width=1, border_color=T.BORDER)
         card.pack(fill="both", expand=True, padx=16, pady=16)
 
         ctk.CTkLabel(
