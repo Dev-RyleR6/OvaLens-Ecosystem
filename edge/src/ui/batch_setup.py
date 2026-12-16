@@ -1,5 +1,6 @@
 """Offline-first batch setup. All storage/network work stays off the Tk thread."""
 from datetime import datetime
+import os
 import queue
 import threading
 from uuid import uuid4
@@ -21,6 +22,7 @@ class BatchSetupWindow(ctk.CTkToplevel):
         self.busy, self.loaded = False, False
         self._overridden_batch_ids = set()
         self._override_dialog = None
+        self._server_dialog = None
         self.draft_id = str(uuid4())
         self.title("Set up run")
         self.geometry("760x740")
@@ -64,9 +66,16 @@ class BatchSetupWindow(ctk.CTkToplevel):
         self.operator_status = ctk.CTkLabel(self.operator_area, text="", wraplength=450,
                                            justify="left", text_color=T.TEXT_MUTED)
         self.operator_status.pack(fill="x", pady=(0, 4))
-        ctk.CTkButton(operator_actions, text="Refresh staff", height=32, width=116, fg_color="transparent",
+        ctk.CTkButton(operator_actions, text="Refresh staff", height=32, width=106, fg_color="transparent",
                      text_color=T.TEXT_SECONDARY, hover_color=T.PANEL_ACCENT,
                      command=app.refresh_registered_operators).pack(side="right")
+        self.server_btn = ctk.CTkButton(
+            operator_actions, text="Server setup", height=32, width=104,
+            fg_color=T.PANEL_LIGHT_ALT, text_color=T.TEXT_PRIMARY,
+            hover_color=T.PANEL_ACCENT, border_width=1, border_color=T.BORDER_CONTROL,
+            command=self.open_server_setup,
+        )
+        self.server_btn.pack(side="right", padx=(0, 6))
         self.mode = ctk.CTkSegmentedButton(self.body, values=["Choose batch", "Create batch"],
             selected_color=T.SELECTION_BG, selected_hover_color=T.SELECTION_HOVER,
             unselected_color=T.PANEL_LIGHT_ALT, text_color=T.TEXT_PRIMARY, command=self.change_mode)
@@ -444,6 +453,207 @@ class BatchSetupWindow(ctk.CTkToplevel):
             self.app._jobs.submit(work, saved, self.failed)
         except (queue.Full, RuntimeError) as exc:
             self.failed(str(exc))
+
+    def open_server_setup(self):
+        """Allow operators to configure backend URL, API key, and Device ID right inside Set up run."""
+        if self.busy:
+            return
+        if self._server_dialog is not None and self._server_dialog.winfo_exists():
+            self._server_dialog.focus_set()
+            return
+        from ..core.settings import EdgeSettings
+        from ..sync.sync_worker import BackgroundSyncWorker
+
+        dialog = ctk.CTkToplevel(self)
+        self._server_dialog = dialog
+        dialog.title("Configure backend server")
+        dialog.geometry("540x480")
+        dialog.configure(fg_color=T.BG_LIGHT)
+        dialog.transient(self)
+        dialog.grab_set()
+        self.app._center_window(dialog, 540, 480)
+
+        card = ctk.CTkFrame(dialog, fg_color=T.PANEL_LIGHT, corner_radius=8, border_width=1, border_color=T.BORDER)
+        card.pack(fill="both", expand=True, padx=16, pady=16)
+
+        ctk.CTkLabel(
+            card, text="Backend server & credentials",
+            font=(T.FONT_FAMILY, 16, "bold"), text_color=T.TEXT_PRIMARY,
+        ).pack(anchor="w", padx=16, pady=(14, 2))
+        ctk.CTkLabel(
+            card,
+            text="Point this Edge station to the central FastAPI backend on your network and set its API key.",
+            wraplength=470, justify="left", anchor="w",
+            font=(T.FONT_FAMILY, 12), text_color=T.TEXT_MUTED,
+        ).pack(fill="x", padx=16, pady=(0, 10))
+
+        station = getattr(self.app, "station", None)
+        server_cfg = getattr(getattr(station, "settings", None), "server", None)
+        sync = getattr(self.app, "sync_worker", None)
+        initial_url = (
+            getattr(server_cfg, "api_base_url", None)
+            or getattr(sync, "api_base_url", None)
+            or os.getenv("API_BASE_URL", "http://localhost:8000")
+        )
+        initial_key = (
+            getattr(server_cfg, "api_key", None)
+            or getattr(sync, "api_key", None)
+            or os.getenv("API_KEY", "")
+        )
+        initial_dev = (
+            getattr(server_cfg, "device_id", None)
+            or getattr(sync, "device_id", None)
+            or getattr(self.app, "device_id", "")
+        )
+
+        form = ctk.CTkFrame(card, fg_color="transparent")
+        form.pack(fill="x", padx=16, pady=(0, 6))
+
+        url_entry = self.entry(form, "Backend API URL (e.g. http://192.168.1.50:8000)", "http://localhost:8000")
+        url_entry.insert(0, initial_url)
+
+        key_entry = self.entry(form, "Station API key (X-API-Key)", "dev-api-key-123")
+        key_entry.insert(0, initial_key)
+
+        dev_entry = self.entry(form, "Device ID (optional)", "STATION-01-RP5")
+        dev_entry.insert(0, initial_dev)
+
+        status_label = ctk.CTkLabel(
+            card, text="", wraplength=470, justify="left", anchor="w",
+            font=(T.FONT_FAMILY, 12), text_color=T.TEXT_SECONDARY,
+        )
+        status_label.pack(fill="x", padx=16, pady=(4, 10))
+
+        actions = ctk.CTkFrame(card, fg_color="transparent")
+        actions.pack(side="bottom", fill="x", padx=16, pady=(0, 14))
+
+        def close_dialog():
+            self._server_dialog = None
+            if dialog.winfo_exists():
+                dialog.destroy()
+            if self.winfo_exists():
+                self.grab_set()
+
+        def read_payload():
+            base = (station.settings.snapshot() if station and hasattr(station, "settings") else EdgeSettings().snapshot())
+            base["server"] = {
+                "api_base_url": url_entry.get().strip(),
+                "api_key": key_entry.get().strip(),
+                "device_id": dev_entry.get().strip(),
+                "dev_mode": True,
+            }
+            validated = EdgeSettings.from_dict(base)
+            return validated.server
+
+        def test_conn():
+            try:
+                cfg = read_payload()
+            except ValueError as exc:
+                status_label.configure(text=str(exc), text_color=T.REJECT_RED_TEXT)
+                return
+            effective_key = cfg.api_key or os.getenv("API_KEY", "")
+            status_label.configure(text="Testing backend health & API key...", text_color=T.TEXT_MUTED)
+            def probe():
+                h = BackgroundSyncWorker.probe_server_health(cfg.api_base_url)
+                if not h.get("ok"):
+                    return h, None
+                return h, BackgroundSyncWorker.probe_operator_auth(cfg.api_base_url, effective_key)
+            def done(res):
+                if not dialog.winfo_exists():
+                    return
+                h, auth = res
+                if not h.get("ok"):
+                    msg = f"Unreachable: {h.get('error') or 'HTTP ' + str(h.get('status_code'))}"
+                    status_label.configure(text=msg, text_color=T.REJECT_RED_TEXT)
+                elif auth and not auth.get("ok"):
+                    status_label.configure(
+                        text=f"Connected (HTTP {h['status_code']}), but auth failed: {auth.get('error')}",
+                        text_color=T.REJECT_RED_TEXT,
+                    )
+                else:
+                    status_label.configure(
+                        text=f"Connected & authorized ({h['latency_ms']} ms): {h['url']}",
+                        text_color=T.FERTILE_GREEN_TEXT,
+                    )
+            self.app._jobs.submit(probe, done, lambda e: dialog.winfo_exists() and status_label.configure(text=str(e), text_color=T.REJECT_RED_TEXT))
+
+        def save_and_refresh():
+            try:
+                cfg = read_payload()
+            except ValueError as exc:
+                status_label.configure(text=str(exc), text_color=T.REJECT_RED_TEXT)
+                return
+            status_label.configure(text="Saving configuration & fetching staff and batches...", text_color=T.TEXT_MUTED)
+            dialog.save_btn.configure(state="disabled")
+            def work():
+                saved = cfg
+                if station is not None and hasattr(station, "apply_server_settings"):
+                    saved = station.apply_server_settings(cfg, save=True)
+                effective_key = saved.api_key or os.getenv("API_KEY", "")
+                if sync is not None and hasattr(sync, "configure_server"):
+                    sync.configure_server(
+                        saved.api_base_url,
+                        effective_key,
+                        device_id=saved.device_id or None,
+                    )
+                batches = sync.fetch_active_batches() if sync is not None else self.app.db.list_available_batches()
+                batch_err = getattr(sync, "last_batch_fetch_error", None) if sync is not None else None
+                op_state = None
+                op_err = None
+                if sync is not None:
+                    try:
+                        op_state = sync.fetch_operators()
+                    except Exception as exc:
+                        op_err = str(exc)
+                return saved, batches, batch_err, op_state, op_err
+            def applied(res):
+                saved, batches, batch_err, op_state, op_err = res
+                if saved.device_id:
+                    self.app.device_id = saved.device_id
+                if self.winfo_exists():
+                    self.refresh(batches)
+                    if op_state is not None:
+                        self.app._apply_operator_state(op_state)
+                        self.refresh_operators(op_state)
+                        self.operator_status.configure(text="Registered staff refreshed.")
+                    elif op_err:
+                        self.operator_status.configure(text=f"Staff fetch failed: {op_err}")
+                    if batch_err or op_err:
+                        details = " | ".join(x for x in (batch_err, op_err) if x)
+                        self.notice.configure(text=f"Saved server ({saved.api_base_url}), fetch warning: {details}")
+                    else:
+                        self.notice.configure(text=f"Connected to {saved.api_base_url}. Staff and active batches refreshed.")
+                close_dialog()
+            def failed(err):
+                if dialog.winfo_exists():
+                    dialog.save_btn.configure(state="normal")
+                    status_label.configure(text=str(err), text_color=T.REJECT_RED_TEXT)
+            self.app._jobs.submit(work, applied, failed)
+
+        dialog.protocol("WM_DELETE_WINDOW", close_dialog)
+        dialog.url_entry = url_entry
+        dialog.key_entry = key_entry
+        dialog.dev_entry = dev_entry
+        dialog.test_btn = ctk.CTkButton(
+            actions, text="Test", width=84, height=40,
+            fg_color=T.PANEL_LIGHT_ALT, hover_color=T.PANEL_ACCENT,
+            border_width=1, border_color=T.BORDER_CONTROL, text_color=T.TEXT_PRIMARY,
+            command=test_conn,
+        )
+        dialog.test_btn.pack(side="left", padx=(0, 8))
+        ctk.CTkButton(
+            actions, text="Cancel", width=90, height=40,
+            fg_color=T.PANEL_LIGHT_ALT, hover_color=T.PANEL_ACCENT,
+            border_width=1, border_color=T.BORDER_CONTROL, text_color=T.TEXT_PRIMARY,
+            command=close_dialog,
+        ).pack(side="left")
+        dialog.save_btn = ctk.CTkButton(
+            actions, text="Save & refresh", height=40,
+            fg_color=T.PRIMARY_MAROON, hover_color=T.HOVER_MAROON,
+            text_color=T.TEXT_WHITE, font=(T.FONT_FAMILY, 13, "bold"),
+            command=save_and_refresh,
+        )
+        dialog.save_btn.pack(side="right", fill="x", expand=True, padx=(8, 0))
 
     def close(self):
         if not self.busy:

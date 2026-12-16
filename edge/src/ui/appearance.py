@@ -1,12 +1,14 @@
 """Visual-only appearance preference, independent of rig configuration."""
 import json
 from pathlib import Path
+import sys
 import tkinter as tk
 
 import customtkinter as ctk
 from .theme import FUTheme as T, DIM_PALETTE, LIGHT_PALETTE, set_palette
 
-PREFERENCE = Path(__file__).resolve().parents[2] / 'db' / 'ui_appearance.json'
+_ROOT = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[2]
+PREFERENCE = _ROOT / 'db' / 'ui_appearance.json'
 
 
 def load_appearance():

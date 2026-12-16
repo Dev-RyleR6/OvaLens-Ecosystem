@@ -158,3 +158,74 @@ def test_unavailable_batch_prompts_for_force_override_and_allows_cancel_or_force
         assert app.db.get_batch_preferences()["force_override"] is True
     finally:
         finish(app)
+
+
+def test_server_setup_inside_batch_dialog_configures_sync_and_refreshes(hidden_ui, tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from src.core.settings import EdgeSettings, SettingsStore
+    from src.core.station import EdgeStation
+    from src.sync.sync_worker import BackgroundSyncWorker
+
+    app, _, _ = preview_app(tmp_path)
+    store = SettingsStore(tmp_path / "edge_settings.json")
+    app.station = EdgeStation(app.camera, app.inference_worker, app.db, app.device_id, store=store)
+    app.sync_worker = BackgroundSyncWorker(app.db, "http://localhost:8000", "", device_id=app.device_id)
+
+    op_id = str(uuid4()) if "uuid4" in globals() else "11111111-1111-4111-8111-111111111111"
+    remote_batch = {
+        "batch_id": "BATCH-LAN-01",
+        "batch_code": "BATCH-LAN-01",
+        "breed": "KAYUMANGGI",
+        "incubator_id": "INC-LAN",
+        "initial_egg_count": 40,
+        "set_date": datetime.now(timezone.utc).isoformat(),
+        "notes": None,
+        "current_stage": "SETTING",
+        "status": "INCUBATING",
+        "total_scanned": 0,
+        "session_count": 0,
+        "max_set_number": 0,
+    }
+
+    def fake_get(url, headers=None, params=None, timeout=None):
+        assert url.startswith("http://172.16.54.99:8000/api/v1/")
+        if url.endswith("/operators"):
+            assert (headers or {}).get("X-API-Key") == "lan-secret-key"
+            return SimpleNamespace(
+                status_code=200,
+                raise_for_status=lambda: None,
+                json=lambda: [{"user_id": op_id, "full_name": "LAN Operator", "role": "OPERATOR"}],
+            )
+        if "/batches/active" in url:
+            return SimpleNamespace(status_code=200, json=lambda: [remote_batch])
+        return SimpleNamespace(status_code=200, json=lambda: {})
+
+    monkeypatch.setattr("src.sync.sync_worker.requests.get", fake_get)
+
+    try:
+        app.deiconify()
+        app.open_batch_setup_dialog()
+        dialog = app._batch_setup_window
+        pump(app, lambda: dialog.loaded)
+
+        dialog.server_btn.invoke()
+        pump(app, lambda: dialog._server_dialog is not None)
+        srv = dialog._server_dialog
+        fill(srv.url_entry, "http://172.16.54.99:8000/")
+        fill(srv.key_entry, "lan-secret-key")
+        fill(srv.dev_entry, "STATION-LAN-02")
+        srv.save_btn.invoke()
+
+        pump(app, lambda: dialog._server_dialog is None)
+        assert app.sync_worker.api_base_url == "http://172.16.54.99:8000"
+        assert app.sync_worker.api_key == "lan-secret-key"
+        assert app.sync_worker.device_id == "STATION-LAN-02"
+        assert "BATCH-LAN-01" in dialog.records
+        assert op_id in dialog.operator_records
+        saved = store.load()
+        assert saved.server.dev_mode is True
+        assert saved.server.api_base_url == "http://172.16.54.99:8000"
+        assert saved.server.api_key == "lan-secret-key"
+    finally:
+        finish(app)
