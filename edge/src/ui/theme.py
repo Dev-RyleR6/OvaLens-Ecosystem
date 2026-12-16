@@ -47,7 +47,7 @@ class FUTheme:
     FOCUS = "#F4B2BF"
     BRAND_TEXT = "#F4B2BF"
     BORDER_DARK = BORDER_CONTROL
-    DARKROOM_VIEWPORT = "#111317"     # Studio Viewport for Candling Stream
+    DARKROOM_VIEWPORT = "#07090D"     # Studio Viewport for Candling Stream
 
     # Separate light-workspace text from the dark camera well.
     TEXT_PRIMARY = "#F1F5F9"

@@ -18,7 +18,7 @@ import cv2
 import numpy as np
 import tkinter as tk
 from tkinter import ttk
-from PIL import Image, ImageTk
+from PIL import Image, ImageDraw, ImageTk
 import customtkinter as ctk
 from .select_field import SelectField
 
@@ -549,6 +549,23 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         self.right_panel.pack_propagate(False)
         self._build_scan_summary()
 
+    def _build_expand_icon(self):
+        img = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(img)
+        ink = (226, 232, 240, 255)
+        w = 3
+        # Four rounded-feel corner brackets (2x supersampled -> crisp 16x16 icon)
+        for points in (
+            [(5, 12), (5, 5), (12, 5)],
+            [(20, 5), (27, 5), (27, 12)],
+            [(5, 20), (5, 27), (12, 27)],
+            [(20, 27), (27, 27), (27, 20)],
+        ):
+            draw.line(points, fill=ink, width=w, joint="curve")
+        icon = img.resize((16, 16), Image.Resampling.LANCZOS)
+        self._expand_icon = ctk.CTkImage(light_image=icon, dark_image=icon, size=(16, 16))
+        return self._expand_icon
+
     def _build_camera_view(self):
         self.cycle_hud = ctk.CTkFrame(self.left_panel, fg_color="transparent")
         self.cycle_hud.pack(side="bottom", fill="x", padx=16, pady=(10, 14))
@@ -592,10 +609,24 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         self._current_photo_size = None
         self.standby_frame = ctk.CTkFrame(self.video_container, fg_color="transparent")
         self.standby_frame.place(relx=.5, rely=.5, anchor="center")
-        self.camera_label = ctk.CTkLabel(self.video_container, text="Camera", height=28, corner_radius=10,
-            fg_color=FUTheme.DARKROOM_VIEWPORT, text_color=FUTheme.VIEWPORT_TEXT,
-            font=(FUTheme.FONT_FAMILY, 12, "bold"), padx=10)
-        self.camera_label.place(x=12, y=12)
+        self.camera_pill = ctk.CTkFrame(self.video_container, fg_color="#1A202C", corner_radius=14, height=30)
+        self.camera_pill.place(x=14, y=14)
+        self.camera_status_dot = ctk.CTkFrame(self.camera_pill, width=8, height=8, corner_radius=4,
+            fg_color="#64748B")
+        self.camera_status_dot.pack(side="left", padx=(11, 7), pady=11)
+        self.camera_label = ctk.CTkLabel(self.camera_pill, text="Camera", height=26,
+            fg_color="transparent", text_color=FUTheme.VIEWPORT_TEXT,
+            font=(FUTheme.FONT_FAMILY, 13, "bold"))
+        self.camera_label.pack(side="left", padx=(0, 12), pady=2)
+        self.viewport_expand_btn = ctk.CTkButton(
+            self.video_container, text="", image=self._build_expand_icon(), width=36, height=36,
+            corner_radius=10, border_width=0,
+            fg_color="#1A202C", hover_color="#283142",
+            command=self.toggle_fullscreen,
+        )
+        self.viewport_expand_btn.place(relx=1.0, x=-14, y=14, anchor="ne")
+        self.camera_pill.lift()
+        self.viewport_expand_btn.lift()
 
     def _build_scan_summary(self):
         self.result_banner = ctk.CTkFrame(self.right_panel, fg_color="transparent")
@@ -2071,12 +2102,24 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
                     # 2. Optimized Downsampling: Resize BGR frame first (reduces pixel processing by 4x-6x)
                     disp_frame = cv2.resize(frame, (target_w, target_h), interpolation=cv2.INTER_LINEAR)
 
-                    # 3. Draw Optical Candling Alignment Guide / Crosshairs (if enabled)
+                    # 3. Draw Clean Viewfinder Corner Brackets (if enabled)
                     if self.show_crosshairs:
-                        cx, cy = target_w // 2, target_h // 2
-                        cv2.circle(disp_frame, (cx, cy), 5, (0, 255, 0), -1, cv2.LINE_AA)
-                        cv2.line(disp_frame, (cx - 20, cy), (cx + 20, cy), (0, 255, 0), 1, cv2.LINE_AA)
-                        cv2.line(disp_frame, (cx, cy - 20), (cx, cy + 20), (0, 255, 0), 1, cv2.LINE_AA)
+                        box_w = max(80, int(target_w * 0.46))
+                        box_h = max(100, int(target_h * 0.72))
+                        bx1 = (target_w - box_w) // 2
+                        by1 = (target_h - box_h) // 2
+                        bx2 = bx1 + box_w
+                        by2 = by1 + box_h
+                        arm = max(14, min(26, int(min(box_w, box_h) * 0.14)))
+                        guide_bgr = (232, 236, 242)
+                        for px, py, dx, dy in (
+                            (bx1, by1, 1, 1),
+                            (bx2, by1, -1, 1),
+                            (bx1, by2, 1, -1),
+                            (bx2, by2, -1, -1),
+                        ):
+                            cv2.line(disp_frame, (px, py), (px + dx * arm, py), guide_bgr, 2, cv2.LINE_AA)
+                            cv2.line(disp_frame, (px, py), (px, py + dy * arm), guide_bgr, 2, cv2.LINE_AA)
 
                     # 4. Draw only this captured frame's predictions.
                     active_detections = view.result.get("detections", []) if view else []
@@ -2096,13 +2139,13 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
 
                             if is_scanning:
                                 box_bgr = (0, 215, 255)       # Gold / Amber scan lock
-                                label_str = "SCANNING..."
+                                label_str = "Scanning..."
                             elif cls_name == "FERTILE":
                                 box_bgr = (56, 122, 53)       # Agri-Green
-                                label_str = f"FERTILE: {conf*100:.1f}%"
+                                label_str = f"Fertile {conf*100:.1f}%"
                             else:
                                 box_bgr = (6, 119, 217)       # Penoy Amber
-                                label_str = f"INFERTILE: {conf*100:.1f}%"
+                                label_str = f"Infertile {conf*100:.1f}%"
 
                             # High-visibility bounding box with industrial corner brackets
                             cv2.rectangle(disp_frame, (x1, y1), (x2, y2), box_bgr, 1, cv2.LINE_AA)
@@ -2182,6 +2225,11 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         if camera_index != getattr(self, "_displayed_camera_index", None):
             self._displayed_camera_index = camera_index
             self.camera_label.configure(text=f"Camera {camera_index + 1:02d}")
+        if hasattr(self, "camera_status_dot"):
+            cam_live = bool(getattr(self.camera, "is_running", False))
+            if cam_live != getattr(self, "_displayed_camera_live", None):
+                self._displayed_camera_live = cam_live
+                self.camera_status_dot.configure(fg_color="#22C55E" if cam_live else "#64748B")
         if not getattr(self, "_queue_count_pending", False):
             self._queue_count_pending = True
             def updated(count):
