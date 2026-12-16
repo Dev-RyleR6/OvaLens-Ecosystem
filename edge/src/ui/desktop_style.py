@@ -128,11 +128,12 @@ def enable_button_keyboard(button):
         reveal_in_scroll_frame(button)
         if not hasattr(button, "_desktop_focus_border"):
             button._desktop_focus_border = (button.cget("border_color"), button.cget("border_width"))
-        button.configure(border_color=FUTheme.FOCUS, border_width=2)
+        ring = FUTheme.VIEWPORT_TEXT if button.cget("fg_color") == "#1A202C" else FUTheme.FOCUS
+        button.configure(border_color=ring, border_width=2)
     def focus_out(event):
         original = getattr(button, "_desktop_focus_border", None)
         if original is not None:
-            if button.cget("border_color") == FUTheme.FOCUS:
+            if button.cget("border_color") in {FUTheme.FOCUS, FUTheme.VIEWPORT_TEXT}:
                 button.configure(border_color=original[0], border_width=original[1])
             del button._desktop_focus_border
     canvas.bind("<FocusIn>", focus_in, add="+")

@@ -609,15 +609,6 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         self._current_photo_size = None
         self.standby_frame = ctk.CTkFrame(self.video_container, fg_color="transparent")
         self.standby_frame.place(relx=.5, rely=.5, anchor="center")
-        self.camera_pill = ctk.CTkFrame(self.video_container, fg_color="#1A202C", corner_radius=14, height=30)
-        self.camera_pill.place(x=14, y=14)
-        self.camera_status_dot = ctk.CTkFrame(self.camera_pill, width=8, height=8, corner_radius=4,
-            fg_color="#64748B")
-        self.camera_status_dot.pack(side="left", padx=(11, 7), pady=11)
-        self.camera_label = ctk.CTkLabel(self.camera_pill, text="Camera", height=26,
-            fg_color="transparent", text_color=FUTheme.VIEWPORT_TEXT,
-            font=(FUTheme.FONT_FAMILY, 13, "bold"))
-        self.camera_label.pack(side="left", padx=(0, 12), pady=2)
         self.viewport_expand_btn = ctk.CTkButton(
             self.video_container, text="", image=self._build_expand_icon(), width=36, height=36,
             corner_radius=10, border_width=0,
@@ -625,7 +616,6 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             command=self.toggle_fullscreen,
         )
         self.viewport_expand_btn.place(relx=1.0, x=-14, y=14, anchor="ne")
-        self.camera_pill.lift()
         self.viewport_expand_btn.lift()
 
     def _build_scan_summary(self):
@@ -2082,9 +2072,9 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
                     self._last_render_key = render_key
                     h, w = frame.shape[:2]
 
-                    # 1. Compute optimal viewport dimensions with cached container
-                    container_w = max(100, self._cached_container_w)
-                    container_h = max(100, self._cached_container_h)
+                    # 1. Compute optimal viewport dimensions inset inside rounded container
+                    container_w = max(160, self._cached_container_w - 20)
+                    container_h = max(120, self._cached_container_h - 20)
 
                     frame_aspect = w / max(1, h)
                     container_aspect = container_w / max(1, container_h)
@@ -2224,12 +2214,6 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         camera_index = getattr(self.camera, "camera_index", 0)
         if camera_index != getattr(self, "_displayed_camera_index", None):
             self._displayed_camera_index = camera_index
-            self.camera_label.configure(text=f"Camera {camera_index + 1:02d}")
-        if hasattr(self, "camera_status_dot"):
-            cam_live = bool(getattr(self.camera, "is_running", False))
-            if cam_live != getattr(self, "_displayed_camera_live", None):
-                self._displayed_camera_live = cam_live
-                self.camera_status_dot.configure(fg_color="#22C55E" if cam_live else "#64748B")
         if not getattr(self, "_queue_count_pending", False):
             self._queue_count_pending = True
             def updated(count):

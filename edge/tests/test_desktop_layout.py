@@ -48,8 +48,7 @@ def test_primary_controls_and_camera_survive_disclosure_and_review(hidden_ui, tm
         assert app.video_container.winfo_width() > app.right_panel.winfo_width()
         assert app.video_container.winfo_height() > 200
         assert bounds(app.video_container)[3] <= bounds(app.cycle_hud)[1]
-        contained(app.camera_label, app.video_container)
-        assert app.camera_label.cget("text") == "Camera 01"
+        contained(app.viewport_expand_btn, app.video_container)
         assert app.history_btn.winfo_ismapped()
         assert app.history_btn.cget("text") == "Scan history"
         contained(app.history_btn, app.header_frame)
