@@ -47,7 +47,7 @@ class BatchSetupWindow(ctk.CTkToplevel):
         actions.pack(side="bottom", fill="x")
         self.cancel = ctk.CTkButton(actions, text="Cancel", width=96, height=40,
             fg_color=T.PANEL_LIGHT_ALT, hover_color=T.PANEL_ACCENT,
-            corner_radius=10, border_width=0,
+            font=(T.FONT_FAMILY, 13, "bold"), corner_radius=8, border_width=0,
             command=self.close, text_color=T.TEXT_PRIMARY, text_color_disabled=T.TEXT_MUTED)
         self.cancel.pack(side="left")
         self.save = ctk.CTkButton(actions, text="Use batch", height=44, fg_color=T.PRIMARY_MAROON,
@@ -70,14 +70,16 @@ class BatchSetupWindow(ctk.CTkToplevel):
         self.operator_status = ctk.CTkLabel(self.operator_area, text="", wraplength=450,
                                            justify="left", text_color=T.TEXT_MUTED)
         self.operator_status.pack(fill="x", pady=(0, 4))
-        ctk.CTkButton(operator_actions, text="Refresh staff", height=36, width=96, fg_color="transparent",
+        ctk.CTkButton(operator_actions, text="Refresh staff", height=36, width=100, fg_color="transparent",
+                     font=(T.FONT_FAMILY, 13, "bold"),
                      text_color=T.TEXT_SECONDARY, hover_color=T.PANEL_ACCENT,
-                     corner_radius=10, border_width=0,
+                     corner_radius=8, border_width=0,
                      command=app.refresh_registered_operators).pack(side="right")
         self.server_btn = ctk.CTkButton(
-            operator_actions, text="Server setup", height=36, width=96,
+            operator_actions, text="Server setup", height=36, width=100,
+            font=(T.FONT_FAMILY, 13, "bold"),
             fg_color=T.PANEL_LIGHT_ALT, text_color=T.TEXT_PRIMARY,
-            hover_color=T.PANEL_ACCENT, corner_radius=10, border_width=0,
+            hover_color=T.PANEL_ACCENT, corner_radius=8, border_width=0,
             command=self.open_server_setup,
         )
         self.server_btn.pack(side="right", padx=(0, 6))
@@ -91,8 +93,9 @@ class BatchSetupWindow(ctk.CTkToplevel):
         self.label(self.pick_frame, "Find a saved batch", bold=True)
         self.search_text = ctk.StringVar(master=self, value="")
         self.search = ctk.CTkEntry(self.pick_frame, textvariable=self.search_text, height=44,
-                                  corner_radius=10, fg_color=T.INPUT_BG, border_color=T.BORDER_CONTROL,
+                                  corner_radius=8, border_width=0, fg_color=T.INPUT_BG, border_color=T.BORDER_CONTROL,
                                   text_color=T.TEXT_PRIMARY, placeholder_text_color=T.TEXT_MUTED,
+                                  font=(T.FONT_FAMILY, 14),
                                   placeholder_text="Search batch code or incubator")
         self.search.pack(fill="x", pady=(2, 6))
         self.search_text.trace_add("write", lambda *_: self.populate_pick())
@@ -115,7 +118,8 @@ class BatchSetupWindow(ctk.CTkToplevel):
         self.common = ctk.CTkFrame(footer, fg_color="transparent")
         self.common.pack(fill="x", pady=(0, 12))
         self._quantity_custom = False
-        self.target = ctk.CTkEntry(self.common, height=44, width=120, corner_radius=10,
+        self.target = ctk.CTkEntry(self.common, height=44, width=120, corner_radius=8, border_width=0,
+                                  font=(T.FONT_FAMILY, 14),
                                   fg_color=T.INPUT_BG, border_color=T.BORDER_CONTROL, text_color=T.TEXT_PRIMARY)
         self.target.pack(side="bottom", fill="x", pady=(8, 0))
         ctk.CTkLabel(self.common, text="Eggs to scan this run", anchor="w",
@@ -136,7 +140,8 @@ class BatchSetupWindow(ctk.CTkToplevel):
     def entry(self, parent, label, placeholder=""):
         self.label(parent, label)
         widget = ctk.CTkEntry(parent, fg_color=T.INPUT_BG, border_color=T.BORDER_CONTROL,
-                            text_color=T.TEXT_PRIMARY, corner_radius=10,
+                            text_color=T.TEXT_PRIMARY, corner_radius=8, border_width=0,
+                            font=(T.FONT_FAMILY, 14),
                             placeholder_text=placeholder, placeholder_text_color=T.TEXT_MUTED, height=44)
         widget.pack(fill="x", pady=(2, 8))
         return widget
@@ -645,15 +650,17 @@ class BatchSetupWindow(ctk.CTkToplevel):
         dialog.dev_entry = dev_entry
         dialog.test_btn = ctk.CTkButton(
             actions, text="Test", width=76, height=36,
+            font=(T.FONT_FAMILY, 13, "bold"),
             fg_color=T.PANEL_LIGHT_ALT, hover_color=T.PANEL_ACCENT,
-            corner_radius=10, border_width=0, text_color=T.TEXT_PRIMARY,
+            corner_radius=8, border_width=0, text_color=T.TEXT_PRIMARY,
             command=test_conn,
         )
         dialog.test_btn.pack(side="left", padx=(0, 8))
         ctk.CTkButton(
             actions, text="Cancel", width=84, height=36,
+            font=(T.FONT_FAMILY, 13, "bold"),
             fg_color=T.PANEL_LIGHT_ALT, hover_color=T.PANEL_ACCENT,
-            corner_radius=10, border_width=0, text_color=T.TEXT_PRIMARY,
+            corner_radius=8, border_width=0, text_color=T.TEXT_PRIMARY,
             command=close_dialog,
         ).pack(side="left")
         dialog.save_btn = ctk.CTkButton(

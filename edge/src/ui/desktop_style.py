@@ -70,15 +70,15 @@ def install_entry_focus(root):
         control = event.widget.master
         if isinstance(control, ctk.CTkEntry):
             reveal_in_scroll_frame(control)
-            control._desktop_border = control.cget('border_color')
-            control.configure(border_color=FUTheme.FOCUS)
+            control._desktop_border = (control.cget('border_color'), control.cget('border_width'))
+            control.configure(border_color=FUTheme.FOCUS, border_width=2)
 
     def focus_out(event):
         control = event.widget.master
         if isinstance(control, ctk.CTkEntry) and hasattr(control, '_desktop_border'):
             # Retain a validation color applied while editing.
             if control.cget('border_color') == FUTheme.FOCUS:
-                control.configure(border_color=control._desktop_border)
+                control.configure(border_color=control._desktop_border[0], border_width=control._desktop_border[1])
             del control._desktop_border
 
     def mapped(event):
@@ -199,8 +199,19 @@ def add_dialog_stop(parent, app):
 
 def finish_dialog_layout(dialog):
     """Measure the completed widget tree before fitting prose; early frames can be 1px wide."""
-    from .branding import apply_app_icon
-    apply_app_icon(dialog)
+    if sys.platform == "win32":
+        from .branding import ICON_ICO_PATH
+        if ICON_ICO_PATH.is_file():
+            def _set_ico():
+                try:
+                    if dialog.winfo_exists():
+                        dialog.iconbitmap(str(ICON_ICO_PATH))
+                except tk.TclError:
+                    pass
+            try:
+                dialog.after(260, _set_ico)
+            except tk.TclError:
+                pass
     dialog.update_idletasks()
     fit = getattr(dialog, "_desktop_fit", None)
     if fit is not None:

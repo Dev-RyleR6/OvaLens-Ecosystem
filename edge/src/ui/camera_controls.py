@@ -33,9 +33,9 @@ class CameraControlsPanel(ctk.CTkFrame):
         self.base = app.station.settings.camera
         header = ctk.CTkFrame(self, fg_color="transparent")
         header.pack(fill="x", padx=18, pady=(12, 4))
-        self.done = ctk.CTkButton(header, text="Done", width=64, height=36,
-            font=(FUTheme.FONT_FAMILY, 13), fg_color=FUTheme.PANEL_LIGHT_ALT, text_color=FUTheme.TEXT_PRIMARY,
-            hover_color=FUTheme.PANEL_ACCENT, corner_radius=10, border_width=0, command=self.close, text_color_disabled=FUTheme.TEXT_MUTED)
+        self.done = ctk.CTkButton(header, text="Done", width=66, height=36,
+            font=(FUTheme.FONT_FAMILY, 13, "bold"), fg_color=FUTheme.PANEL_LIGHT_ALT, text_color=FUTheme.TEXT_PRIMARY,
+            hover_color=FUTheme.PANEL_ACCENT, corner_radius=8, border_width=0, command=self.close, text_color_disabled=FUTheme.TEXT_MUTED)
         self.done.pack(side="right")
         ctk.CTkLabel(header, text="Camera controls", font=(FUTheme.FONT_FAMILY, 20, "bold"),
                      text_color=FUTheme.TEXT_PRIMARY).pack(side="left")
@@ -57,8 +57,8 @@ class CameraControlsPanel(ctk.CTkFrame):
             button.grid(row=0, column=column, padx=3, pady=4, sticky="ew")
             self.controls.append(button)
         restore = ctk.CTkButton(actions, text="Load saved settings", height=36,
-            font=(FUTheme.FONT_FAMILY, 13), fg_color=FUTheme.PANEL_LIGHT_ALT, text_color=FUTheme.TEXT_PRIMARY,
-            hover_color=FUTheme.PANEL_ACCENT, corner_radius=10, border_width=0, command=self.restore, text_color_disabled=FUTheme.TEXT_MUTED)
+            font=(FUTheme.FONT_FAMILY, 13, "bold"), fg_color=FUTheme.PANEL_LIGHT_ALT, text_color=FUTheme.TEXT_PRIMARY,
+            hover_color=FUTheme.PANEL_ACCENT, corner_radius=8, border_width=0, command=self.restore, text_color_disabled=FUTheme.TEXT_MUTED)
         restore.grid(row=1, column=0, columnspan=2, sticky="ew", padx=3, pady=4)
         self.controls.append(restore)
         self.notice = ctk.CTkLabel(self, text="Changes update the preview automatically.", height=18,
@@ -88,7 +88,7 @@ class CameraControlsPanel(ctk.CTkFrame):
         lighting_btns.pack(fill="x", padx=10, pady=(0, 8))
         lighting_btns.grid_columnconfigure((0, 1), weight=1)
         self.check_lighting_btn = ctk.CTkButton(lighting_btns, text="Check lighting", height=36,
-            font=(FUTheme.FONT_FAMILY, 12), fg_color=FUTheme.PANEL_LIGHT, text_color=FUTheme.TEXT_PRIMARY,
+            font=(FUTheme.FONT_FAMILY, 12, "bold"), fg_color=FUTheme.PANEL_LIGHT, text_color=FUTheme.TEXT_PRIMARY,
             hover_color=FUTheme.PANEL_ACCENT, corner_radius=8, border_width=0,
             text_color_disabled=FUTheme.TEXT_MUTED, command=self.check_lighting)
         self.check_lighting_btn.grid(row=0, column=0, padx=(0, 3), pady=(0, 4), sticky="ew")
@@ -129,7 +129,7 @@ class CameraControlsPanel(ctk.CTkFrame):
             else:
                 control = ctk.CTkEntry(row, width=92, height=36, font=(FUTheme.FONT_FAMILY, 13),
                     fg_color=FUTheme.INPUT_BG, border_color=FUTheme.BORDER_CONTROL,
-                    corner_radius=10, text_color=FUTheme.TEXT_PRIMARY, placeholder_text="")
+                    corner_radius=8, border_width=0, text_color=FUTheme.TEXT_PRIMARY, placeholder_text="")
                 self.entries[name] = control
                 self._slider(row.master, row, name)
                 control.bind("<KeyRelease>", lambda _, name=name: self._entry_changed(name))
@@ -147,7 +147,8 @@ class CameraControlsPanel(ctk.CTkFrame):
         self.lift()
 
     def _slider(self, group, row, name):
-        button = ctk.CTkButton(row, text="Range", width=54, height=36,
+        button = ctk.CTkButton(row, text="Range", width=56, height=36,
+            font=(FUTheme.FONT_FAMILY, 12, "bold"),
             fg_color=FUTheme.PANEL_LIGHT_ALT, hover_color=FUTheme.PANEL_ACCENT, text_color=FUTheme.TEXT_PRIMARY,
             corner_radius=8, border_width=0,
             command=lambda: self._toggle_range(name), text_color_disabled=FUTheme.TEXT_MUTED)
@@ -160,11 +161,12 @@ class CameraControlsPanel(ctk.CTkFrame):
         fields = []
         for label in ("Min", "Max"):
             ctk.CTkLabel(editor, text=label, width=28, font=(FUTheme.FONT_FAMILY, 13)).pack(side="left")
-            field = ctk.CTkEntry(editor, width=75, height=36, corner_radius=8,
+            field = ctk.CTkEntry(editor, width=75, height=36, corner_radius=8, border_width=0,
                 fg_color=FUTheme.INPUT_BG, border_color=FUTheme.BORDER_CONTROL, text_color=FUTheme.TEXT_PRIMARY)
             field.pack(side="left", padx=(0, 5))
             fields.append(field)
         set_button = ctk.CTkButton(editor, text="Set", width=48, height=36,
+            font=(FUTheme.FONT_FAMILY, 12, "bold"),
             fg_color=FUTheme.PANEL_LIGHT_ALT, hover_color=FUTheme.PANEL_ACCENT, text_color=FUTheme.TEXT_PRIMARY,
             corner_radius=8, border_width=0, command=lambda: self._set_range(name), text_color_disabled=FUTheme.TEXT_MUTED)
         set_button.pack(side="left")
@@ -335,8 +337,9 @@ class CameraControlsPanel(ctk.CTkFrame):
         self.jog_buttons = []
         for col, (label, direction) in enumerate((("Backward", -1), ("Forward", 1))):
             button = ctk.CTkButton(jogs, text=label, width=136, height=36,
+                font=(FUTheme.FONT_FAMILY, 13, "bold"),
                 fg_color=FUTheme.PANEL_LIGHT_ALT, hover_color=FUTheme.PANEL_ACCENT, text_color=FUTheme.TEXT_PRIMARY,
-                corner_radius=10, border_width=0,
+                corner_radius=8, border_width=0,
                 command=lambda direction=direction: self._jog(direction), text_color_disabled=FUTheme.TEXT_MUTED)
             button.grid(row=0, column=col, sticky="ew", padx=3)
             self.jog_buttons.append(button)

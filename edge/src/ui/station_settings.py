@@ -57,9 +57,9 @@ class StationSettingsWindow(ctk.CTkToplevel):
             frame = ctk.CTkFrame(content, fg_color="transparent")
             self.sections[name] = frame
             button = ctk.CTkButton(navigation, text=name, anchor="w", height=36, width=136,
-                font=(FUTheme.FONT_FAMILY, 13), fg_color="transparent",
+                font=(FUTheme.FONT_FAMILY, 13, "bold"), fg_color="transparent",
                 text_color=FUTheme.TEXT_SECONDARY, hover_color=FUTheme.PANEL_ACCENT,
-                corner_radius=10, border_width=0,
+                corner_radius=8, border_width=0,
                 command=lambda name=name: self._show_section(name))
             button.grid(row=index, column=0, sticky="ew", padx=10, pady=(12 if index == 0 else 3, 3))
             self.section_buttons[name] = button
@@ -231,7 +231,8 @@ class StationSettingsWindow(ctk.CTkToplevel):
         enable_button_keyboard(self.stop_button)
         self.done_button = ctk.CTkButton(actions, text="Done", width=72, height=36,
             fg_color=FUTheme.PANEL_LIGHT_ALT, hover_color=FUTheme.PANEL_ACCENT,
-            text_color=FUTheme.TEXT_PRIMARY, corner_radius=10, border_width=0,
+            font=(FUTheme.FONT_FAMILY, 13, "bold"),
+            text_color=FUTheme.TEXT_PRIMARY, corner_radius=8, border_width=0,
             command=self._close)
         self.done_button.pack(side="right", padx=4)
         enable_button_keyboard(self.done_button)
@@ -283,9 +284,10 @@ class StationSettingsWindow(ctk.CTkToplevel):
         row.pack(fill="x", padx=8, pady=4)
         row.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(row, text=label, anchor="w", justify="left", wraplength=300,
-                     font=(FUTheme.FONT_FAMILY, 14), text_color=FUTheme.TEXT_SECONDARY).grid(row=0, column=0, sticky="w", padx=(0, 16))
+                     font=(FUTheme.FONT_FAMILY, 14), text_color=FUTheme.TEXT_PRIMARY).grid(row=0, column=0, sticky="w", padx=(0, 16))
         entry = ctk.CTkEntry(row, height=36, width=250 if key.startswith("server.") else 150, font=(FUTheme.FONT_FAMILY, 14),
                             fg_color=FUTheme.INPUT_BG, border_color=FUTheme.BORDER_CONTROL,
+                            corner_radius=8, border_width=0,
                             text_color=FUTheme.TEXT_PRIMARY)
         entry.grid(row=0, column=1, sticky="e", padx=(0, 8))
         entry.bind("<FocusIn>", lambda _: reveal_in_scroll_frame(entry), add="+")
@@ -296,11 +298,11 @@ class StationSettingsWindow(ctk.CTkToplevel):
     def _button(self, parent, label, command, side=None):
         primary = label == "Apply for this run"
         button = ctk.CTkButton(parent, text=label, command=command, height=44 if primary else 36,
-                              width=max(92, len(label) * 7 + 16),
-                              font=(FUTheme.FONT_FAMILY, 13, "bold" if primary else "normal"),
+                              width=max(96, len(label) * 7 + 20),
+                              font=(FUTheme.FONT_FAMILY, 13, "bold"),
                               fg_color=FUTheme.PRIMARY_MAROON if primary else FUTheme.PANEL_LIGHT_ALT,
                               hover_color=FUTheme.HOVER_MAROON if primary else FUTheme.PANEL_ACCENT,
-                              corner_radius=10, border_width=0,
+                              corner_radius=8, border_width=0,
                               text_color=FUTheme.TEXT_WHITE if primary else FUTheme.TEXT_PRIMARY,
                               text_color_disabled=FUTheme.TEXT_DISABLED_ON_ACCENT if primary else FUTheme.TEXT_MUTED)
         button.pack(side=side or "top", anchor="w", padx=5, pady=4)

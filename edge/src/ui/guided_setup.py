@@ -111,11 +111,13 @@ class GuidedSetupFlow:
                 return
             proceed_prepare()
         cancel_button = ctk.CTkButton(actions, text="Cancel", width=96, height=44, fg_color=T.PANEL_LIGHT_ALT,
-                                     hover_color=T.PANEL_ACCENT, corner_radius=10, border_width=0,
+                                     font=(T.FONT_FAMILY, 13, "bold"),
+                                     hover_color=T.PANEL_ACCENT, corner_radius=8, border_width=0,
                                      text_color=T.TEXT_PRIMARY, command=cancel, text_color_disabled=T.TEXT_MUTED)
         cancel_button.pack(side="left")
         button = ctk.CTkButton(actions, text="Prepare station", width=144, height=44, fg_color=T.PRIMARY_MAROON,
-                              hover_color=T.HOVER_MAROON, corner_radius=10, border_width=0, command=confirm)
+                              font=(T.FONT_FAMILY, 13, "bold"),
+                              hover_color=T.HOVER_MAROON, corner_radius=8, border_width=0, command=confirm)
         button.pack(side="right")
         dialog.inspected, dialog.confirm_button, dialog.notice = inspected, button, notice
         dialog.cancel_button = cancel_button
@@ -187,7 +189,8 @@ class GuidedSetupFlow:
         prompt.protocol("WM_DELETE_WINDOW", change_batch)
         prompt.cancel_button = ctk.CTkButton(
             actions, text="Choose another batch", height=40, fg_color=T.PANEL_LIGHT_ALT,
-            hover_color=T.PANEL_ACCENT, corner_radius=10, border_width=0,
+            font=(T.FONT_FAMILY, 13, "bold"),
+            hover_color=T.PANEL_ACCENT, corner_radius=8, border_width=0,
             text_color=T.TEXT_PRIMARY, command=change_batch,
         )
         prompt.cancel_button.pack(side="left")

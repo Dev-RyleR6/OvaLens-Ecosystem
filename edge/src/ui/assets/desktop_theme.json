@@ -32,8 +32,8 @@
     "text_color": "#F1F5F9"
   },
   "CTkEntry": {
-    "corner_radius": 10,
-    "border_width": 1,
+    "corner_radius": 8,
+    "border_width": 0,
     "fg_color": "#111D2E",
     "border_color": "#94A3B8",
     "text_color": "#F1F5F9",

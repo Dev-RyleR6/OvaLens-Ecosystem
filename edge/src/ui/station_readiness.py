@@ -24,15 +24,15 @@ class StationReadinessPanel(ctk.CTkFrame):
         self.offline_note.pack(fill="x", padx=24, pady=(0, 8))
         actions = ctk.CTkFrame(self, fg_color="transparent")
         actions.pack(fill="x", padx=24, pady=(0, 12))
-        self.details = ctk.CTkButton(actions, text="Show details", width=112, height=36,
-            font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CONTROL), fg_color=FUTheme.PANEL_LIGHT_ALT,
-            text_color=FUTheme.TEXT_SECONDARY, hover_color=FUTheme.PANEL_ACCENT,
-            corner_radius=10, border_width=0, command=self.toggle_details, text_color_disabled=FUTheme.TEXT_MUTED)
+        self.details = ctk.CTkButton(actions, text="Show details", width=116, height=36,
+            font=(FUTheme.FONT_FAMILY, 13, "bold"), fg_color=FUTheme.PANEL_LIGHT_ALT,
+            text_color=FUTheme.TEXT_PRIMARY, hover_color=FUTheme.PANEL_ACCENT,
+            corner_radius=8, border_width=0, command=self.toggle_details, text_color_disabled=FUTheme.TEXT_MUTED)
         self.details.pack(side="left")
-        self.retry = ctk.CTkButton(actions, text="Recheck", width=84, height=36,
-            font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CONTROL), fg_color="transparent",
+        self.retry = ctk.CTkButton(actions, text="Recheck", width=86, height=36,
+            font=(FUTheme.FONT_FAMILY, 13, "bold"), fg_color="transparent",
             text_color=FUTheme.TEXT_SECONDARY, hover_color=FUTheme.PANEL_ACCENT,
-            corner_radius=10, border_width=0, command=app.run_software_checks)
+            corner_radius=8, border_width=0, command=app.run_software_checks)
         self.retry.pack(side="right")
         body = self.body = ctk.CTkScrollableFrame(self, fg_color="transparent", height=1)
         self.labels = {}
