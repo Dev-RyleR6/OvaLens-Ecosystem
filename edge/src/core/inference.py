@@ -177,8 +177,9 @@ class InferenceEngine:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         self.model_identity = {"path": os.path.abspath(self.onnx_path), "sha256": digest,
                                "input_type": inputs[0].type, "classes": names}
-        if self.model_version_tag:
-            self.model_identity["version_tag"] = self.model_version_tag
+        version_tag = getattr(self, "model_version_tag", None)
+        if version_tag:
+            self.model_identity["version_tag"] = version_tag
         self._input_name = getattr(inputs[0], "name", None)
         self._input_dtype = np.float16 if inputs[0].type == "tensor(float16)" else np.float32
         self.model_contract_verified = True

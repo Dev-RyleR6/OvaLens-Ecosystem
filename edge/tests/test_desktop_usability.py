@@ -273,3 +273,24 @@ def test_exit_progress_choices_keep_discard_or_protect_scans(hidden_ui, tmp_path
     finally:
         app.shutdown()
         app.mainloop()
+
+
+def test_scan_history_without_active_batch_selects_saved_batch_cleanly(hidden_ui, tmp_path):
+    app = station_preview(tmp_path)
+    errors = []
+    app.report_callback_exception = lambda *args: errors.append(args)
+    try:
+        saved_batch = app.current_batch_id
+        app.db.create_session("hist-session", saved_batch, app.device_id, "DAY_10", "Operator")
+        app.db.record_scan("hist-scan-1", "hist-session", saved_batch, 1, "FERTILE", 0.92, 12, "ACCEPT", [])
+        app.current_batch_id = ""
+        app.open_scan_history_modal()
+        dialog = next(w for w in app.winfo_children() if isinstance(w, __import__("customtkinter").CTkToplevel))
+        picker = next(w for w in descendants(dialog) if type(w).__name__ == "SelectField")
+        pump(app, lambda: picker.get() == saved_batch)
+        assert "" not in picker.cget("values")
+        assert any(isinstance(w, __import__("customtkinter").CTkLabel) and w.cget("text") == "#001" for w in descendants(dialog))
+        assert not errors
+    finally:
+        app.shutdown()
+        app.mainloop()

@@ -3397,21 +3397,26 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         ).pack(side="left", padx=(14, 10), pady=10)
 
         # Distinct Batches Query
-        batch_ids = [self.current_batch_id]
-        if self.current_batch_id not in batch_ids:
-            batch_ids.insert(0, self.current_batch_id)
-        batch_options = batch_ids + (["ALL (All Batches)"] if len(batch_ids) > 1 else [])
+        initial_batch = self.current_batch_id or "ALL (All Batches)"
+        batch_options = [initial_batch]
 
         batch_dropdown = SelectField(control_bar, values=batch_options, font=(FUTheme.FONT_FAMILY, 13, 'bold'), dropdown_fg_color=FUTheme.PANEL_LIGHT, dropdown_hover_color=FUTheme.PANEL_ACCENT, dropdown_text_color=FUTheme.TEXT_PRIMARY, height=36, width=236)
-        batch_dropdown.set(self.current_batch_id)
+        batch_dropdown.set(initial_batch)
         batch_dropdown.pack(side="left", padx=(0, 10), pady=10)
         def apply_batches(batches):
             if not dialog.winfo_exists():
                 return
-            ids = [b["batch_id"] for b in batches]
-            if self.current_batch_id not in ids:
+            ids = [b["batch_id"] for b in batches if b.get("batch_id")]
+            if self.current_batch_id and self.current_batch_id not in ids:
                 ids.insert(0, self.current_batch_id)
-            batch_dropdown.configure(values=ids + (["ALL (All Batches)"] if len(ids) > 1 else []))
+            options = ids + (["ALL (All Batches)"] if len(ids) > 1 else [])
+            if not options:
+                options = ["ALL (All Batches)"]
+            batch_dropdown.configure(values=options)
+            current = batch_dropdown.get()
+            if not current or current not in options or (not self.current_batch_id and current == "ALL (All Batches)" and ids):
+                batch_dropdown.set(options[0])
+                render_table()
         try:
             self._jobs.submit(self.db.get_distinct_batches, apply_batches,
                               lambda error: self._log("[HISTORY ERROR] " + error))
