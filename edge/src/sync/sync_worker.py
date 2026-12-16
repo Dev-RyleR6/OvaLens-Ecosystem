@@ -48,6 +48,7 @@ class BackgroundSyncWorker:
         self.model_version = model_version
         self.device_status = "ONLINE"
         self.heartbeat_error = None
+        self.last_batch_fetch_error: Optional[str] = None
         self.pending_calibration: Optional[Dict[str, Any]] = None
         self._pending_calibration_decisions: List[Dict[str, Any]] = []
         self._calibration_lock = threading.Lock()
@@ -76,6 +77,7 @@ class BackgroundSyncWorker:
             self.pending_model_update = None
         self.last_error = None
         self.heartbeat_error = None
+        self.last_batch_fetch_error = None
         self._is_online = False
 
     @staticmethod
@@ -100,6 +102,23 @@ class BackgroundSyncWorker:
                 "url": target,
                 "error": f"{type(exc).__name__}: {exc}",
             }
+
+    @staticmethod
+    def probe_operator_auth(api_base_url: str, api_key: str, timeout: float = 3.0) -> Dict[str, Any]:
+        """Verify X-API-Key authentication against /api/v1/operators."""
+        target = api_base_url.strip().rstrip("/")
+        clean_key = (api_key or "").strip()
+        if not clean_key:
+            return {"ok": False, "status_code": None, "error": "Missing API_KEY (.env or Developer override)"}
+        try:
+            resp = requests.get(f"{target}/api/v1/operators", headers={"X-API-Key": clean_key}, timeout=timeout)
+            return {
+                "ok": resp.status_code == 200,
+                "status_code": resp.status_code,
+                "error": None if resp.status_code == 200 else f"HTTP {resp.status_code}",
+            }
+        except requests.RequestException as exc:
+            return {"ok": False, "status_code": None, "error": f"{type(exc).__name__}: {exc}"}
 
     def start(self):
         """Start the background synchronization thread."""
@@ -634,7 +653,7 @@ class BackgroundSyncWorker:
         """Refresh the offline cache; local pending batches and legacy references remain selectable."""
         try:
             url = f"{self.api_base_url}/api/v1/batches/active"
-            headers = {"X-API-Key": self.api_key}
+            headers = {"X-API-Key": self.api_key} if self.api_key else {}
             synced_ids = self.db.get_synced_batch_ids(limit=100) if hasattr(self.db, "get_synced_batch_ids") else []
             kwargs: Dict[str, Any] = {"headers": headers, "timeout": 3.0}
             if synced_ids:
@@ -642,8 +661,11 @@ class BackgroundSyncWorker:
             resp = requests.get(url, **kwargs)
             if resp.status_code == 200:
                 self.db.cache_batches(resp.json())
-        except Exception:
-            pass
+                self.last_batch_fetch_error = None
+            else:
+                self.last_batch_fetch_error = f"Server returned HTTP {resp.status_code} from {url}"
+        except Exception as exc:
+            self.last_batch_fetch_error = f"{type(exc).__name__}: {exc}"
         return self.db.list_available_batches()
 
     def fetch_operators(self):

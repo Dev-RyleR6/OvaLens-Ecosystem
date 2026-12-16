@@ -198,11 +198,12 @@ class StationSettingsWindow(ctk.CTkToplevel):
         self._entry(developer, "server.device_id", "Station device ID override (blank = default)", "")
         sync = getattr(app, "sync_worker", None)
         active_url = getattr(sync, "api_base_url", None) or os.getenv("API_BASE_URL", "http://localhost:8000")
+        has_key = bool(getattr(sync, "api_key", "") or os.getenv("API_KEY", ""))
         self.server_status_label = ctk.CTkLabel(
             developer,
             font=(FUTheme.FONT_FAMILY, 13),
-            text=f"Active sync server: {active_url}",
-            text_color=FUTheme.TEXT_MUTED,
+            text=f"Active sync server: {active_url} (API key: {'configured' if has_key else 'MISSING'})",
+            text_color=FUTheme.TEXT_MUTED if has_key else FUTheme.REJECT_RED_TEXT,
             wraplength=760,
             justify="left",
         )
@@ -404,7 +405,11 @@ class StationSettingsWindow(ctk.CTkToplevel):
             self.app.device_id = target_dev
         if hasattr(self, "server_status_label"):
             mode_label = "Developer override active" if server_cfg.dev_mode else "Using .env default"
-            self.server_status_label.configure(text=f"Active sync server ({mode_label}): {target_url}")
+            key_label = "API key configured" if target_key else "API key MISSING"
+            self.server_status_label.configure(
+                text=f"Active sync server ({mode_label} · {key_label}): {target_url}",
+                text_color=FUTheme.TEXT_MUTED if target_key else FUTheme.REJECT_RED_TEXT,
+            )
 
     def _use_local_dev_server(self):
         self.dev_mode.set(True)
@@ -428,16 +433,26 @@ class StationSettingsWindow(ctk.CTkToplevel):
             self.notice.configure(text=str(exc))
             return
         url = settings.server.api_base_url
+        effective_key = settings.server.api_key or os.getenv("API_KEY", "")
+        def check():
+            health = BackgroundSyncWorker.probe_server_health(url)
+            if not health.get("ok"):
+                return health, None
+            return health, BackgroundSyncWorker.probe_operator_auth(url, effective_key)
         def probed(result):
-            if result.get("ok"):
-                msg = f"Server reachable (HTTP {result['status_code']} · {result['latency_ms']} ms): {result['url']}"
-            elif result.get("status_code") is not None:
-                msg = f"Server responded HTTP {result['status_code']}: {result['url']}"
+            health, auth = result
+            if not health.get("ok"):
+                if health.get("status_code") is not None:
+                    msg = f"Server responded HTTP {health['status_code']}: {health['url']}"
+                else:
+                    msg = f"Unreachable ({health.get('error', 'connection failed')}): {health['url']}"
+            elif auth and not auth.get("ok"):
+                msg = f"Server reachable (HTTP {health['status_code']} · {health['latency_ms']} ms), but operator/batch auth failed: {auth.get('error')}"
             else:
-                msg = f"Unreachable ({result.get('error', 'connection failed')}): {result['url']}"
+                msg = f"Server & API key ready (HTTP {health['status_code']} · {health['latency_ms']} ms): {health['url']}"
             self.server_status_label.configure(text=msg)
             self.notice.configure(text=msg)
-        self._job(lambda: BackgroundSyncWorker.probe_server_health(url), probed)
+        self._job(check, probed)
 
     def _apply_server_only(self):
         try:
@@ -445,12 +460,58 @@ class StationSettingsWindow(ctk.CTkToplevel):
         except ValueError as exc:
             self.notice.configure(text=str(exc))
             return
-        def applied(server_cfg):
+        env_url = os.getenv("API_BASE_URL", "http://localhost:8000").strip().rstrip("/")
+        if not settings.server.dev_mode and (
+            settings.server.api_base_url != env_url
+            or bool(settings.server.api_key)
+            or bool(settings.server.device_id)
+        ):
+            settings.server.dev_mode = True
+            self.dev_mode.set(True)
+        def work():
+            saved = self.station.apply_server_settings(settings.server, save=True)
+            self._sync_server_target_values(saved)
+            sync = getattr(self.app, "sync_worker", None)
+            batches_error = None
+            ops_error = None
+            if sync is not None:
+                try:
+                    sync.fetch_active_batches()
+                    batches_error = getattr(sync, "last_batch_fetch_error", None)
+                except Exception as exc:
+                    batches_error = str(exc)
+                try:
+                    sync.fetch_operators()
+                except Exception as exc:
+                    ops_error = str(exc)
+            return saved, batches_error, ops_error
+        def applied(outcome):
+            server_cfg, batches_error, ops_error = outcome
             self._sync_server_target(server_cfg)
-            self.notice.configure(
-                text=f"Server configuration saved ({server_cfg.api_base_url if server_cfg.dev_mode else '.env default'}). Hardware calibration preserved."
-            )
-        self._job(lambda: self.station.apply_server_settings(settings.server, save=True), applied)
+            if hasattr(self.app, "refresh_registered_operators"):
+                self.app.refresh_registered_operators()
+            target_desc = server_cfg.api_base_url if server_cfg.dev_mode else ".env default"
+            if batches_error or ops_error:
+                details = " | ".join(x for x in (batches_error, ops_error) if x)
+                self.notice.configure(text=f"Saved server ({target_desc}), but sync check reported: {details}")
+            else:
+                self.notice.configure(
+                    text=f"Server saved ({target_desc}); staff and active batches refreshed. Hardware calibration preserved."
+                )
+        self._job(work, applied)
+
+    def _sync_server_target_values(self, server_cfg):
+        sync = getattr(self.app, "sync_worker", None)
+        if server_cfg.dev_mode:
+            target_url = server_cfg.api_base_url
+            target_key = server_cfg.api_key or os.getenv("API_KEY", "")
+            target_dev = server_cfg.device_id or None
+        else:
+            target_url = os.getenv("API_BASE_URL", "http://localhost:8000")
+            target_key = os.getenv("API_KEY", "")
+            target_dev = os.getenv("DEVICE_ID") or None
+        if sync is not None and hasattr(sync, "configure_server"):
+            sync.configure_server(target_url, target_key, device_id=target_dev)
 
     def _restore(self):
         self._job(self.station.store.load, lambda value: (self._fill(value), self.notice.configure(text="Saved defaults loaded into the form. Apply to use them.")))

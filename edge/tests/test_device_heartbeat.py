@@ -223,3 +223,26 @@ def test_developer_server_settings_persist_reconfigure_and_probe(tmp_path, monke
     assert probe["ok"] is True
     assert probe["status_code"] == 200
     assert probe["url"] == "http://192.168.1.44:8000"
+
+    # Operator auth probe catches missing or rejected API keys explicitly
+    missing_auth = BackgroundSyncWorker.probe_operator_auth("http://192.168.1.44:8000", "")
+    assert missing_auth["ok"] is False and "API_KEY" in missing_auth["error"]
+
+    monkeypatch.setattr(
+        "src.sync.sync_worker.requests.get",
+        lambda url, headers=None, timeout=3.0: SimpleNamespace(
+            status_code=200 if (headers or {}).get("X-API-Key") == "dev-edge-key" else 401
+        ),
+    )
+    assert BackgroundSyncWorker.probe_operator_auth("http://192.168.1.44:8000", "wrong")["status_code"] == 401
+    assert BackgroundSyncWorker.probe_operator_auth("http://192.168.1.44:8000", "dev-edge-key")["ok"] is True
+
+    # fetch_active_batches surfaces transport/HTTP failure reason instead of silent pass
+    import requests as _req
+    def fail_batches(*args, **kwargs):
+        raise _req.ConnectionError("refused")
+    monkeypatch.setattr("src.sync.sync_worker.requests.get", fail_batches)
+    batch_db = SimpleNamespace(get_synced_batch_ids=lambda limit=100: [], list_available_batches=lambda: [], cache_batches=lambda rows: None)
+    w2 = BackgroundSyncWorker(batch_db, "http://192.168.1.44:8000", "dev-edge-key")
+    w2.fetch_active_batches()
+    assert w2.last_batch_fetch_error and "ConnectionError" in w2.last_batch_fetch_error

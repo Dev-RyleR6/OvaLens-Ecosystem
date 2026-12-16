@@ -8,6 +8,7 @@ import sqlite3
 import json
 import math
 import re
+import sys
 import uuid
 import threading
 import time
@@ -24,7 +25,11 @@ class LocalDatabaseManager:
 
     def __init__(self, db_path: Optional[str] = None):
         if db_path is None:
-            base_dir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+            base_dir = (
+                os.path.dirname(os.path.abspath(sys.executable))
+                if getattr(sys, "frozen", False)
+                else os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+            )
             db_path = os.path.join(base_dir, "db", "local_scans.db")
 
         self.db_path = os.path.realpath(os.fspath(db_path))

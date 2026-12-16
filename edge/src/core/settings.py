@@ -233,7 +233,8 @@ class EdgeSettings:
 
 class SettingsStore:
     def __init__(self, path=None):
-        self.path = Path(path or Path(__file__).resolve().parents[2] / "db" / "edge_settings.json")
+        default_root = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[2]
+        self.path = Path(path or default_root / "db" / "edge_settings.json")
 
     def load(self):
         if not self.path.exists():

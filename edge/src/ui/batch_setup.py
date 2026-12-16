@@ -144,7 +144,12 @@ class BatchSetupWindow(ctk.CTkToplevel):
         def remote():
             try:
                 records = self.app.sync_worker.fetch_active_batches()
-                self.app._ui_events.put(lambda: self.refresh(records))
+                err = getattr(self.app.sync_worker, "last_batch_fetch_error", None)
+                def update_ui():
+                    self.refresh(records)
+                    if err and self.winfo_exists():
+                        self.notice.configure(text=f"Batch refresh failed ({err}). Showing cached batches.")
+                self.app._ui_events.put(update_ui)
             except Exception:
                 pass
         threading.Thread(target=remote, daemon=True, name="OvaLens-BatchRefresh").start()

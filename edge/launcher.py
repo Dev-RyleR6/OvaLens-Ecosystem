@@ -14,9 +14,18 @@ if __name__ == "__main__":
 
 import platform
 from contextlib import ExitStack
+from pathlib import Path
 from dotenv import load_dotenv
 
-load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
+for _env_dir in dict.fromkeys((
+    Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent,
+    Path.cwd(),
+    Path(__file__).resolve().parent,
+)):
+    _env_file = _env_dir / ".env"
+    if _env_file.is_file():
+        load_dotenv(_env_file)
+        break
 
 from src.ui.splash import OvaLensSplashScreen
 from src.ui.startup_config import show_startup_config
