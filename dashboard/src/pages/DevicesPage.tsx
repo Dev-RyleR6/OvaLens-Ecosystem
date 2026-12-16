@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Camera, Cpu, ExternalLink, Layers, Radio, RefreshCw, RotateCcw, Save, Send, Trash2, Upload } from 'lucide-react';
+import { Camera, Cpu, ExternalLink, Layers, Pencil, Radio, RefreshCw, RotateCcw, Save, Send, Trash2, Upload } from 'lucide-react';
 import { apiClient } from '../api/client';
 import { Badge } from '../components/Badge';
 import { ModelTrainingVisuals } from '../components/ModelTrainingVisuals';
@@ -279,8 +279,9 @@ export function DevicesPage() {
   const [deleteReleaseTarget, setDeleteReleaseTarget] = useState<ModelRelease | null>(null);
   const [isDeletingRelease, setIsDeletingRelease] = useState(false);
 
-  // Model Upload Modal State
+  // Model Upload & Edit Modal State
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
+  const [editingRelease, setEditingRelease] = useState<ModelRelease | null>(null);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [resultsCsvFile, setResultsCsvFile] = useState<File | null>(null);
   const [uploadVersionTag, setUploadVersionTag] = useState('');
@@ -500,6 +501,7 @@ export function DevicesPage() {
   };
 
   const resetUploadModal = () => {
+    setEditingRelease(null);
     setUploadFile(null);
     setResultsCsvFile(null);
     setUploadVersionTag('');
@@ -516,15 +518,65 @@ export function DevicesPage() {
     setUploadError(null);
   };
 
+  const openEditModelModal = (release: ModelRelease) => {
+    const m = release.metrics || {};
+    setEditingRelease(release);
+    setUploadFile(null);
+    setResultsCsvFile(null);
+    setUploadVersionTag(release.version_tag);
+    setUploadMap50(typeof m.map50 === 'number' ? String(m.map50) : '');
+    setUploadMap5095(typeof m.map50_95 === 'number' ? String(m.map50_95) : '');
+    setUploadPrecision(typeof m.precision === 'number' ? String(m.precision) : '');
+    setUploadRecall(typeof m.recall === 'number' ? String(m.recall) : '');
+    setUploadF1(typeof m.f1 === 'number' ? String(m.f1) : '');
+    setUploadEpochs(typeof m.epochs === 'number' ? String(m.epochs) : '');
+    setUploadDatasetSummary(m.dataset_summary ?? '');
+    setUploadNotes(release.notes ?? '');
+    setUploadArtifactsUrl(release.artifacts_url ?? '');
+    setUploadNotebookUrl(release.notebook_url ?? '');
+    setUploadError(null);
+    setIsUploadModalOpen(true);
+  };
+
   const handleUploadModelSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!uploadFile || !uploadVersionTag.trim() || isUploadingModel) return;
+    if (!uploadVersionTag.trim() || isUploadingModel) return;
+    if (!editingRelease && !uploadFile) return;
     setIsUploadingModel(true);
     setUploadError(null);
     try {
       const formData = new FormData();
-      formData.append('file', uploadFile);
       formData.append('version_tag', uploadVersionTag.trim());
+
+      if (editingRelease) {
+        formData.append('notes', uploadNotes.trim());
+        formData.append('map50', uploadMap50.trim());
+        formData.append('map50_95', uploadMap5095.trim());
+        formData.append('precision', uploadPrecision.trim());
+        formData.append('recall', uploadRecall.trim());
+        formData.append('f1', uploadF1.trim());
+        formData.append('epochs', uploadEpochs.trim());
+        formData.append('dataset_summary', uploadDatasetSummary.trim());
+        formData.append('artifacts_url', uploadArtifactsUrl.trim());
+        formData.append('notebook_url', uploadNotebookUrl.trim());
+        if (resultsCsvFile) formData.append('results_csv', resultsCsvFile);
+
+        const updated = await apiClient.updateModelRelease(editingRelease.release_id, formData);
+        setModelReleases(previous => previous.map(item => (
+          item.release_id === updated.release_id ? updated : item
+        )));
+        setIsUploadModalOpen(false);
+        resetUploadModal();
+        void fetchDevices(true);
+        setModelFeedback({
+          tone: 'success',
+          text: `Updated model release "${updated.version_tag}".`,
+        });
+        return;
+      }
+
+      if (!uploadFile) return;
+      formData.append('file', uploadFile);
       if (uploadNotes.trim()) formData.append('notes', uploadNotes.trim());
       if (uploadMap50.trim()) formData.append('map50', uploadMap50.trim());
       if (uploadMap5095.trim()) formData.append('map50_95', uploadMap5095.trim());
@@ -547,7 +599,13 @@ export function DevicesPage() {
       });
     } catch (error: any) {
       const detail = error?.response?.data?.detail;
-      setUploadError(typeof detail === 'string' ? detail : 'Model validation or upload failed. Verify two-class Fertile/Infertile weights and try again.');
+      setUploadError(
+        typeof detail === 'string'
+          ? detail
+          : editingRelease
+            ? 'Could not save changes to this model release.'
+            : 'Model validation or upload failed. Verify two-class Fertile/Infertile weights and try again.',
+      );
     } finally {
       setIsUploadingModel(false);
     }
@@ -1400,6 +1458,16 @@ export function DevicesPage() {
                                 <span>{isStagedHere ? 'Push / manage' : 'Push update'}</span>
                               </button>
                             )}
+                            {canCalibrate && (
+                              <button
+                                type="button"
+                                className="secondary-action text-xs"
+                                aria-label={`Edit model ${release.version_tag}`}
+                                onClick={() => openEditModelModal(release)}
+                              >
+                                <Pencil aria-hidden="true" className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                             {isAdmin && (
                               <button
                                 type="button"
@@ -1449,9 +1517,13 @@ export function DevicesPage() {
 
       <Dialog
         isOpen={isUploadModalOpen}
-        onClose={() => { if (!isUploadingModel) setIsUploadModalOpen(false); }}
-        title="Upload vision model release"
-        description="Upload a two-class YOLOv8 ONNX model or .pt weights file (0=Fertile, 1=Infertile). Optionally attach Ultralytics results.csv or enter training metrics."
+        onClose={() => { if (!isUploadingModel) { setIsUploadModalOpen(false); setEditingRelease(null); } }}
+        title={editingRelease ? `Edit "${editingRelease.version_tag}" metadata` : 'Upload vision model release'}
+        description={
+          editingRelease
+            ? 'Edit version tag, metrics, results.csv training logs, release notes, or Drive/notebook links. Validated ONNX weights stay immutable.'
+            : 'Upload a two-class YOLOv8 ONNX model or .pt weights file (0=Fertile, 1=Infertile). Optionally attach Ultralytics results.csv or enter training metrics.'
+        }
       >
         <form onSubmit={event => void handleUploadModelSubmit(event)} className="space-y-4">
           {uploadError && (
@@ -1473,22 +1545,34 @@ export function DevicesPage() {
                 className="w-full px-3 py-2 bg-card border border-input rounded-lg text-sm"
               />
             </div>
-            <div>
-              <label htmlFor="model-binary-file" className="block text-sm font-medium mb-1">Model file (.onnx or .pt)</label>
-              <input
-                id="model-binary-file"
-                type="file"
-                accept=".onnx,.pt"
-                required
-                onChange={e => setUploadFile(e.target.files?.[0] ?? null)}
-                className="w-full px-2 py-2 bg-card border border-input rounded-lg text-xs"
-              />
-            </div>
+            {editingRelease ? (
+              <div>
+                <span className="block text-sm font-medium mb-1">Validated binary (locked)</span>
+                <div className="px-3 py-2 bg-slate-50 border border-border rounded-lg text-xs text-slate-600 tabular-nums">
+                  <div className="font-medium text-foreground truncate">{editingRelease.original_filename}</div>
+                  <div>{editingRelease.precision} · {editingRelease.input_shape} · {editingRelease.sha256.slice(0, 10)}…</div>
+                </div>
+              </div>
+            ) : (
+              <div>
+                <label htmlFor="model-binary-file" className="block text-sm font-medium mb-1">Model file (.onnx or .pt)</label>
+                <input
+                  id="model-binary-file"
+                  type="file"
+                  accept=".onnx,.pt"
+                  required
+                  onChange={e => setUploadFile(e.target.files?.[0] ?? null)}
+                  className="w-full px-2 py-2 bg-card border border-input rounded-lg text-xs"
+                />
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label htmlFor="model-results-csv" className="block text-sm font-medium mb-1">Ultralytics results.csv (optional)</label>
+              <label htmlFor="model-results-csv" className="block text-sm font-medium mb-1">
+                {editingRelease ? 'Replace Ultralytics results.csv (optional)' : 'Ultralytics results.csv (optional)'}
+              </label>
               <input
                 id="model-results-csv"
                 type="file"
@@ -1579,12 +1663,29 @@ export function DevicesPage() {
           </div>
 
           <div className="page-actions justify-end pt-2">
-            <button type="button" className="secondary-action" disabled={isUploadingModel} onClick={() => setIsUploadModalOpen(false)}>
+            <button
+              type="button"
+              className="secondary-action"
+              disabled={isUploadingModel}
+              onClick={() => { setIsUploadModalOpen(false); setEditingRelease(null); }}
+            >
               Cancel
             </button>
-            <button type="submit" className="primary-action" disabled={isUploadingModel || !uploadFile || !uploadVersionTag.trim()}>
-              <Upload aria-hidden="true" />
-              <span>{isUploadingModel ? 'Validating & uploading…' : 'Validate & upload'}</span>
+            <button
+              type="submit"
+              className="primary-action"
+              disabled={isUploadingModel || !uploadVersionTag.trim() || (!editingRelease && !uploadFile)}
+            >
+              {editingRelease ? <Save aria-hidden="true" /> : <Upload aria-hidden="true" />}
+              <span>
+                {isUploadingModel
+                  ? editingRelease
+                    ? 'Saving…'
+                    : 'Validating & uploading…'
+                  : editingRelease
+                    ? 'Save changes'
+                    : 'Validate & upload'}
+              </span>
             </button>
           </div>
         </form>

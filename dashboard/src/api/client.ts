@@ -221,6 +221,13 @@ export const apiClient = {
     return res.data;
   },
 
+  updateModelRelease: async (releaseId: string, formData: FormData): Promise<ModelRelease> => {
+    const res = await api.patch<ModelRelease>(`/models/${encodeURIComponent(releaseId)}`, formData, {
+      timeout: 120000,
+    });
+    return res.data;
+  },
+
   pushModelToDevice: async (releaseId: string, deviceId: string): Promise<Device> => {
     const res = await api.post<Device>(`/models/${encodeURIComponent(releaseId)}/push/${encodeURIComponent(deviceId)}`);
     return res.data;

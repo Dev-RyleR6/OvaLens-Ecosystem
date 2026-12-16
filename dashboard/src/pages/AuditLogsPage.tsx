@@ -80,6 +80,13 @@ function summarizeAuditDetails(log: AuditLog): string {
     if (typeof m.benchmark_ms === 'number') parts.push(`${m.benchmark_ms} ms`);
     return parts.join(' · ');
   }
+  if (log.action === 'MODEL_UPDATED') {
+    const m = (d.metrics && typeof d.metrics === 'object' ? d.metrics : {}) as Record<string, any>;
+    const parts = [d.updated_by ? `Edited by ${d.updated_by}` : 'Updated model metadata'];
+    if (typeof m.map50 === 'number') parts.push(`mAP@50 ${m.map50.toFixed(1)}%`);
+    if (typeof m.f1 === 'number') parts.push(`F1 ${m.f1.toFixed(1)}%`);
+    return parts.join(' · ');
+  }
   if (log.action === 'MODEL_DELETED') {
     return d.deleted_by ? `Deleted by ${d.deleted_by}` : 'Removed unused model release';
   }
