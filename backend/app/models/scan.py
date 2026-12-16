@@ -53,6 +53,7 @@ class EggScanModel(Base):
         Index("idx_scans_batch_scanned", "batch_id", "scanned_at"),
         Index("idx_scans_session_class", "session_id", "final_class"),
         Index("idx_scans_session_seq", "session_id", "sequence_number"),
+        Index("uq_scans_session_seq", "session_id", "sequence_number", unique=True),
         Index("idx_scans_class_conf", "final_class", "confidence"),
         Index("idx_scans_routing_action", "routing_action"),
         Index("idx_scans_is_overridden", "is_overridden"),

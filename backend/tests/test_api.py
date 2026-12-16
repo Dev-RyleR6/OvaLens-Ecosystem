@@ -2188,3 +2188,93 @@ def test_model_upload_metrics_push_and_edge_decision():
             fp = os.path.join(get_model_releases_dir(), stored_file)
             if os.path.isfile(fp):
                 os.remove(fp)
+
+
+def test_session_sequence_uniqueness_lock_prevents_intra_session_duplicates():
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+    from sqlalchemy.exc import IntegrityError
+    from app.core.database import SessionLocal
+    from app.models.batch import BatchModel
+    from app.models.device import DeviceModel
+    from app.models.scan import EggScanModel
+    from app.models.session import CandlingSessionModel
+
+    tag = uuid4().hex[:6].upper()
+    device_id = f"DEV-SEQ-{tag}"
+    batch_id = f"BATCH-SEQ-{tag}"
+    session_id = uuid4()
+    now = datetime.now(timezone.utc)
+
+    try:
+        with SessionLocal() as db:
+            db.add(DeviceModel(device_id=device_id, device_name="Sequence Lock Rig", status="ONLINE"))
+            db.add(BatchModel(
+                batch_id=batch_id,
+                batch_code=f"BATCH SEQ {tag}",
+                breed="KAYUMANGGI",
+                incubator_id="INC-SEQ",
+                initial_egg_count=50,
+                set_date=now,
+                target_hatch_date=now + timedelta(days=28),
+                current_stage="DAY_10",
+            ))
+            db.flush()
+            db.add(CandlingSessionModel(
+                session_id=session_id,
+                batch_id=batch_id,
+                device_id=device_id,
+                operator_name="Seq Tester",
+                stage="DAY_10",
+                started_at=now,
+            ))
+            db.flush()
+
+            db.add(EggScanModel(
+                scan_id=uuid4(),
+                session_id=session_id,
+                batch_id=batch_id,
+                sequence_number=1,
+                final_class="FERTILE",
+                confidence=0.95,
+                inference_ms=11,
+                routing_action="ACCEPT",
+                scanned_at=now,
+            ))
+            db.commit()
+
+            db.add(EggScanModel(
+                scan_id=uuid4(),
+                session_id=session_id,
+                batch_id=batch_id,
+                sequence_number=1,
+                final_class="INFERTILE",
+                confidence=0.90,
+                inference_ms=12,
+                routing_action="REJECT",
+                scanned_at=now,
+            ))
+            with pytest.raises(IntegrityError):
+                db.commit()
+            db.rollback()
+
+            db.add(EggScanModel(
+                scan_id=uuid4(),
+                session_id=session_id,
+                batch_id=batch_id,
+                sequence_number=2,
+                final_class="INFERTILE",
+                confidence=0.90,
+                inference_ms=12,
+                routing_action="REJECT",
+                scanned_at=now,
+            ))
+            db.commit()
+    finally:
+        with SessionLocal() as db:
+            db.query(EggScanModel).filter(EggScanModel.session_id == session_id).delete(synchronize_session=False)
+            db.query(CandlingSessionModel).filter(CandlingSessionModel.session_id == session_id).delete(synchronize_session=False)
+            db.query(BatchModel).filter(BatchModel.batch_id == batch_id).delete(synchronize_session=False)
+            db.query(DeviceModel).filter(DeviceModel.device_id == device_id).delete(synchronize_session=False)
+            db.commit()
+

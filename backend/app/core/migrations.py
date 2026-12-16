@@ -173,5 +173,32 @@ def run_migrations(engine: Engine) -> None:
             conn.execute(text(
                 "CREATE INDEX IF NOT EXISTS idx_scans_session_seq ON egg_scans(session_id, sequence_number);"
             ))
+            # Safely renumber any legacy duplicate (session_id, sequence_number) before creating unique index.
+            conn.execute(text(
+                """
+                WITH ranked AS (
+                    SELECT
+                        scan_id,
+                        session_id,
+                        ROW_NUMBER() OVER (PARTITION BY session_id, sequence_number ORDER BY scanned_at ASC, scan_id ASC) AS rn,
+                        MAX(sequence_number) OVER (PARTITION BY session_id) AS max_seq
+                    FROM egg_scans
+                ),
+                dups AS (
+                    SELECT
+                        scan_id,
+                        max_seq + ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY scan_id ASC) AS new_seq
+                    FROM ranked
+                    WHERE rn > 1
+                )
+                UPDATE egg_scans e
+                SET sequence_number = dups.new_seq
+                FROM dups
+                WHERE e.scan_id = dups.scan_id;
+                """
+            ))
+            conn.execute(text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_scans_session_seq ON egg_scans(session_id, sequence_number);"
+            ))
         finally:
             conn.execute(text("SELECT pg_advisory_unlock(842901);"))
