@@ -636,7 +636,7 @@ export const BatchesPage: React.FC = () => {
       ) : processedBatches.length === 0 ? (
         <EmptyState title="No matching batches" description="No batches match your search and filters." actionLabel="Clear filters" onAction={() => {setSearchQuery(''); setBreedFilter('ALL'); setStageFilter('ALL'); setStatusFilter('ALL'); setCurrentPage(1);}} />
       ) : viewMode === 'TABLE' ? (
-        <div className="bg-card border border-border rounded-xl  overflow-hidden">
+        <div className="bordered-table overflow-hidden">
           <div className="table-scroll" tabIndex={0} role="region" aria-label="Incubation batches, scroll horizontally on smaller screens">
             <table className="batch-table w-full text-left">
               <thead>
@@ -678,10 +678,9 @@ export const BatchesPage: React.FC = () => {
                   return (
                     <tr
                       key={b.batch_id}
-                      className={`hover:bg-slate-50 transition-colors ${
-                        isSelected ? 'bg-maroon-50/30' : ''
-                      }`}
-                            >
+                      data-selected={isSelected || undefined}
+                      className="table-row-hover transition-colors"
+                    >
                       <td className="px-4 text-center" onClick={e => e.stopPropagation()}>
                         <label className="inline-flex min-h-11 min-w-11 items-center justify-center">
                           <input type="checkbox" aria-label={`Select batch ${b.batch_code}`} checked={isSelected} onChange={() => toggleSelectBatch(b.batch_id)} />
