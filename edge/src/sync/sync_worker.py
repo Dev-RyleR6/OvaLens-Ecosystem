@@ -470,6 +470,7 @@ class BackgroundSyncWorker:
                 return
             payload = {key: session[key] for key in (
                 "session_id", "batch_id", "device_id", "stage", "operator_name", "operator_id", "started_at")}
+            payload["set_number"] = int(session.get("set_number") or 1)
             if not self.register_session(payload):
                 return
             self._registered_sessions.add(session_id)
@@ -569,8 +570,10 @@ class BackgroundSyncWorker:
 
     @staticmethod
     def _session_payload(session):
-        return {key: session[key] for key in (
+        payload = {key: session[key] for key in (
             "session_id", "batch_id", "device_id", "stage", "operator_name", "operator_id", "started_at")}
+        payload["set_number"] = int(session.get("set_number") or 1)
+        return payload
 
     def _sync_session_ends(self):
         """Replay closed runs, including pre-upgrade runs, after every scan is acknowledged."""
@@ -670,6 +673,11 @@ class BackgroundSyncWorker:
                 body = resp.json()
                 if (not session_data.get("operator_id") or str(body.get("operator_id")) == str(session_data["operator_id"])) and all(str(body.get(key)) == str(session_data[key])
                        for key in ("session_id", "batch_id", "device_id", "stage", "operator_name")):
+                    server_set = body.get("set_number")
+                    if (type(server_set) is int and server_set >= 1
+                            and server_set != session_data.get("set_number")
+                            and hasattr(self.db, "update_session_set_number")):
+                        self.db.update_session_set_number(session_data["session_id"], server_set)
                     return True
                 self.last_error = "Session acknowledgement does not match local identity."
                 self._is_online = False

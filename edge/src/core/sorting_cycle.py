@@ -352,7 +352,7 @@ class SortingCycle:
                         action = "MANUAL_REVIEW" if manual else "ACCEPT" if holder.final_class == "FERTILE" else "REJECT"
                         view = self.capture_view
                         image_path = self.db.save_scan_image(holder.scan_id, view.frame.image) if view else None
-                        seq_arg = None if getattr(self.db, "BATCH_CONTINUOUS_SEQ", False) else self.count + 1
+                        seq_arg = None if getattr(self.db, "AUTO_SESSION_SEQ", False) else self.count + 1
                         self.db.record_scan(holder.scan_id, self.session_id, self.batch_id, seq_arg,
                             holder.final_class, result["confidence"], int(result.get("inference_ms", 0)), action,
                             result.get("detections", []), image_path=image_path, evidence={"settings": self.settings.snapshot(),

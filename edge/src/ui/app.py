@@ -1726,7 +1726,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         session_id = self.current_session_id or str(uuid.uuid4())
         self.current_session_id = session_id
         batch_id = self.current_batch_id
-        seq_arg = None if getattr(self.db, "BATCH_CONTINUOUS_SEQ", False) else (self.scan_sequence + 1)
+        seq_arg = None if getattr(self.db, "AUTO_SESSION_SEQ", False) else (self.scan_sequence + 1)
         device_id, stage, operator = self.device_id, self.current_stage, self.operator_name
         operator_id = getattr(self, "operator_id", None)
         scan_id = str(uuid.uuid4())
@@ -1755,6 +1755,10 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
                 return
             self._scan_busy = False
             assigned_seq = int(record.get("sequence_number") or (self.scan_sequence + 1))
+            if record.get("set_number"):
+                self.current_set_number = int(record["set_number"])
+                set_suffix = f" (Set {self.current_set_number})" if self.current_set_number >= 2 else ""
+                self.batch_btn.configure(text=fit_caption("Batch: " + self.current_batch_code + set_suffix, self._batch_caption_font.measure, 216))
             self.scan_sequence = assigned_seq
             self.is_session_active = True
             self._session_start_time = self._session_start_time or time.time()
@@ -2314,6 +2318,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         self._batch_override_confirmed = bool(force_override)
         self._batch_override_required = False
         self._batch_prior_scanned = int(batch.get("total_scanned") or 0)
+        self.current_set_number = int(batch.get("next_set_number") or 1)
         if self.station:
             self.station.readiness.invalidate("Batch selected. Inspect the empty conveyor, then Prepare station.")
         self._station_prepared = False
@@ -2321,12 +2326,13 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         self._diagnostics_complete = self._batch_complete = False
         self.setup_inspected.set(False)
         self.total_count = self.fertile_count = self.infertile_count = self.review_count = self.scan_sequence = 0
-        self.batch_btn.configure(text=fit_caption("Batch: " + batch["batch_code"], self._batch_caption_font.measure, 216))
+        set_suffix = f" (Set {self.current_set_number})" if self.current_set_number >= 2 else ""
+        self.batch_btn.configure(text=fit_caption("Batch: " + batch["batch_code"] + set_suffix, self._batch_caption_font.measure, 216))
         self.operator_label.configure(text=fit_caption("Operator: " + operator, self._operator_caption_font.measure, 240))
         self._update_counters_ui()
         self._render_standby_hud()
         self._set_operation_state(OperatorState.READY, "Choose an operator and batch. Then inspect and prepare the empty station")
-        self._log(f"[BATCH] {batch['batch_code']} selected · {target} eggs this run · saved locally")
+        self._log(f"[BATCH] {batch['batch_code']} · Set {self.current_set_number} selected · {target} eggs this run · saved locally")
 
     def _restore_batch_selection(self):
         def load():
@@ -2979,7 +2985,13 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         self.result_title.configure(text="Waiting for an egg", text_color=FUTheme.TEXT_PRIMARY)
         self.result_subtitle.configure(text="Results appear during sorting.")
         self._set_operation_state(OperatorState.READY, message)
-        self._log(f"[BATCH] Prepare {self.current_batch_code} again to start a new run. Previous scans remain in history.")
+        try:
+            self.current_set_number = int(self.db.next_batch_set_number(self.current_batch_id))
+        except Exception:
+            self.current_set_number = int(getattr(self, "current_set_number", 1) or 1) + 1
+        set_suffix = f" (Set {self.current_set_number})" if self.current_set_number >= 2 else ""
+        self.batch_btn.configure(text=fit_caption("Batch: " + self.current_batch_code + set_suffix, self._batch_caption_font.measure, 216))
+        self._log(f"[BATCH] Prepare {self.current_batch_code} (Set {self.current_set_number}) to start a new run. Previous scans remain in history.")
 
     @_building_dialog
     def _show_session_summary(self, stats, batch_progress=None):
@@ -3006,7 +3018,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         ).pack(pady=(16, 2))
 
         ctk.CTkLabel(
-            card, text=f"Batch: {batch_label} / Stage: {stats['stage']} / Operator: {stats['operator_name']}",
+            card, text=f"Batch: {batch_label} (Set {int(stats.get('set_number') or 1)}) / Stage: {stats['stage']} / Operator: {stats['operator_name']}",
             wraplength=430,
             font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION), text_color=FUTheme.TEXT_MUTED
         ).pack(pady=(0, 14))
@@ -3399,11 +3411,23 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
                 row_card = ctk.CTkFrame(table_container, fg_color=FUTheme.PANEL_LIGHT, corner_radius=8, border_width=1, border_color=FUTheme.BORDER)
                 row_card.pack(fill="x", pady=3, padx=4)
 
-                # Col 1: Sequence #
+                # Col 1: Sequence # & Set pill
                 ctk.CTkLabel(
                     row_card, text=f"#{seq_num:03d}", font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"),
                     text_color=FUTheme.TEXT_PRIMARY, width=45
                 ).pack(side="left", padx=(10, 4), pady=7)
+
+                set_num = int(s.get("set_number") or 1)
+                ctk.CTkLabel(
+                    row_card,
+                    text=f"Set {set_num}",
+                    font=(FUTheme.FONT_FAMILY, FUTheme.FONT_CAPTION, "bold"),
+                    fg_color=FUTheme.PRIMARY_MAROON if set_num >= 2 else FUTheme.PANEL_LIGHT_ALT,
+                    text_color=FUTheme.TEXT_WHITE if set_num >= 2 else FUTheme.TEXT_MUTED,
+                    corner_radius=4,
+                    padx=6,
+                    pady=2,
+                ).pack(side="left", padx=(0, 4), pady=7)
 
                 # Col 2: Classification Badge Pill
                 cls_lbl = ctk.CTkLabel(

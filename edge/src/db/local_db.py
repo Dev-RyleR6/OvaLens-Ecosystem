@@ -18,7 +18,7 @@ from typing import Optional, List, Dict, Any
 
 
 class LocalDatabaseManager:
-    BATCH_CONTINUOUS_SEQ = True
+    AUTO_SESSION_SEQ = True
     _locks_guard = threading.Lock()
     _file_locks = {}
 
@@ -113,6 +113,7 @@ class LocalDatabaseManager:
                     batch_id TEXT NOT NULL,
                     device_id TEXT NOT NULL,
                     stage TEXT NOT NULL,
+                    set_number INTEGER NOT NULL DEFAULT 1,
                     operator_name TEXT NOT NULL,
                     started_at TEXT NOT NULL,
                     ended_at TEXT,
@@ -151,6 +152,25 @@ class LocalDatabaseManager:
                     conn.execute(f"ALTER TABLE local_sessions ADD COLUMN {column} TEXT;")
             if "mark_batch_candled" not in session_columns:
                 conn.execute("ALTER TABLE local_sessions ADD COLUMN mark_batch_candled INTEGER NOT NULL DEFAULT 0;")
+            if "set_number" not in session_columns:
+                conn.execute("ALTER TABLE local_sessions ADD COLUMN set_number INTEGER NOT NULL DEFAULT 1;")
+            set_clashes = {
+                row[0] for row in conn.execute(
+                    "SELECT batch_id FROM local_sessions GROUP BY batch_id, set_number HAVING COUNT(*) > 1;"
+                ).fetchall()
+            }
+            if set_clashes:
+                for bid in set_clashes:
+                    rows = conn.execute(
+                        "SELECT session_id FROM local_sessions WHERE batch_id = ? ORDER BY started_at ASC, session_id ASC;",
+                        (bid,),
+                    ).fetchall()
+                    for idx, row in enumerate(rows, start=1):
+                        conn.execute(
+                            "UPDATE local_sessions SET set_number = ? WHERE session_id = ?;",
+                            (idx, row["session_id"]),
+                        )
+            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_local_sessions_batch_set ON local_sessions(batch_id, set_number);")
             scan_columns = {r[1] for r in conn.execute("PRAGMA table_info(local_scans);")}
             if "evidence_json" not in scan_columns:
                 conn.execute("ALTER TABLE local_scans ADD COLUMN evidence_json TEXT;")
@@ -190,6 +210,8 @@ class LocalDatabaseManager:
                 conn.execute("ALTER TABLE local_batches ADD COLUMN status TEXT NOT NULL DEFAULT 'INCUBATING';")
             if "remote_total_scanned" not in batch_columns:
                 conn.execute("ALTER TABLE local_batches ADD COLUMN remote_total_scanned INTEGER NOT NULL DEFAULT 0;")
+            if "remote_max_set" not in batch_columns:
+                conn.execute("ALTER TABLE local_batches ADD COLUMN remote_max_set INTEGER NOT NULL DEFAULT 0;")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_scans_sync ON local_scans(is_synced);")
             conn.execute("""CREATE INDEX IF NOT EXISTS idx_scan_image_outbox
                 ON local_scans(image_last_attempt_at, scanned_at, scan_id)
@@ -288,6 +310,11 @@ class LocalDatabaseManager:
             local_total, unsynced_total = self._batch_scan_counts(conn, batch_id).get(batch_id, (0, 0))
             remote_total = int(item.get("remote_total_scanned") or 0)
             item["total_scanned"] = max(remote_total + unsynced_total, local_total)
+            local_max_set = self._batch_max_sets(conn, batch_id).get(batch_id, 0)
+            remote_max_set = int(item.get("remote_max_set") or 0)
+            set_count = max(local_max_set, remote_max_set)
+            item["set_count"] = set_count
+            item["next_set_number"] = set_count + 1
             confirmed = bool(conn.execute(
                 "SELECT 1 FROM local_sessions WHERE batch_id=? AND mark_batch_candled=1 LIMIT 1;",
                 (batch_id,),
@@ -307,6 +334,12 @@ class LocalDatabaseManager:
                 batch_status = raw_status if raw_status in {"INCUBATING", "CANDLING_DUE", "COMPLETED", "ARCHIVED"} else "INCUBATING"
                 raw_total = record.get("total_scanned")
                 remote_total = raw_total if type(raw_total) is int and raw_total >= 0 else 0
+                raw_max_set = record.get("max_set_number")
+                raw_sess_cnt = record.get("session_count")
+                remote_max_set = max(
+                    raw_max_set if type(raw_max_set) is int and raw_max_set >= 0 else 0,
+                    raw_sess_cnt if type(raw_sess_cnt) is int and raw_sess_cnt >= 0 else 0,
+                )
                 if conn.execute("SELECT 1 FROM local_batches WHERE batch_code=? AND batch_id<>?;",
                                 (values["batch_code"], values["batch_id"])).fetchone():
                     continue  # A conflicting server code cannot hide other available batches.
@@ -319,20 +352,22 @@ class LocalDatabaseManager:
                 conn.execute("""INSERT INTO local_batches
                     (batch_id,batch_code,breed,incubator_id,initial_egg_count,set_date,notes,
                      device_id,operator_name,origin,created_at,synced_at,
-                     current_stage,status,remote_total_scanned)
+                     current_stage,status,remote_total_scanned,remote_max_set)
                     VALUES (:batch_id,:batch_code,:breed,:incubator_id,:initial_egg_count,:set_date,:notes,
-                            '', '', 'CACHED', :now, :now, :current_stage, :status, :remote_total_scanned)
+                            '', '', 'CACHED', :now, :now, :current_stage, :status, :remote_total_scanned, :remote_max_set)
                     ON CONFLICT(batch_id) DO UPDATE SET batch_code=excluded.batch_code, breed=excluded.breed,
                         incubator_id=excluded.incubator_id, initial_egg_count=excluded.initial_egg_count,
                         set_date=excluded.set_date, notes=excluded.notes,
                         current_stage=excluded.current_stage, status=excluded.status,
-                        remote_total_scanned=MAX(local_batches.remote_total_scanned, excluded.remote_total_scanned)
+                        remote_total_scanned=MAX(local_batches.remote_total_scanned, excluded.remote_total_scanned),
+                        remote_max_set=MAX(local_batches.remote_max_set, excluded.remote_max_set)
                     WHERE local_batches.synced_at IS NOT NULL;""",
                     {
                         **values,
                         "current_stage": current_stage,
                         "status": batch_status,
                         "remote_total_scanned": remote_total,
+                        "remote_max_set": remote_max_set,
                         "now": datetime.now(timezone.utc).isoformat(),
                     })
             conn.commit()
@@ -355,9 +390,25 @@ class LocalDatabaseManager:
             counts[row["batch_id"]] = (int(row["local_total"] or 0), int(row["unsynced_total"] or 0))
         return counts
 
+    @staticmethod
+    def _batch_max_sets(conn, batch_id: Optional[str] = None) -> Dict[str, int]:
+        if batch_id is not None:
+            row = conn.execute(
+                "SELECT COALESCE(MAX(set_number), 0) AS max_set FROM local_sessions WHERE batch_id = ?;",
+                (batch_id,),
+            ).fetchone()
+            return {batch_id: int(row["max_set"] or 0)} if row else {batch_id: 0}
+        return {
+            row["batch_id"]: int(row["max_set"] or 0)
+            for row in conn.execute(
+                "SELECT batch_id, COALESCE(MAX(set_number), 0) AS max_set FROM local_sessions GROUP BY batch_id;"
+            )
+        }
+
     def list_available_batches(self):
         with self._get_connection() as conn:
             scan_counts = self._batch_scan_counts(conn)
+            max_sets = self._batch_max_sets(conn)
             confirmed_batches = {
                 row[0] for row in conn.execute("SELECT DISTINCT batch_id FROM local_sessions WHERE mark_batch_candled=1;")
             }
@@ -367,6 +418,9 @@ class LocalDatabaseManager:
                 local_total, unsynced_total = scan_counts.get(item["batch_id"], (0, 0))
                 remote_total = int(item.get("remote_total_scanned") or 0)
                 item["total_scanned"] = max(remote_total + unsynced_total, local_total)
+                set_count = max(max_sets.get(item["batch_id"], 0), int(item.get("remote_max_set") or 0))
+                item["set_count"] = set_count
+                item["next_set_number"] = set_count + 1
                 if item["batch_id"] in confirmed_batches and (item.get("current_stage") or "SETTING") == "SETTING":
                     item["current_stage"] = "DAY_10"
                 records.append(item)
@@ -378,6 +432,9 @@ class LocalDatabaseManager:
                 item = dict(row)
                 local_total, _ = scan_counts.get(item["batch_id"], (0, 0))
                 item["total_scanned"] = local_total
+                set_count = max_sets.get(item["batch_id"], 0)
+                item["set_count"] = set_count
+                item["next_set_number"] = set_count + 1
                 records.append(item)
             return records
 
@@ -385,11 +442,14 @@ class LocalDatabaseManager:
         with self._get_connection() as conn:
             batch_row = conn.execute("SELECT * FROM local_batches WHERE batch_id = ?;", (batch_id,)).fetchone()
             local_total, unsynced_total = self._batch_scan_counts(conn, batch_id).get(batch_id, (0, 0))
+            local_max_set = self._batch_max_sets(conn, batch_id).get(batch_id, 0)
             confirmed = bool(conn.execute(
                 "SELECT 1 FROM local_sessions WHERE batch_id = ? AND mark_batch_candled = 1 LIMIT 1;",
                 (batch_id,),
             ).fetchone())
             remote_total = int((batch_row["remote_total_scanned"] if batch_row else 0) or 0)
+            remote_max_set = int((batch_row["remote_max_set"] if batch_row else 0) or 0)
+            set_count = max(local_max_set, remote_max_set)
             current_stage = (batch_row["current_stage"] if batch_row else "SETTING") or "SETTING"
             if confirmed and current_stage == "SETTING":
                 current_stage = "DAY_10"
@@ -397,6 +457,8 @@ class LocalDatabaseManager:
                 "batch_id": batch_id,
                 "initial_egg_count": int(batch_row["initial_egg_count"]) if batch_row else 0,
                 "total_scanned": max(remote_total + unsynced_total, local_total),
+                "set_count": set_count,
+                "next_set_number": set_count + 1,
                 "current_stage": current_stage,
                 "status": (batch_row["status"] if batch_row else "INCUBATING") or "INCUBATING",
                 "set_date": batch_row["set_date"] if batch_row else None,
@@ -516,31 +578,38 @@ class LocalDatabaseManager:
         """Fetch scans for a batch or ALL batches with optional class and text filtering."""
         with self._get_connection() as conn:
             query = """
-                SELECT sequence_number, scan_id, batch_id, session_id, final_class, confidence, inference_ms, routing_action, scanned_at,
-                    (is_synced = 1 AND (COALESCE(image_path, '') = '' OR image_synced_at IS NOT NULL)) AS is_synced
-                FROM local_scans
+                SELECT c.sequence_number, c.scan_id, c.batch_id, c.session_id,
+                    COALESCE(s.set_number, 1) AS set_number,
+                    c.final_class, c.confidence, c.inference_ms, c.routing_action, c.scanned_at,
+                    (c.is_synced = 1 AND (COALESCE(c.image_path, '') = '' OR c.image_synced_at IS NOT NULL)) AS is_synced
+                FROM local_scans c
+                LEFT JOIN local_sessions s ON s.session_id = c.session_id
                 WHERE 1=1
             """
             params: List[Any] = []
 
             if batch_id and batch_id != "ALL":
-                query += " AND batch_id = ?"
+                query += " AND c.batch_id = ?"
                 params.append(batch_id)
 
             if class_filter and class_filter != "ALL":
-                query += " AND final_class = ?"
+                query += " AND c.final_class = ?"
                 params.append(class_filter)
 
             if search_query:
                 clean_query = search_query.lstrip("#").strip()
-                if clean_query.isdigit():
-                    query += " AND sequence_number = ?"
+                set_match = re.fullmatch(r"(?:set\s*|s)(\d+)", clean_query, re.IGNORECASE)
+                if set_match:
+                    query += " AND COALESCE(s.set_number, 1) = ?"
+                    params.append(int(set_match.group(1)))
+                elif clean_query.isdigit():
+                    query += " AND c.sequence_number = ?"
                     params.append(int(clean_query))
                 else:
-                    query += " AND (scan_id LIKE ? OR final_class LIKE ?)"
+                    query += " AND (c.scan_id LIKE ? OR c.final_class LIKE ?)"
                     params.extend([f"%{clean_query}%", f"%{clean_query}%"])
 
-            query += " ORDER BY sequence_number DESC"
+            query += " ORDER BY set_number DESC, c.sequence_number DESC, c.scanned_at DESC"
             if limit is not None:
                 query += " LIMIT ?"
                 params.append(limit)
@@ -565,12 +634,13 @@ class LocalDatabaseManager:
         scans = self.get_scans_by_batch(batch_id, limit=None, class_filter=class_filter)
         with open(filepath, mode="w", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)
-            writer.writerow(["#", "Scan ID", "Batch Code", "Classification", "Confidence", "Action", "Latency (ms)", "Timestamp (UTC)", "Server Synced"])
+            writer.writerow(["#", "Scan ID", "Batch Code", "Set", "Classification", "Confidence", "Action", "Latency (ms)", "Timestamp (UTC)", "Server Synced"])
             for r in scans:
                 writer.writerow([
                     r["sequence_number"],
                     r["scan_id"],
                     r["batch_id"],
+                    f"Set {int(r.get('set_number') or 1)}",
                     r["final_class"],
                     f"{r['confidence']*100:.2f}%",
                     r["routing_action"],
@@ -580,17 +650,63 @@ class LocalDatabaseManager:
                 ])
         return filepath
 
+    def next_batch_set_number(self, batch_id: str) -> int:
+        """Return the sequential Set number (1, 2, 3...) for the next session on a batch."""
+        with self._get_connection() as conn:
+            local_max = self._batch_max_sets(conn, batch_id).get(batch_id, 0)
+            batch_row = conn.execute(
+                "SELECT COALESCE(remote_max_set, 0) FROM local_batches WHERE batch_id = ?;",
+                (batch_id,),
+            ).fetchone()
+            remote_max = int(batch_row[0] or 0) if batch_row else 0
+            return max(local_max, remote_max) + 1
+
+    def update_session_set_number(self, session_id: str, set_number: int) -> None:
+        if type(set_number) is not int or set_number < 1:
+            return
+        with self._get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE;")
+            row = conn.execute(
+                "SELECT batch_id, set_number FROM local_sessions WHERE session_id = ?;",
+                (session_id,),
+            ).fetchone()
+            if row and int(row["set_number"] or 1) != set_number:
+                conflict = conn.execute(
+                    "SELECT session_id FROM local_sessions WHERE batch_id = ? AND set_number = ? AND session_id <> ?;",
+                    (row["batch_id"], set_number, session_id),
+                ).fetchone()
+                if not conflict:
+                    conn.execute(
+                        "UPDATE local_sessions SET set_number = ? WHERE session_id = ?;",
+                        (set_number, session_id),
+                    )
+            conn.commit()
+
     def create_session(self, session_id: str, batch_id: str, device_id: str, stage: str,
-                       operator_name: str, operator_id=None, *, defer_sync=False) -> Dict[str, Any]:
+                       operator_name: str, operator_id=None, *, defer_sync=False,
+                       set_number: Optional[int] = None) -> Dict[str, Any]:
         if stage != "DAY_10":
             raise ValueError("OvaLens supports only the DAY_10 candling stage.")
         started_at = datetime.now(timezone.utc).isoformat()
         with self._get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE;")
+            local_max = self._batch_max_sets(conn, batch_id).get(batch_id, 0)
+            batch_row = conn.execute(
+                "SELECT COALESCE(remote_max_set, 0) FROM local_batches WHERE batch_id = ?;",
+                (batch_id,),
+            ).fetchone()
+            remote_max = int(batch_row[0] or 0) if batch_row else 0
+            if set_number is None:
+                assigned_set = max(local_max, remote_max) + 1
+            else:
+                if type(set_number) is not int or set_number < 1:
+                    raise ValueError("set_number must be a positive integer.")
+                assigned_set = set_number
             conn.execute("""
                 INSERT INTO local_sessions
-                    (session_id, batch_id, device_id, stage, operator_name, started_at, operator_id, defer_sync)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?);
-            """, (session_id, batch_id, device_id, stage, operator_name, started_at, operator_id, int(defer_sync)))
+                    (session_id, batch_id, device_id, stage, set_number, operator_name, started_at, operator_id, defer_sync)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+            """, (session_id, batch_id, device_id, stage, assigned_set, operator_name, started_at, operator_id, int(defer_sync)))
             conn.commit()
 
         return {
@@ -598,6 +714,7 @@ class LocalDatabaseManager:
             "batch_id": batch_id,
             "device_id": device_id,
             "stage": stage,
+            "set_number": assigned_set,
             "operator_name": operator_name,
             "operator_id": operator_id,
             "started_at": started_at
@@ -652,19 +769,14 @@ class LocalDatabaseManager:
                 os.unlink(temporary)
         return target
 
-    def next_batch_sequence(self, batch_id: str) -> int:
-        """Compute the next continuous scan sequence number across all local and known backend scans for a batch."""
+    def next_session_sequence(self, session_id: str) -> int:
+        """Compute the next scan sequence number within a specific session/set."""
         with self._get_connection() as conn:
             local_max = int(conn.execute(
-                "SELECT COALESCE(MAX(sequence_number), 0) FROM local_scans WHERE batch_id = ?;",
-                (batch_id,),
+                "SELECT COALESCE(MAX(sequence_number), 0) FROM local_scans WHERE session_id = ?;",
+                (session_id,),
             ).fetchone()[0] or 0)
-            batch_row = conn.execute(
-                "SELECT COALESCE(remote_total_scanned, 0) FROM local_batches WHERE batch_id = ?;",
-                (batch_id,),
-            ).fetchone()
-            remote_floor = int(batch_row[0] or 0) if batch_row else 0
-            return max(local_max, remote_floor) + 1
+            return local_max + 1
 
     def record_scan(self, scan_id: str, session_id: str, batch_id: str, sequence_number: Optional[int],
                     final_class: str, confidence: float, inference_ms: int, routing_action: str,
@@ -691,21 +803,16 @@ class LocalDatabaseManager:
 
         with self._get_connection() as conn:
             conn.execute("BEGIN IMMEDIATE;")
-            session = conn.execute("SELECT batch_id, ended_at FROM local_sessions WHERE session_id = ?;",
+            session = conn.execute("SELECT batch_id, ended_at, set_number FROM local_sessions WHERE session_id = ?;",
                                    (session_id,)).fetchone()
             if session is None or session["batch_id"] != batch_id or session["ended_at"]:
                 raise ValueError("Scan requires an open session with the same batch ID.")
             if sequence_number is None:
                 local_max = int(conn.execute(
-                    "SELECT COALESCE(MAX(sequence_number), 0) FROM local_scans WHERE batch_id = ?;",
-                    (batch_id,),
+                    "SELECT COALESCE(MAX(sequence_number), 0) FROM local_scans WHERE session_id = ?;",
+                    (session_id,),
                 ).fetchone()[0] or 0)
-                batch_row = conn.execute(
-                    "SELECT COALESCE(remote_total_scanned, 0) FROM local_batches WHERE batch_id = ?;",
-                    (batch_id,),
-                ).fetchone()
-                remote_floor = int(batch_row[0] or 0) if batch_row else 0
-                sequence_number = max(local_max, remote_floor) + 1
+                sequence_number = local_max + 1
             conn.execute("""
                 INSERT INTO local_scans (
                     scan_id, session_id, batch_id, sequence_number,
@@ -735,6 +842,7 @@ class LocalDatabaseManager:
         return {
             "scan_id": scan_id,
             "sequence_number": sequence_number,
+            "set_number": int(session["set_number"] or 1),
             "final_class": final_class,
             "confidence": confidence,
             "routing_action": routing_action,
@@ -860,10 +968,12 @@ class LocalDatabaseManager:
     def get_recent_scans(self, limit: int = 20) -> List[Dict[str, Any]]:
         with self._get_connection() as conn:
             cursor = conn.execute("""
-                SELECT scan_id, sequence_number, final_class, confidence, inference_ms, routing_action, scanned_at,
-                    (is_synced = 1 AND (COALESCE(image_path, '') = '' OR image_synced_at IS NOT NULL)) AS is_synced
-                FROM local_scans
-                ORDER BY sequence_number DESC
+                SELECT c.scan_id, c.sequence_number, COALESCE(s.set_number, 1) AS set_number,
+                    c.final_class, c.confidence, c.inference_ms, c.routing_action, c.scanned_at,
+                    (c.is_synced = 1 AND (COALESCE(c.image_path, '') = '' OR c.image_synced_at IS NOT NULL)) AS is_synced
+                FROM local_scans c
+                LEFT JOIN local_sessions s ON s.session_id = c.session_id
+                ORDER BY c.scanned_at DESC, c.sequence_number DESC
                 LIMIT ?;
             """, (limit,))
             return [dict(row) for row in cursor.fetchall()]
@@ -993,12 +1103,14 @@ class LocalDatabaseManager:
 
         with open(filepath, mode="w", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)
-            writer.writerow(["#", "Scan ID", "Batch Code", "Classification", "Confidence", "Action", "Latency (ms)", "Timestamp (UTC)", "Server Synced"])
+            set_label = f"Set {int(session_stats.get('set_number') or 1)}"
+            writer.writerow(["#", "Scan ID", "Batch Code", "Set", "Classification", "Confidence", "Action", "Latency (ms)", "Timestamp (UTC)", "Server Synced"])
             for r in rows:
                 writer.writerow([
                     r["sequence_number"],
                     r["scan_id"],
                     r["batch_id"],
+                    set_label,
                     r["final_class"],
                     f"{r['confidence']*100:.2f}%",
                     r["routing_action"],

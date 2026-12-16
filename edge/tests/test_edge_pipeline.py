@@ -348,8 +348,8 @@ def test_edge_telemetry_server_and_heartbeat_payload(tmp_path):
         server.stop()
 
 
-def test_batch_continuous_scan_sequence_and_session_lock(tmp_path):
-    """Sequence numbers continue per batch across sessions and reject intra-session duplicates."""
+def test_batch_reuse_assigns_second_set_and_prevents_conflicts(tmp_path):
+    """Reusing a batch creates a numbered Set (Set 1, Set 2, ...) and enforces session/set locks."""
     import sqlite3
     from src.core.batches import new_batch_record
 
@@ -360,14 +360,28 @@ def test_batch_continuous_scan_sequence_and_session_lock(tmp_path):
     batch_id = batch["batch_id"]
     db.save_local_batch(batch, "TEST-RIG-01", "Tester", op_id)
 
+    assert db.next_batch_set_number(batch_id) == 1
     session_1 = str(uuid.uuid4())
-    db.create_session(session_1, batch_id, "TEST-RIG-01", "DAY_10", "Tester", op_id, defer_sync=True)
+    s1_info = db.create_session(session_1, batch_id, "TEST-RIG-01", "DAY_10", "Tester", op_id, defer_sync=True)
+    assert s1_info["set_number"] == 1
     rec_1 = db.record_scan(str(uuid.uuid4()), session_1, batch_id, None, "FERTILE", 0.95, 12, "ACCEPT", [])
     rec_2 = db.record_scan(str(uuid.uuid4()), session_1, batch_id, None, "INFERTILE", 0.91, 14, "REJECT", [])
-    assert rec_1["sequence_number"] == 1
-    assert rec_2["sequence_number"] == 2
+    assert rec_1["sequence_number"] == 1 and rec_1["set_number"] == 1
+    assert rec_2["sequence_number"] == 2 and rec_2["set_number"] == 1
 
-    # Simulate batch synced + remote backend telemetry reporting 5 scans already uploaded
+    # Reusing the same batch locally starts Set 2 with #001 inside Set 2
+    assert db.next_batch_set_number(batch_id) == 2
+    session_2 = str(uuid.uuid4())
+    s2_info = db.create_session(session_2, batch_id, "TEST-RIG-01", "DAY_10", "Tester", op_id, defer_sync=True)
+    assert s2_info["set_number"] == 2
+    rec_3 = db.record_scan(str(uuid.uuid4()), session_2, batch_id, None, "FERTILE", 0.96, 11, "ACCEPT", [])
+    assert rec_3["sequence_number"] == 1 and rec_3["set_number"] == 2
+
+    # Filtering & Set labels distinguish Set 1 from Set 2
+    set2_scans = db.get_scans_by_batch(batch_id, search_query="Set 2")
+    assert len(set2_scans) == 1 and set2_scans[0]["set_number"] == 2
+
+    # Remote backend telemetry reporting 3 existing sets raises local floor to Set 4
     db.mark_batch_attempt(batch_id, synced=True)
     db.cache_batches([{
         "batch_id": batch_id,
@@ -377,15 +391,18 @@ def test_batch_continuous_scan_sequence_and_session_lock(tmp_path):
         "initial_egg_count": 50,
         "set_date": "2026-11-10T00:00:00Z",
         "total_scanned": 5,
+        "session_count": 3,
+        "max_set_number": 3,
     }])
-    assert db.next_batch_sequence(batch_id) == 6
-
-    session_2 = str(uuid.uuid4())
-    db.create_session(session_2, batch_id, "TEST-RIG-01", "DAY_10", "Tester", op_id, defer_sync=True)
-    rec_3 = db.record_scan(str(uuid.uuid4()), session_2, batch_id, None, "FERTILE", 0.96, 11, "ACCEPT", [])
-    assert rec_3["sequence_number"] == 6
+    assert db.next_batch_set_number(batch_id) == 4
+    s4_info = db.create_session(str(uuid.uuid4()), batch_id, "TEST-RIG-01", "DAY_10", "Tester", op_id, defer_sync=True)
+    assert s4_info["set_number"] == 4
 
     # Explicit duplicate (session_id, sequence_number) is blocked by uq_local_scans_session_seq
     with pytest.raises(sqlite3.IntegrityError):
-        db.record_scan(str(uuid.uuid4()), session_2, batch_id, 6, "FERTILE", 0.92, 13, "ACCEPT", [])
+        db.record_scan(str(uuid.uuid4()), session_2, batch_id, 1, "FERTILE", 0.92, 13, "ACCEPT", [])
+
+    # Explicit duplicate (batch_id, set_number) is blocked by uq_local_sessions_batch_set
+    with pytest.raises(sqlite3.IntegrityError):
+        db.create_session(str(uuid.uuid4()), batch_id, "TEST-RIG-01", "DAY_10", "Tester", op_id, set_number=2)
 

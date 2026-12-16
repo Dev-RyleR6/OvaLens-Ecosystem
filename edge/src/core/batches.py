@@ -82,6 +82,8 @@ def assess_batch_availability(record, now: datetime | None = None):
     status = str(record.get("status") or "INCUBATING").strip().upper()
     initial = int(record.get("initial_egg_count") or 0)
     scanned = int(record.get("total_scanned") or 0)
+    set_count = int(record.get("set_count") or 0)
+    next_set = int(record.get("next_set_number") or (set_count + 1))
     code = str(record.get("batch_code") or record.get("batch_id") or "This batch")
 
     if stage == "DAY_10":
@@ -101,21 +103,21 @@ def assess_batch_availability(record, now: datetime | None = None):
         reason_code = "CLOSED"
         warning = (
             f"{code} is already closed ({stage.lower()} / {status.lower()}). "
-            "Confirm override only if you intentionally need to scan it again."
+            f"Confirm override only if you intentionally need to scan it again (will be tagged as Set {next_set})."
         )
     elif stage == "DAY_10":
         unavailable = True
         reason_code = "ALREADY_CANDLED"
         warning = (
             f"{code} has already completed Day 10 candling ({scanned:,} / {initial:,} eggs scanned). "
-            "Confirm override only if you intentionally want to re-candle or add scans."
+            f"Confirm override only if you intentionally want to re-candle as Set {next_set}."
         )
     elif elapsed_days >= 28:
         unavailable = True
         reason_code = "OVERDUE_HATCH"
         warning = (
             f"{code} is overdue (Day {elapsed_days} of 28 — past Day 28 hatch window). "
-            "Confirm override only if you intentionally need to run this overdue batch."
+            f"Confirm override only if you intentionally need to run this overdue batch (tagged Set {next_set})."
         )
 
     return {
@@ -123,6 +125,8 @@ def assess_batch_availability(record, now: datetime | None = None):
         "reason_code": reason_code,
         "elapsed_days": elapsed_days,
         "day10_due": stage == "SETTING" and elapsed_days >= 10,
+        "set_count": set_count,
+        "next_set_number": next_set,
         "progress_text": progress_text,
         "warning": warning,
     }

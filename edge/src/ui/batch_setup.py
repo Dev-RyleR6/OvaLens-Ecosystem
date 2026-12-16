@@ -265,6 +265,8 @@ class BatchSetupWindow(ctk.CTkToplevel):
                 f"{BREEDS[row['breed']]} · {row['incubator_id']} · {row['initial_egg_count']} original eggs\n"
                 f"Set: {set_day} ({day_text}) · {info['progress_text']} · {status}"
             )
+            if int(info.get("next_set_number") or 1) >= 2:
+                message += f"\nReusing batch: next run will be labeled Set {info['next_set_number']} (prevents scan conflicts)."
             if info["unavailable"]:
                 message += f"\nWARNING (Unavailable): {info['warning']}"
             elif info["day10_due"]:
