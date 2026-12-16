@@ -7,6 +7,7 @@ import time
 import json
 import threading
 import os
+import re
 import hashlib
 from pathlib import Path
 from datetime import datetime
@@ -50,6 +51,9 @@ class BackgroundSyncWorker:
         self.pending_calibration: Optional[Dict[str, Any]] = None
         self._pending_calibration_decisions: List[Dict[str, Any]] = []
         self._calibration_lock = threading.Lock()
+        self.pending_model_update: Optional[Dict[str, Any]] = None
+        self._pending_model_decisions: List[Dict[str, Any]] = []
+        self._model_lock = threading.Lock()
         self._heartbeat_thread: Optional[threading.Thread] = None
 
     def configure_server(
@@ -68,6 +72,8 @@ class BackgroundSyncWorker:
         self._registered_sessions.clear()
         with self._calibration_lock:
             self.pending_calibration = None
+        with self._model_lock:
+            self.pending_model_update = None
         self.last_error = None
         self.heartbeat_error = None
         self._is_online = False
@@ -184,11 +190,121 @@ class BackgroundSyncWorker:
                 self._pending_calibration_decisions.append(payload)
             return False
 
+    def _flush_model_decisions(self):
+        if not self.api_key or not self.device_id:
+            return
+        with self._model_lock:
+            queued = list(self._pending_model_decisions)
+        if not queued:
+            return
+        headers = {"Content-Type": "application/json", "X-API-Key": self.api_key}
+        url = f"{self.api_base_url}/api/v1/devices/{quote(self.device_id, safe='')}/model-decision"
+        remaining = []
+        for idx, item in enumerate(queued):
+            try:
+                resp = requests.post(url, json=item, headers=headers, timeout=3.0)
+                if resp.status_code in (200, 400, 404, 409):
+                    continue
+                remaining.append(item)
+            except requests.RequestException:
+                remaining.extend(queued[idx:])
+                break
+        with self._model_lock:
+            current = list(self._pending_model_decisions)
+            extra = [x for x in current if x not in queued]
+            self._pending_model_decisions = remaining + extra
+
+    def submit_model_decision(
+        self,
+        revision: int,
+        decision: str,
+        operator_name: Optional[str] = None,
+        reason: Optional[str] = None,
+        applied_model_version: Optional[str] = None,
+    ) -> bool:
+        """Report local operator Accept/Decline choice for staged model updates."""
+        payload: Dict[str, Any] = {
+            "revision": int(revision),
+            "decision": decision,
+        }
+        if operator_name:
+            payload["operator_name"] = operator_name
+        if reason:
+            payload["reason"] = reason
+        if applied_model_version:
+            payload["applied_model_version"] = applied_model_version[:64]
+
+        with self._model_lock:
+            if (isinstance(self.pending_model_update, dict)
+                    and self.pending_model_update.get("revision") == int(revision)):
+                self.pending_model_update = None
+
+        if not self.api_key or not self.device_id:
+            with self._model_lock:
+                self._pending_model_decisions.append(payload)
+            return False
+
+        headers = {"Content-Type": "application/json", "X-API-Key": self.api_key}
+        url = f"{self.api_base_url}/api/v1/devices/{quote(self.device_id, safe='')}/model-decision"
+        try:
+            resp = requests.post(url, json=payload, headers=headers, timeout=3.0)
+            if resp.status_code == 200:
+                return True
+            if resp.status_code in (400, 404, 409):
+                return False
+            with self._model_lock:
+                self._pending_model_decisions.append(payload)
+            return False
+        except requests.RequestException:
+            with self._model_lock:
+                self._pending_model_decisions.append(payload)
+            return False
+
+    def download_model_release(
+        self,
+        download_path: str,
+        expected_sha256: str,
+        version_tag: str,
+        dest_dir: str,
+    ) -> str:
+        """Download a staged ONNX release from the central API and verify SHA-256."""
+        if not self.api_key:
+            raise RuntimeError("API_KEY is required to download model updates.")
+        target_url = (
+            download_path
+            if download_path.startswith("http://") or download_path.startswith("https://")
+            else f"{self.api_base_url}{download_path if download_path.startswith('/') else '/' + download_path}"
+        )
+        os.makedirs(dest_dir, exist_ok=True)
+        safe_tag = re.sub(r"[^A-Za-z0-9._-]+", "_", version_tag).strip("_") or "model"
+        final_path = os.path.join(dest_dir, f"{safe_tag}_{expected_sha256[:8]}.onnx")
+        tmp_path = final_path + ".downloading"
+
+        headers = {"X-API-Key": self.api_key}
+        hasher = hashlib.sha256()
+        with requests.get(target_url, headers=headers, stream=True, timeout=(5.0, 60.0)) as resp:
+            resp.raise_for_status()
+            with open(tmp_path, "wb") as out:
+                for chunk in resp.iter_content(chunk_size=65536):
+                    if chunk:
+                        hasher.update(chunk)
+                        out.write(chunk)
+        digest = hasher.hexdigest()
+        if expected_sha256 and digest.lower() != expected_sha256.strip().lower():
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+            raise ValueError(f"Model download checksum mismatch ({digest[:12]} != {expected_sha256[:12]}).")
+        os.replace(tmp_path, final_path)
+        return final_path
+
     def _send_heartbeat(self):
         if not self.api_key or not self.device_id:
             self.heartbeat_error = "Device heartbeat requires API_KEY and DEVICE_ID."
             return
         self._flush_calibration_decisions()
+        self._flush_model_decisions()
         headers = {"X-API-Key": self.api_key}
         url = f"{self.api_base_url}/api/v1/devices/{quote(self.device_id, safe='')}/heartbeat"
         telemetry = {}
@@ -238,6 +354,16 @@ class BackgroundSyncWorker:
                         self.pending_calibration = sync_state
                     else:
                         self.pending_calibration = None
+                model_state = body.get("model_sync")
+                with self._model_lock:
+                    queued_model_revs = {item.get("revision") for item in self._pending_model_decisions}
+                    if (isinstance(model_state, dict)
+                            and model_state.get("status") == "PENDING"
+                            and isinstance(model_state.get("revision"), int)
+                            and model_state.get("revision") not in queued_model_revs):
+                        self.pending_model_update = model_state
+                    else:
+                        self.pending_model_update = None
             self.heartbeat_error = None
         except requests.RequestException as exc:
             self.heartbeat_error = f"Device heartbeat failed: {type(exc).__name__}."

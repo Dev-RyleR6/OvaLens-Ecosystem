@@ -53,3 +53,74 @@ def test_packaged_v3_contract_and_blank_image_require_review():
     result = engine.predict(np.zeros((720, 1280, 3), dtype=np.uint8))
     assert result["final_class"] is None
     assert result["routing_action"] == "MANUAL_REVIEW" and result["confidence"] == 0
+
+
+def test_reload_model_rejects_bad_checksum_and_persists_manifest(tmp_path, monkeypatch):
+    import hashlib
+    import shutil
+
+    monkeypatch.delenv("ONNX_MODEL_PATH", raising=False)
+    src = Path(__file__).resolve().parents[1] / "models" / "weights" / "best_v3.onnx"
+    candidate = tmp_path / "deployed" / "v3_candidate.onnx"
+    candidate.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, candidate)
+    shutil.copy2(src, tmp_path / "best.onnx")
+
+    engine = InferenceEngine(weights_dir=str(tmp_path), conf_threshold=.3, iou_threshold=.45)
+    orig_session = engine.onnx_session
+
+    # Bad checksum raises without breaking the live engine
+    with pytest.raises(ValueError, match="Checksum mismatch"):
+        engine.reload_model(str(candidate), version_tag="v3-bad", expected_sha256="0" * 64)
+    assert engine.onnx_session is orig_session
+    assert engine.model_contract_verified
+
+    # Valid swap updates active_model.json and survives restart
+    real_sha = hashlib.sha256(candidate.read_bytes()).hexdigest()
+    ident = engine.reload_model(str(candidate), version_tag="yolov8n-v3.5", expected_sha256=real_sha)
+    assert ident["version_tag"] == "yolov8n-v3.5"
+    assert (tmp_path / "active_model.json").is_file()
+
+    restarted = InferenceEngine(weights_dir=str(tmp_path), conf_threshold=.3, iou_threshold=.45)
+    assert restarted.onnx_path == str(candidate.resolve())
+    assert restarted.model_version_tag == "yolov8n-v3.5"
+
+
+def test_sync_worker_receives_model_update_and_downloads(tmp_path, monkeypatch):
+    import hashlib
+    import requests
+    from src.sync.sync_worker import BackgroundSyncWorker
+
+    src = Path(__file__).resolve().parents[1] / "models" / "weights" / "best_v3.onnx"
+    raw = src.read_bytes()
+    sha = hashlib.sha256(raw).hexdigest()
+
+    hb_resp = Mock(status_code=200)
+    hb_resp.json.return_value = {
+        "model_sync": {
+            "revision": 4,
+            "status": "PENDING",
+            "release_id": "rel-123",
+            "version_tag": "v3.9-test",
+            "sha256": sha,
+            "download_path": "/api/v1/models/rel-123/download",
+        }
+    }
+    monkeypatch.setattr(requests, "post", Mock(return_value=hb_resp))
+    dl_resp = Mock(status_code=200)
+    dl_resp.__enter__ = Mock(return_value=dl_resp)
+    dl_resp.__exit__ = Mock(return_value=False)
+    dl_resp.iter_content = Mock(return_value=[raw[:4096], raw[4096:]])
+    monkeypatch.setattr(requests, "get", Mock(return_value=dl_resp))
+
+    sync = BackgroundSyncWorker(Mock(), api_key="test-key", device_id="STATION-TEST")
+    sync._send_heartbeat()
+    assert sync.pending_model_update is not None
+    assert sync.pending_model_update["version_tag"] == "v3.9-test"
+
+    out_path = sync.download_model_release("/api/v1/models/rel-123/download", sha, "v3.9-test", str(tmp_path))
+    assert Path(out_path).is_file()
+    assert hashlib.sha256(Path(out_path).read_bytes()).hexdigest() == sha
+
+    assert sync.submit_model_decision(4, "ACCEPTED", operator_name="Op", applied_model_version="v3.9-test") is True
+    assert sync.pending_model_update is None

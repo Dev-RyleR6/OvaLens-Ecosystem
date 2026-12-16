@@ -107,6 +107,8 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         self._stopping = False
         self._deferred_calibration_revision: Optional[int] = None
         self._calibration_update_dialog = None
+        self._deferred_model_revision: Optional[int] = None
+        self._model_update_dialog = None
 
         # Operational parameters from startup config
         cfg = startup_config or {}
@@ -787,6 +789,32 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             command=self.open_calibration_update_dialog
         )
         self.calibration_review_btn.pack(side="right", padx=6, pady=8)
+
+        self.model_update_row = ctk.CTkFrame(
+            self.station_strip, fg_color=FUTheme.PANEL_LIGHT,
+            border_width=1, border_color=FUTheme.BORDER_CONTROL, corner_radius=8
+        )
+        self.model_update_label = ctk.CTkLabel(
+            self.model_update_row, text="", font=(FUTheme.FONT_FAMILY, 13, "bold"),
+            text_color=FUTheme.TEXT_PRIMARY, anchor="w"
+        )
+        self.model_update_label.pack(side="left", padx=16, pady=10, fill="x", expand=True)
+        self.model_later_btn = ctk.CTkButton(
+            self.model_update_row, text="Later", width=90, height=36,
+            font=(FUTheme.FONT_FAMILY, 13), fg_color="transparent",
+            text_color=FUTheme.TEXT_SECONDARY, hover_color=FUTheme.PANEL_ACCENT,
+            border_width=1, border_color=FUTheme.BORDER_CONTROL,
+            command=self._defer_pending_model_update
+        )
+        self.model_later_btn.pack(side="right", padx=(6, 12), pady=8)
+        self.model_review_btn = ctk.CTkButton(
+            self.model_update_row, text="Review model", width=136, height=36,
+            font=(FUTheme.FONT_FAMILY, 13, "bold"), fg_color=FUTheme.PRIMARY_MAROON,
+            hover_color=FUTheme.HOVER_MAROON, text_color=FUTheme.TEXT_WHITE,
+            text_color_disabled=FUTheme.TEXT_MUTED,
+            command=self.open_model_update_dialog
+        )
+        self.model_review_btn.pack(side="right", padx=6, pady=8)
 
 
     def _refresh_pause_control(self):
@@ -2152,6 +2180,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             self._log("[CAMERA ERROR] " + self.camera.last_error)
         self._last_camera_error = self.camera.last_error
         self._refresh_pending_calibration_banner()
+        self._refresh_pending_model_banner()
         self.after(1000, self._update_status_loop)
 
     def _log(self, message: str):
@@ -2638,6 +2667,220 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             fg_color=FUTheme.PRIMARY_MAROON, hover_color=FUTheme.HOVER_MAROON,
             text_color=FUTheme.TEXT_WHITE, command=on_accept
         ).pack(side="right", fill="x", expand=True, padx=(12, 0))
+
+    def _refresh_pending_model_banner(self):
+        if not hasattr(self, "model_update_row"):
+            return
+        pending = getattr(self.sync_worker, "pending_model_update", None)
+        rev = pending.get("revision") if isinstance(pending, dict) and pending.get("status") == "PENDING" else None
+        visible = isinstance(rev, int) and rev != self._deferred_model_revision
+        busy = self._station_busy_for_calibration() if visible else False
+        sig = (visible, rev, busy)
+        if sig == getattr(self, "_last_model_banner_sig", None):
+            return
+        self._last_model_banner_sig = sig
+        if visible:
+            ver = pending.get("version_tag") or "new model"
+            by = pending.get("requested_by") or "dashboard"
+            if busy:
+                self.model_update_label.configure(
+                    text=f"AI model update ({ver}, rev #{rev} from {by}) — finish sorting to review"
+                )
+                self.model_review_btn.configure(state="disabled")
+            else:
+                self.model_update_label.configure(
+                    text=f"New AI model update ({ver}, rev #{rev} from {by}) is available"
+                )
+                self.model_review_btn.configure(state="normal")
+            self.model_update_row.pack(fill="x", padx=12, pady=(0, 8))
+        else:
+            self.model_update_row.pack_forget()
+
+    def _defer_pending_model_update(self):
+        pending = getattr(self.sync_worker, "pending_model_update", None)
+        if isinstance(pending, dict) and isinstance(pending.get("revision"), int):
+            self._deferred_model_revision = pending["revision"]
+            self._log(f"[MODEL] Deferred dashboard model update rev #{pending['revision']} until later.")
+        self._refresh_pending_model_banner()
+
+    @_building_dialog
+    def open_model_update_dialog(self):
+        pending = getattr(self.sync_worker, "pending_model_update", None)
+        if not isinstance(pending, dict) or pending.get("status") != "PENDING":
+            return
+        if self._station_busy_for_calibration():
+            self._log("[BLOCKED] Stop or finish the active session before installing a new AI model.")
+            return
+        existing = getattr(self, "_model_update_dialog", None)
+        if existing is not None and existing.winfo_exists():
+            existing.lift()
+            return
+
+        rev = int(pending["revision"])
+        ver = str(pending.get("version_tag") or f"release-r{rev}")
+        requested_by = pending.get("requested_by") or "Dashboard administrator"
+        precision = pending.get("precision") or "ONNX"
+        input_shape = pending.get("input_shape") or "1x3x640x640"
+        size_mb = round(float(pending.get("file_size_bytes") or 0) / (1024 * 1024), 2)
+        sha_short = str(pending.get("sha256") or "")[:12]
+        metrics = dict(pending.get("metrics") or {})
+        notes = pending.get("notes") or ""
+
+        dialog = ctk.CTkToplevel(self)
+        self._model_update_dialog = dialog
+        dialog.title(f"AI Model Update ({ver} · Rev #{rev})")
+        dialog.geometry("640x520")
+        dialog.configure(fg_color=FUTheme.BG_LIGHT)
+        dialog.transient(self)
+        dialog.grab_set()
+        self._center_window(dialog, 640, 520)
+
+        card = ctk.CTkFrame(dialog, fg_color=FUTheme.PANEL_LIGHT, corner_radius=8, border_width=1, border_color=FUTheme.BORDER)
+        card.pack(fill="both", expand=True, padx=16, pady=16)
+
+        ctk.CTkLabel(
+            card, text=f"New AI Model Update: {ver}",
+            font=(FUTheme.FONT_FAMILY, 16, "bold"), text_color=FUTheme.TEXT_PRIMARY, anchor="w"
+        ).pack(fill="x", padx=20, pady=(16, 2))
+        ctk.CTkLabel(
+            card,
+            text=f"Pushed by {requested_by} · {precision} · {size_mb:.2f} MB · SHA256 {sha_short}…",
+            font=(FUTheme.FONT_FAMILY, 12), text_color=FUTheme.TEXT_SECONDARY, anchor="w", wraplength=580, justify="left"
+        ).pack(fill="x", padx=20, pady=(0, 12))
+
+        info_frame = ctk.CTkScrollableFrame(card, fg_color=FUTheme.BG_LIGHT, border_width=1, border_color=FUTheme.BORDER)
+        info_frame.pack(fill="both", expand=True, padx=20, pady=(0, 10))
+
+        metric_rows = [
+            ("Input / Format", f"{input_shape} ({precision})"),
+            ("mAP@50", f"{metrics['map50']:.1f}%" if isinstance(metrics.get("map50"), (int, float)) else "Not reported"),
+            ("mAP@50-95", f"{metrics['map50_95']:.1f}%" if isinstance(metrics.get("map50_95"), (int, float)) else "Not reported"),
+            ("Precision", f"{metrics['precision']:.1f}%" if isinstance(metrics.get("precision"), (int, float)) else "Not reported"),
+            ("Recall", f"{metrics['recall']:.1f}%" if isinstance(metrics.get("recall"), (int, float)) else "Not reported"),
+            ("F1 Score", f"{metrics['f1']:.1f}%" if isinstance(metrics.get("f1"), (int, float)) else "Not reported"),
+            ("Epochs", str(metrics["epochs"]) if metrics.get("epochs") is not None else "Not reported"),
+            ("Server Benchmark", f"{metrics['benchmark_ms']} ms" if isinstance(metrics.get("benchmark_ms"), (int, float)) else "—"),
+        ]
+        if metrics.get("dataset_summary"):
+            metric_rows.append(("Dataset", str(metrics["dataset_summary"])))
+        if notes:
+            metric_rows.append(("Release Notes", str(notes)))
+
+        for label, value in metric_rows:
+            row = ctk.CTkFrame(info_frame, fg_color="transparent")
+            row.pack(fill="x", padx=10, pady=4)
+            ctk.CTkLabel(row, text=label, font=(FUTheme.FONT_FAMILY, 13, "bold"), text_color=FUTheme.TEXT_PRIMARY, anchor="w").pack(side="left")
+            ctk.CTkLabel(row, text=value, font=(FUTheme.FONT_FAMILY, 13), text_color=FUTheme.TEXT_SECONDARY, anchor="e", wraplength=360, justify="right").pack(side="right")
+
+        reason_var = tk.StringVar(value="")
+        ctk.CTkLabel(
+            card, text="Reason if declining (optional):", font=(FUTheme.FONT_FAMILY, 12),
+            text_color=FUTheme.TEXT_MUTED, anchor="w"
+        ).pack(fill="x", padx=20)
+        reason_entry = ctk.CTkEntry(
+            card, textvariable=reason_var, placeholder_text="e.g. Keep current weights until shift ends",
+            fg_color=FUTheme.PANEL_LIGHT_ALT, text_color=FUTheme.TEXT_PRIMARY
+        )
+        reason_entry.pack(fill="x", padx=20, pady=(4, 10))
+
+        status_label = ctk.CTkLabel(card, text="", font=(FUTheme.FONT_FAMILY, 12), text_color=FUTheme.TEXT_SECONDARY, anchor="w", wraplength=580, justify="left")
+        status_label.pack(fill="x", padx=20)
+
+        btn_row = ctk.CTkFrame(card, fg_color="transparent")
+        btn_row.pack(fill="x", padx=20, pady=(6, 16))
+
+        def active_operator():
+            op = (getattr(self, "operator_name", "") or "").strip()
+            return None if not op or op == "Choose operator" else op
+
+        def on_decline():
+            reason = reason_var.get().strip() or None
+            if self.sync_worker:
+                self.sync_worker.submit_model_decision(
+                    rev, "DECLINED", operator_name=active_operator(), reason=reason
+                )
+            self._log(f"[MODEL] Declined model update {ver} (rev #{rev}).")
+            self._refresh_pending_model_banner()
+            self._animate_modal_close(dialog)
+
+        def on_later():
+            self._deferred_model_revision = rev
+            self._log(f"[MODEL] Ignored/deferred model update {ver} (rev #{rev}) for now.")
+            self._refresh_pending_model_banner()
+            self._animate_modal_close(dialog)
+
+        decline_btn = ctk.CTkButton(
+            btn_row, text="Decline", width=105, height=40,
+            fg_color="transparent", border_width=1, border_color=FUTheme.REJECT_RED,
+            text_color=FUTheme.REJECT_RED, hover_color=FUTheme.PANEL_ACCENT, command=on_decline
+        )
+        decline_btn.pack(side="left")
+        later_btn = ctk.CTkButton(
+            btn_row, text="Ignore / Later", width=115, height=40,
+            fg_color="transparent", border_width=1, border_color=FUTheme.BORDER_CONTROL,
+            text_color=FUTheme.TEXT_SECONDARY, hover_color=FUTheme.PANEL_ACCENT, command=on_later
+        )
+        later_btn.pack(side="left", padx=(8, 0))
+        accept_btn = ctk.CTkButton(
+            btn_row, text="Accept & Install", height=40,
+            fg_color=FUTheme.PRIMARY_MAROON, hover_color=FUTheme.HOVER_MAROON,
+            text_color=FUTheme.TEXT_WHITE
+        )
+
+        def on_accept():
+            if self._station_busy_for_calibration():
+                status_label.configure(text="Finish or stop the active session before installing a new model.", text_color=FUTheme.REJECT_RED)
+                return
+            if not self.sync_worker:
+                status_label.configure(text="Sync worker is unavailable.", text_color=FUTheme.REJECT_RED)
+                return
+            decline_btn.configure(state="disabled")
+            later_btn.configure(state="disabled")
+            accept_btn.configure(state="disabled", text="Downloading…")
+            status_label.configure(text="Downloading model and verifying SHA-256 checksum…", text_color=FUTheme.TEXT_SECONDARY)
+
+            def worker():
+                try:
+                    base_weights = getattr(self.inference_worker.engine, "weights_dir", None) or os.path.join(
+                        os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "models", "weights"
+                    )
+                    deployed_dir = os.path.join(base_weights, "deployed")
+                    dl_path = pending.get("download_path") or f"/api/v1/models/{pending.get('release_id')}/download"
+                    expected_sha = str(pending.get("sha256") or "")
+                    local_onnx = self.sync_worker.download_model_release(dl_path, expected_sha, ver, deployed_dir)
+
+                    self.after(0, lambda: status_label.configure(text="Verifying ONNX 2-class contract and warming up model…"))
+                    if getattr(self, "station", None) is not None:
+                        self.station.apply_model_update(local_onnx, version_tag=ver, expected_sha256=expected_sha)
+                    else:
+                        self.inference_worker.reload_model(local_onnx, version_tag=ver, expected_sha256=expected_sha)
+
+                    self.sync_worker.submit_model_decision(
+                        rev, "ACCEPTED", operator_name=active_operator(), applied_model_version=ver
+                    )
+
+                    def finish_ok():
+                        self._log(f"[MODEL] Installed AI model {ver} (rev #{rev}). Run Prepare station before sorting.")
+                        self._refresh_pending_model_banner()
+                        if dialog.winfo_exists():
+                            self._animate_modal_close(dialog)
+
+                    self.after(0, finish_ok)
+                except Exception as exc:
+                    err_msg = str(exc)
+
+                    def finish_err():
+                        status_label.configure(text=f"Install failed: {err_msg}", text_color=FUTheme.REJECT_RED)
+                        decline_btn.configure(state="normal")
+                        later_btn.configure(state="normal")
+                        accept_btn.configure(state="normal", text="Retry Install")
+
+                    self.after(0, finish_err)
+
+            threading.Thread(target=worker, daemon=True, name="OvaLens-ModelInstall").start()
+
+        accept_btn.configure(command=on_accept)
+        accept_btn.pack(side="right", fill="x", expand=True, padx=(12, 0))
 
     def toggle_fullscreen(self, event=None):
         """Toggle borderless kiosk fullscreen for industrial touchscreens."""

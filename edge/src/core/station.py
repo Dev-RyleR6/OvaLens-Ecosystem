@@ -206,6 +206,24 @@ class EdgeStation:
                 self.store.save(updated)
             return updated.server
 
+    def apply_model_update(
+        self,
+        onnx_path: str,
+        *,
+        version_tag: Optional[str] = None,
+        expected_sha256: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Hot-swap an approved ONNX model release when idle and invalidate station readiness."""
+        with self._lock:
+            self.require_idle()
+            identity = self.inference.reload_model(
+                onnx_path,
+                version_tag=version_tag,
+                expected_sha256=expected_sha256,
+            )
+            self.readiness.invalidate("New AI model installed. Inspect and Prepare station before sorting.")
+            return identity
+
     def apply_calibration_update(self, requested: Dict[str, Any]) -> Dict[str, Any]:
         """Validate and persist an operator-accepted calibration update when idle."""
         with self._lock:

@@ -97,6 +97,12 @@ class InferenceWorker:
     def busy(self) -> bool:
         return self._busy.is_set() or not self.frame_queue.empty() or not self._captures.empty()
 
+    def reload_model(self, new_onnx_path: str, *, version_tag: Optional[str] = None, expected_sha256: Optional[str] = None):
+        """Hot-swap the underlying ONNX model cleanly while idle."""
+        if self.busy:
+            raise RuntimeError("Inference worker is busy; finish or stop sorting before swapping the model.")
+        return self.engine.reload_model(new_onnx_path, version_tag=version_tag, expected_sha256=expected_sha256)
+
     def submit(self, frame, request_id: str) -> None:
         if self._stop.is_set() or self.busy:
             raise RuntimeError("Inference is still busy or stopping")

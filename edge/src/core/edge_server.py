@@ -206,13 +206,18 @@ class EdgeTelemetryServer:
         model_version = "YOLOv8n-ONNX"
         if engine:
             model_version = getattr(engine, "engine_type", "YOLOv8n-ONNX")
+            tag = getattr(engine, "model_version_tag", None)
             model_file = getattr(engine, "onnx_path", None) or getattr(engine, "pt_path", None) or getattr(engine, "model_path", None)
-            if model_file:
+            if tag:
+                model_version = f"{tag} ({engine.engine_type})"
+            elif model_file:
                 model_version = f"{os.path.basename(str(model_file))} ({engine.engine_type})"
 
         ai_model_info = {
             "engine_type": getattr(engine, "engine_type", "ONNX Runtime FP16") if engine else "ONNX Runtime FP16",
             "model_version": model_version,
+            "version_tag": getattr(engine, "model_version_tag", None) if engine else None,
+            "sha256": (getattr(engine, "model_identity", {}) or {}).get("sha256") if engine else None,
             "confidence_threshold": getattr(settings.detection, "confidence", 0.70),
             "sort_confidence": getattr(settings.detection, "sort_confidence", 0.70),
             "iou_threshold": getattr(settings.detection, "iou", 0.45),
