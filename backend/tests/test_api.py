@@ -2419,12 +2419,67 @@ def test_batch_reuse_allocates_unique_sets_and_resolves_offline_conflicts():
         row = next(item for item in active.json() if item["batch_id"] == batch_id)
         assert row["session_count"] == 3
         assert row["max_set_number"] == 3
+
+        # Search supports 'Set N' and sorts sequence_number grouped cleanly by set_number
+        set2_search = client.get(f"/api/v1/scans/search?batch_id={batch_id}&q=Set+2")
+        assert set2_search.status_code == 200
+        assert [item["set_number"] for item in set2_search.json()["items"]] == [2]
+
+        seq_sorted = client.get(f"/api/v1/scans/search?batch_id={batch_id}&sort=sequence_number&order=asc")
+        assert seq_sorted.status_code == 200
+        assert [item["set_number"] for item in seq_sorted.json()["items"]] == [1, 2]
+
+        # Conflicting sequence_number with a different scan_id returns 409 instead of 500
+        seq_conflict = client.post("/api/v1/scans/sync", headers=headers, json={
+            "scans": [{
+                "scan_id": str(uuid4()), "session_id": s1, "batch_id": batch_id,
+                "sequence_number": 1, "final_class": "FERTILE", "confidence": 0.95,
+                "inference_ms": 10, "routing_action": "ACCEPT", "scanned_at": now.isoformat(),
+            }]
+        })
+        assert seq_conflict.status_code == 409
+
+        # Intra-payload duplicate (session_id, sequence_number) returns 409 cleanly
+        intra_conflict = client.post("/api/v1/scans/sync", headers=headers, json={
+            "scans": [
+                {
+                    "scan_id": str(uuid4()), "session_id": s3, "batch_id": batch_id,
+                    "sequence_number": 1, "final_class": "FERTILE", "confidence": 0.95,
+                    "inference_ms": 10, "routing_action": "ACCEPT", "scanned_at": now.isoformat(),
+                },
+                {
+                    "scan_id": str(uuid4()), "session_id": s3, "batch_id": batch_id,
+                    "sequence_number": 1, "final_class": "INFERTILE", "confidence": 0.91,
+                    "inference_ms": 12, "routing_action": "REJECT", "scanned_at": now.isoformat(),
+                },
+            ]
+        })
+        assert intra_conflict.status_code == 409
+
+        # Re-registering an existing session_id under a different valid batch fails cleanly with 409
+        other_batch_id = f"OTHER-{batch_id}"
+        reg2 = client.post("/api/v1/batches/register", headers=headers, json={
+            "batch_id": other_batch_id,
+            "batch_code": f"OTHER BATCH {tag}",
+            "breed": "ITIM",
+            "incubator_id": "INC-SET",
+            "initial_egg_count": 30,
+            "set_date": now.isoformat(),
+            "device_id": device_id,
+            "operator_name": "Set Tester",
+        })
+        assert reg2.status_code == 200
+        sess_mismatch = client.post("/api/v1/sessions", headers=headers, json={
+            "session_id": s1, "batch_id": other_batch_id, "device_id": device_id,
+            "stage": "DAY_10", "operator_name": "Set Tester", "started_at": now.isoformat(),
+        })
+        assert sess_mismatch.status_code == 409
     finally:
         with SessionLocal() as db:
-            db.query(AuditLogModel).filter(AuditLogModel.entity_id.in_([batch_id, device_id])).delete(synchronize_session=False)
+            db.query(AuditLogModel).filter(AuditLogModel.entity_id.in_([batch_id, f"OTHER-{batch_id}", device_id])).delete(synchronize_session=False)
             db.query(EggScanModel).filter(EggScanModel.batch_id == batch_id).delete(synchronize_session=False)
             db.query(CandlingSessionModel).filter(CandlingSessionModel.batch_id == batch_id).delete(synchronize_session=False)
-            db.query(BatchModel).filter(BatchModel.batch_id == batch_id).delete(synchronize_session=False)
+            db.query(BatchModel).filter(BatchModel.batch_id.in_([batch_id, f"OTHER-{batch_id}"])).delete(synchronize_session=False)
             db.query(DeviceModel).filter(DeviceModel.device_id == device_id).delete(synchronize_session=False)
             db.commit()
 

@@ -2,16 +2,17 @@ from collections import defaultdict
 from typing import List, Optional
 from uuid import UUID
 from datetime import datetime, timezone
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, case
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 
 from app.models.batch import BatchModel
 from app.models.device import DeviceModel
 from app.models.scan import EggScanModel, FertilityClass, RoutingAction
 from app.models.session import CandlingSessionModel, CandlingStage
 from app.schemas.scan import ScanSyncPayload, ScanSyncResponse
-from app.core.exceptions import EntityNotFoundException, OvaLensAPIException
+from app.core.exceptions import DuplicateEntityException, EntityNotFoundException, OvaLensAPIException
 
 
 def allocate_batch_set_number(
@@ -122,10 +123,27 @@ class ScanService:
             for item in payload.scans
         ]
 
-        # PostgreSQL Atomic Idempotent Insert (ON CONFLICT DO NOTHING)
+        # Detect intra-payload sequence conflicts across distinct scan_ids before SQL insert
+        seen_seq = {}
+        for item in payload.scans:
+            key = (item.session_id, item.sequence_number)
+            prior_scan_id = seen_seq.get(key)
+            if prior_scan_id is not None and prior_scan_id != item.scan_id:
+                raise DuplicateEntityException(
+                    f"Conflicting scan sequence #{item.sequence_number} within session '{item.session_id}'."
+                )
+            seen_seq[key] = item.scan_id
+
+        # PostgreSQL Atomic Idempotent Insert (ON CONFLICT DO NOTHING on scan_id)
         stmt = insert(EggScanModel).values(values_to_insert)
         stmt = stmt.on_conflict_do_nothing(index_elements=["scan_id"])
-        result = db.execute(stmt)
+        try:
+            result = db.execute(stmt)
+        except IntegrityError:
+            db.rollback()
+            raise DuplicateEntityException(
+                "Conflicting scan sequence number detected within the same session/set."
+            )
         synced_count = result.rowcount
         duplicates_ignored = len(payload.scans) - synced_count
 
@@ -220,5 +238,9 @@ class ScanService:
             session.avg_inference_ms = round(float(aggregates.avg_lat or 0.0), 2)
 
         db.commit()
-        db.refresh(scan)
-        return scan
+        return (
+            db.query(EggScanModel)
+            .options(joinedload(EggScanModel.session))
+            .filter(EggScanModel.scan_id == scan_id)
+            .first()
+        )

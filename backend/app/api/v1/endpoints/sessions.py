@@ -4,6 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
+from sqlalchemy.exc import IntegrityError
 from app.core.database import get_db
 from app.models.session import CandlingSessionModel, CandlingStage
 from app.models.batch import BatchModel, BatchStage, BatchStatus
@@ -47,6 +48,12 @@ def create_session(
 
     existing = db.query(CandlingSessionModel).filter(CandlingSessionModel.session_id == payload.session_id).first()
     if existing:
+        if existing.batch_id != payload.batch_id:
+            raise OvaLensAPIException(
+                "Session ID is already registered to a different batch.",
+                status_code=409,
+                error_code="SESSION_BATCH_MISMATCH",
+            )
         return existing
 
     if payload.operator_id is not None and db.get(UserModel, payload.operator_id) is None:
@@ -66,7 +73,31 @@ def create_session(
     # Day 10 candling completion is confirmed explicitly via PUT /sessions/{id}/end
     # (mark_batch_candled=True) or manually by a manager so partial runs stay incomplete.
     db.add(session)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = db.query(CandlingSessionModel).filter(CandlingSessionModel.session_id == payload.session_id).first()
+        if existing:
+            if existing.batch_id != payload.batch_id:
+                raise OvaLensAPIException(
+                    "Session ID is already registered to a different batch.",
+                    status_code=409,
+                    error_code="SESSION_BATCH_MISMATCH",
+                )
+            return existing
+        session = CandlingSessionModel(
+            session_id=payload.session_id,
+            batch_id=payload.batch_id,
+            device_id=payload.device_id,
+            stage=payload.stage,
+            set_number=allocate_batch_set_number(db, payload.batch_id, None),
+            operator_name=payload.operator_name,
+            operator_id=payload.operator_id,
+            started_at=payload.started_at,
+        )
+        db.add(session)
+        db.commit()
     db.refresh(session)
     return session
 
