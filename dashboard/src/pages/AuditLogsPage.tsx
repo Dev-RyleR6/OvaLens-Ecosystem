@@ -70,6 +70,50 @@ function summarizeAuditDetails(log: AuditLog): string {
     const reason = d.reason ? ` (${d.reason})` : '';
     return `${prev} -> ${next}${reason}`;
   }
+  if (log.action === 'MODEL_UPLOADED') {
+    const m = (d.metrics && typeof d.metrics === 'object' ? d.metrics : {}) as Record<string, any>;
+    const formatLabel = d.source_format === 'PT_EXPORTED' ? 'PT -> ONNX' : (d.source_format || 'ONNX');
+    const parts = [`${formatLabel}${d.precision ? ` (${d.precision})` : ''}`];
+    if (typeof m.map50 === 'number') parts.push(`mAP@50 ${m.map50.toFixed(1)}%`);
+    if (typeof m.f1 === 'number') parts.push(`F1 ${m.f1.toFixed(1)}%`);
+    if (typeof m.epochs === 'number') parts.push(`${m.epochs} epochs`);
+    if (typeof m.benchmark_ms === 'number') parts.push(`${m.benchmark_ms} ms`);
+    return parts.join(' · ');
+  }
+  if (log.action === 'MODEL_DELETED') {
+    return d.deleted_by ? `Deleted by ${d.deleted_by}` : 'Removed unused model release';
+  }
+  if (log.action === 'DEVICE_MODEL_STAGED') {
+    return `Pushed ${d.version_tag || 'model'} (rev #${d.revision ?? 1}) for station approval`;
+  }
+  if (log.action === 'DEVICE_MODEL_ACCEPTED' || log.action === 'DEVICE_MODEL_DECLINED') {
+    const verb = log.action === 'DEVICE_MODEL_ACCEPTED' ? 'Installed' : 'Declined';
+    const by = d.operator ? ` by ${d.operator}` : '';
+    const reason = d.reason ? ` (${d.reason})` : '';
+    return `${verb} ${d.version_tag || 'model'} (rev #${d.revision ?? 1})${by}${reason}`;
+  }
+  if (log.action === 'DEVICE_CALIBRATION_STAGED') {
+    const count = d.requested && typeof d.requested === 'object' ? Object.keys(d.requested).length : 0;
+    return `Staged calibration rev #${d.revision ?? 1}${count > 0 ? ` (${count} parameter${count === 1 ? '' : 's'})` : ''}`;
+  }
+  if (log.action === 'DEVICE_CALIBRATION_ACCEPTED' || log.action === 'DEVICE_CALIBRATION_DECLINED') {
+    const verb = log.action === 'DEVICE_CALIBRATION_ACCEPTED' ? 'Applied' : 'Declined';
+    const by = d.operator ? ` by ${d.operator}` : '';
+    const reason = d.reason ? ` (${d.reason})` : '';
+    return `${verb} calibration rev #${d.revision ?? 1}${by}${reason}`;
+  }
+  if (log.action === 'DEVICE_UPDATED' && d.old_name && d.new_name) {
+    return `Renamed "${d.old_name}" -> "${d.new_name}"`;
+  }
+  if (log.action === 'DEVICE_DELETED' && d.device_name) {
+    return `Removed station "${d.device_name}"`;
+  }
+  if (log.action === 'BATCH_RECHECK_REQUESTED') {
+    return d.reason ? `Flagged for double-check (${d.reason})` : 'Flagged for double-check';
+  }
+  if (log.action === 'BATCH_RECHECK_RESOLVED') {
+    return d.resolved_by ? `Double-check resolved by ${d.resolved_by}` : 'Double-check resolved';
+  }
   if (log.action === 'STAGE_ADVANCED' && d.new_stage) {
     return `Stage advanced to ${d.new_stage}`;
   }
@@ -96,11 +140,19 @@ function summarizeAuditDetails(log: AuditLog): string {
   if (d.email) return `${d.email}${d.role ? ` · ${d.role}` : ''}`;
   if (d.source) return `Source: ${d.source}${d.device_id ? ` (${d.device_id})` : ''}`;
 
-  const entries = Object.entries(d).filter(([key]) => key !== 'severity');
+  const entries = Object.entries(d).filter(([key]) => key !== 'severity' && key !== 'sha256');
   if (entries.length === 0) return 'No extra metadata recorded';
   return entries
     .slice(0, 3)
-    .map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
+    .map(([k, v]) => {
+      const label = k.replace(/_/g, ' ');
+      if (v !== null && typeof v === 'object') {
+        const count = Array.isArray(v) ? v.length : Object.keys(v).length;
+        return `${label}: ${count} ${Array.isArray(v) ? 'items' : 'fields'}`;
+      }
+      const str = String(v);
+      return `${label}: ${str.length > 28 ? `${str.slice(0, 25)}…` : str}`;
+    })
     .join(' · ');
 }
 
