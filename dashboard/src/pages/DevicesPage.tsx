@@ -1121,8 +1121,8 @@ export function DevicesPage() {
     <div className="sorter-devices" aria-busy={isRefreshing}>
       <header className="page-header">
         <div>
-          <h1>Device configuration</h1>
-          <p className="page-description">Live edge station status, device management, camera inspection, controller telemetry, and conveyor timing records.</p>
+          <h1>Device &amp; model configuration</h1>
+          <p className="page-description">Live edge station status, hardware calibration, controller telemetry, and vision model release updates.</p>
         </div>
         <div className="page-actions">
           <button type="button" className="secondary-action" onClick={() => void fetchDevices()} disabled={isRefreshing}>

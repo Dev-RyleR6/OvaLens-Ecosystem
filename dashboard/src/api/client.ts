@@ -278,6 +278,10 @@ export const apiClient = {
     return res.data;
   },
 
+  resolveAdaptNotification: async (alertId: string): Promise<void> => {
+    await api.post(`/notifications/adapt/${encodeURIComponent(alertId)}/resolve`);
+  },
+
   // User Profile & Account Management
   updateMyProfile: async (fullName: string): Promise<User> => {
     const res = await api.patch<User>('/users/me/profile', { full_name: fullName });

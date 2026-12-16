@@ -1,7 +1,7 @@
 import { CloseButton } from './ui/CloseButton';
 import React, { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, Layers, ScanLine, ChartNoAxesCombined, Cpu, FileText, Users, Settings, Radio, ChevronRight } from 'lucide-react';
+import { LayoutDashboard, Layers, ScanLine, ChartNoAxesCombined, Cpu, Bell, FileText, Users, Settings, Radio, ChevronRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiClient } from '../api/client';
 import { Device } from '../types';
@@ -52,7 +52,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
     { to: '/batches', label: 'Incubation batches', icon: Layers },
     { to: '/scans', label: 'Candling scans', icon: ScanLine },
     { to: '/analytics', label: 'Analytics', icon: ChartNoAxesCombined },
-    { to: '/devices', label: 'Device configuration', icon: Cpu },
+    { to: '/devices', label: 'Device & model configuration', icon: Cpu },
+    { to: '/notifications', label: 'Notifications', icon: Bell },
     ...(user?.role === 'ADMIN' || user?.role === 'MANAGER' ? [{ to: '/logs', label: 'Audit logs', icon: FileText }] : []),
     ...(user?.role === 'ADMIN' ? [{ to: '/users', label: 'Users & access', icon: Users }] : []),
     { to: user?.role === 'OPERATOR' ? '/settings?tab=account' : '/settings', label: user?.role === 'OPERATOR' ? 'My account' : 'Settings', icon: Settings },

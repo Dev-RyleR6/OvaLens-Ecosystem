@@ -10,6 +10,7 @@ const BatchesPage = React.lazy(() => import('./pages/BatchesPage').then(module =
 const ScanExplorerPage = React.lazy(() => import('./pages/ScanExplorerPage').then(module => ({ default: module.ScanExplorerPage })));
 const AnalyticsPage = React.lazy(() => import('./pages/AnalyticsPage').then(module => ({ default: module.AnalyticsPage })));
 const DevicesPage = React.lazy(() => import('./pages/DevicesPage').then(module => ({ default: module.DevicesPage })));
+const NotificationsPage = React.lazy(() => import('./pages/NotificationsPage').then(module => ({ default: module.NotificationsPage })));
 const UsersPage = React.lazy(() => import('./pages/UsersPage').then(module => ({ default: module.UsersPage })));
 const SettingsPage = React.lazy(() => import('./pages/SettingsPage').then(module => ({ default: module.SettingsPage })));
 const AuditLogsPage = React.lazy(() => import('./pages/AuditLogsPage').then(module => ({ default: module.AuditLogsPage })));
@@ -54,6 +55,7 @@ const ProtectedLayout: React.FC = () => {
               <Route path="/scans" element={<ScanExplorerPage />} />
               <Route path="/analytics" element={<AnalyticsPage />} />
               <Route path="/devices" element={<DevicesPage />} />
+              <Route path="/notifications" element={<NotificationsPage />} />
               
               {/* RBAC Protected Administration Routes */}
               <Route
