@@ -31,8 +31,8 @@ class StationSettingsWindow(ctk.CTkToplevel):
         self.pending = False
         self.entries = {}
         self.buttons = []
-        ctk.CTkLabel(self, text="Station settings", font=(FUTheme.FONT_FAMILY, 22, "bold")).pack(anchor="w", padx=24, pady=(18, 4))
-        ctk.CTkLabel(self, font=(FUTheme.FONT_FAMILY, 14), text="Configure the idle station. Use Maintenance for physical tests and alignment.", wraplength=850).pack(anchor="w", padx=24)
+        ctk.CTkLabel(self, text="Station settings", font=(FUTheme.FONT_FAMILY, 22, "bold"), text_color=FUTheme.TEXT_PRIMARY).pack(anchor="w", padx=24, pady=(18, 4))
+        ctk.CTkLabel(self, font=(FUTheme.FONT_FAMILY, 14), text="Configure the idle station. Use Maintenance for physical tests and alignment.", text_color=FUTheme.TEXT_SECONDARY, wraplength=850).pack(anchor="w", padx=24)
         from .appearance import appearance_picker
         appearance_row = ctk.CTkFrame(self, fg_color="transparent")
         appearance_row.pack(fill="x", padx=24, pady=(8, 0))
