@@ -177,7 +177,8 @@ def completed_cycle(app):
     app.db.complete_session("cycle")
     app.current_session_id = "cycle"
     app.is_session_active = True
-    cycle = SimpleNamespace(session_id="cycle", active=False, status={"state": "COMPLETE"}, count=0, routed=0)
+    cycle = SimpleNamespace(session_id="cycle", batch_id=app.current_batch_id, active=False,
+                            status={"state": "COMPLETE"}, count=0, routed=0)
     app.station.cycle = cycle
     return cycle
 
@@ -188,6 +189,7 @@ def test_completed_batch_finalizes_inline_without_stopping_preview(tmp_path):
     app._jobs.finish()
     assert app._batch_complete and app.current_session_id is None
     assert not app._stopping and not app.is_session_active
+    app._show_result_status.assert_called_once_with("Batch complete", "0 scans saved locally. Inspect the output trays.")
     app.camera.stop.assert_not_called()
     app.open_batch_completion_modal.assert_not_called()
     app.toggle_auto_session()

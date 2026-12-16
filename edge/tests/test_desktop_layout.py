@@ -47,7 +47,12 @@ def test_primary_controls_and_camera_survive_disclosure_and_review(hidden_ui, tm
         stop_position = bounds(app.eject_btn)
         assert app.video_container.winfo_width() > app.right_panel.winfo_width()
         assert app.video_container.winfo_height() > 200
+        assert bounds(app.video_container)[3] <= bounds(app.cycle_hud)[1]
+        contained(app.camera_label, app.video_container)
+        assert app.camera_label.cget("text") == "Camera 01"
         assert app.history_btn.winfo_ismapped()
+        assert app.history_btn.cget("text") == "Scan history"
+        contained(app.history_btn, app.header_frame)
         assert app.log_textbox.winfo_height() >= 32
         app.readiness_panel.details.invoke()
         app.update_idletasks()
@@ -73,9 +78,23 @@ def test_primary_controls_and_camera_survive_disclosure_and_review(hidden_ui, tm
             contained(control, app)
         contained(app.result_title, app.result_banner)
         contained(app.result_subtitle, app.result_banner)
+        assert app.result_title.cget("text") == "Needs review"
+        assert app.confidence_value.cget("text") == "94.0%"
+        assert app.confidence_bar.get() == pytest.approx(.94)
+        contained(app.confidence_bar, app.result_banner)
         contained(app.cycle_detail_label, app.cycle_hud)
         assert app.video_container.winfo_height() > 200
         assert app.log_textbox.winfo_height() >= 32
+        app._show_result_status("Waiting for a fresh frame", "No result recorded yet", "Pending")
+        app.update_idletasks()
+        assert not app.confidence_value.winfo_ismapped()
+        assert not app.confidence_bar.winfo_ismapped()
+        app._update_result_banner("FERTILE", .986, "ACCEPT", 16)
+        app.update_idletasks()
+        assert app.result_title.cget("text") == "Fertile"
+        assert app.confidence_value.cget("text") == "98.6%"
+        assert app.confidence_bar.get() == pytest.approx(.986)
+        contained(app.confidence_bar, app.result_banner)
         assert not errors
     finally:
         app.current_session_id = None

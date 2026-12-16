@@ -420,9 +420,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         self._scan_busy = False
         self._diagnostic_view = None
         self._latest_detections = []
-        self.result_title.configure(text="No scan recorded")
-        self.result_badge.configure(text=state.value)
-        self.result_subtitle.configure(text=message)
+        self._show_result_status("No scan recorded", message, state.value.capitalize())
         self._set_operation_state(state, message)
         self._log("[" + state.value + "] " + message)
 
@@ -430,34 +428,28 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         self.header_frame = ctk.CTkFrame(self, fg_color=FUTheme.PANEL_LIGHT, corner_radius=0)
         self.header_frame.pack(side="top", fill="x")
         navigation = ctk.CTkFrame(self.header_frame, fg_color="transparent")
-        navigation.pack(fill="x", padx=24, pady=12)
-        navigation.grid_columnconfigure(1, weight=1)
+        navigation.pack(fill="x", padx=20, pady=10)
+        navigation.grid_columnconfigure((0, 2), weight=1, uniform="header_sides")
         brand = ctk.CTkFrame(navigation, fg_color="transparent")
-        brand.grid(row=0, column=0, sticky="w", padx=(0, 16))
-        self._header_logo = load_brand_image(size=(36, 36))
+        brand.grid(row=0, column=0, sticky="w")
+        self._header_logo = load_brand_image(size=(26, 26))
         if self._header_logo is not None:
             ctk.CTkLabel(brand, text="", image=self._header_logo).pack(side="left", padx=(0, 10))
-        brand_text = ctk.CTkFrame(brand, fg_color="transparent")
-        brand_text.pack(side="left")
-        ctk.CTkLabel(brand_text, text="OvaLens", font=(FUTheme.FONT_FAMILY, 24, "bold"),
-                     text_color=FUTheme.BRAND_TEXT, anchor="w").pack(anchor="w")
-        ctk.CTkLabel(brand_text, text="Foundation University · Day 10 candling",
-                     font=(FUTheme.FONT_FAMILY, 13), text_color=FUTheme.TEXT_MUTED).pack(anchor="w")
-        batch = ctk.CTkFrame(navigation, fg_color="transparent")
-        batch.grid(row=0, column=1, sticky="w")
-        self._batch_caption_font = ctk.CTkFont(family=FUTheme.FONT_FAMILY, size=13)
-        self._operator_caption_font = ctk.CTkFont(family=FUTheme.FONT_FAMILY, size=12)
-        self.batch_btn = ctk.CTkButton(batch, text="Choose batch", width=240, height=34,
-            font=self._batch_caption_font, fg_color=FUTheme.PANEL_LIGHT_ALT,
-            text_color=FUTheme.TEXT_PRIMARY, hover_color=FUTheme.PANEL_ACCENT,
-            corner_radius=8, command=self.open_batch_setup_dialog, text_color_disabled=FUTheme.TEXT_MUTED, border_color=FUTheme.BORDER_CONTROL, border_width=1)
-        self.batch_btn.pack(anchor="w")
-        self.batch_setup_btn = self.batch_btn
-        self.operator_label = ctk.CTkLabel(batch, text="Operator: choose registered staff",
-            font=self._operator_caption_font, text_color=FUTheme.TEXT_MUTED, anchor="w", width=240)
-        self.operator_label.pack(anchor="w", pady=(3, 0))
+        ctk.CTkLabel(brand, text="OvaLens Edge", font=(FUTheme.FONT_FAMILY, 17, "bold"),
+                     text_color=FUTheme.TEXT_PRIMARY).pack(side="left")
+
+        views = ctk.CTkFrame(navigation, fg_color=FUTheme.PANEL_LIGHT_ALT, corner_radius=8)
+        views.grid(row=0, column=1, padx=8)
+        ctk.CTkLabel(views, text="Station", width=80, height=32, corner_radius=6,
+                     font=(FUTheme.FONT_FAMILY, 13, "bold"), fg_color=FUTheme.PANEL_LIGHT,
+                     text_color=FUTheme.TEXT_PRIMARY).pack(side="left", padx=(3, 0), pady=3)
+        self.history_btn = ctk.CTkButton(views, text="Scan history", width=114, height=32,
+            font=(FUTheme.FONT_FAMILY, 13), fg_color="transparent", text_color=FUTheme.TEXT_SECONDARY,
+            hover_color=FUTheme.PANEL_ACCENT, command=self.open_scan_history_modal)
+        self.history_btn.pack(side="left", padx=3, pady=3)
+
         self.header_actions = ctk.CTkFrame(navigation, fg_color="transparent")
-        self.header_actions.grid(row=0, column=2, sticky="e", padx=(20, 0))
+        self.header_actions.grid(row=0, column=2, sticky="e")
         self.kiosk_btn = ctk.CTkButton(self.header_actions,
             text="Windowed [F11]" if self.is_fullscreen else "Kiosk [F11]", width=116, height=34,
             font=(FUTheme.FONT_FAMILY, 13), fg_color=FUTheme.PANEL_LIGHT_ALT,
@@ -469,6 +461,21 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             text_color=FUTheme.TEXT_SECONDARY, hover_color=FUTheme.PANEL_ACCENT,
             command=self.open_onboarding_guide)
         self.help_btn.pack(side="left", padx=(0, 8))
+
+    def _build_batch_context(self):
+        batch = ctk.CTkFrame(self.left_panel, fg_color="transparent")
+        batch.pack(fill="x", padx=12, pady=(10, 8))
+        self._batch_caption_font = ctk.CTkFont(family=FUTheme.FONT_FAMILY, size=13)
+        self._operator_caption_font = ctk.CTkFont(family=FUTheme.FONT_FAMILY, size=12)
+        self.batch_btn = ctk.CTkButton(batch, text="Choose batch", width=240, height=34,
+            font=self._batch_caption_font, fg_color=FUTheme.PANEL_LIGHT_ALT,
+            text_color=FUTheme.TEXT_PRIMARY, hover_color=FUTheme.PANEL_ACCENT,
+            corner_radius=8, command=self.open_batch_setup_dialog, text_color_disabled=FUTheme.TEXT_MUTED, border_color=FUTheme.BORDER_CONTROL, border_width=1)
+        self.batch_btn.pack(side="left", padx=(0, 12))
+        self.batch_setup_btn = self.batch_btn
+        self.operator_label = ctk.CTkLabel(batch, text="Operator: choose registered staff",
+            font=self._operator_caption_font, text_color=FUTheme.TEXT_MUTED, anchor="w", width=240)
+        self.operator_label.pack(side="left")
 
 
     def _center_window(self, dialog, width: int, height: int):
@@ -524,7 +531,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
 
     def _build_main_layout(self):
         self.main_container = ctk.CTkFrame(self, fg_color="transparent")
-        self.main_container.pack(fill="both", expand=True, padx=20, pady=16)
+        self.main_container.pack(fill="both", expand=True, padx=20, pady=(12, 8))
         self.main_container.grid_columnconfigure(0, weight=1, minsize=490)
         self.main_container.grid_columnconfigure(1, weight=0)
         self.main_container.grid_rowconfigure(0, weight=1)
@@ -532,15 +539,29 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         self.left_panel = ctk.CTkFrame(self.main_container, fg_color=FUTheme.PANEL_LIGHT,
                                       corner_radius=8, border_width=1, border_color=FUTheme.BORDER)
         self.left_panel.grid(row=0, column=0, sticky="nsew")
-        self.cycle_hud = ctk.CTkFrame(self.left_panel, fg_color=FUTheme.PANEL_LIGHT,
-                                     height=102, corner_radius=12)
-        self.cycle_hud.pack(fill="x", padx=16, pady=(8, 0))
+        self._build_batch_context()
+        self._build_camera_view()
+
+        self.right_panel = ctk.CTkFrame(self.main_container, fg_color=FUTheme.PANEL_LIGHT,
+                                       width=344, corner_radius=8, border_width=1, border_color=FUTheme.BORDER)
+        self.right_panel.grid(row=0, column=1, sticky="nsew", padx=(14, 0))
+        self.right_panel.pack_propagate(False)
+        self._build_scan_summary()
+
+    def _build_camera_view(self):
+        self.cycle_hud = ctk.CTkFrame(self.left_panel, fg_color="transparent")
+        self.cycle_hud.pack(side="bottom", fill="x", padx=12, pady=(8, 10))
         # Retained for state updates; the instruction itself carries emphasis.
         self.cycle_status_dot = ctk.CTkLabel(self.cycle_hud, text="", width=0)
+        self.camera_controls_btn = ctk.CTkButton(self.cycle_hud, text="Camera controls",
+            width=128, height=34, font=(FUTheme.FONT_FAMILY, 13),
+            fg_color=FUTheme.PANEL_LIGHT_ALT, text_color=FUTheme.TEXT_SECONDARY,
+            hover_color=FUTheme.PANEL_ACCENT, command=self.open_camera_controls, text_color_disabled=FUTheme.TEXT_MUTED, border_color=FUTheme.BORDER_CONTROL, border_width=1)
+        self.camera_controls_btn.pack(side="right", padx=(12, 0))
         cue_body = ctk.CTkFrame(self.cycle_hud, fg_color="transparent")
-        cue_body.pack(fill="both", expand=True, pady=12)
+        cue_body.pack(side="left", fill="both", expand=True)
         self.cycle_status_label = ctk.CTkLabel(cue_body, text="Set up a candling run", anchor="w",
-            justify="left", font=(FUTheme.FONT_FAMILY, 22, "bold"), text_color=FUTheme.TEXT_PRIMARY)
+            justify="left", font=(FUTheme.FONT_FAMILY, 21, "bold"), text_color=FUTheme.TEXT_PRIMARY)
         self.cycle_status_label.pack(fill="x")
         self.cycle_detail_label = ctk.CTkLabel(cue_body, text="Choose a batch to begin.",
             font=(FUTheme.FONT_FAMILY, 13), text_color=FUTheme.TEXT_SECONDARY,
@@ -556,7 +577,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
 
         self.video_container = ctk.CTkFrame(self.left_panel, fg_color=FUTheme.DARKROOM_VIEWPORT,
                                            corner_radius=8)
-        self.video_container.pack(fill="both", expand=True, padx=16, pady=(0, 12))
+        self.video_container.pack(fill="both", expand=True, padx=12)
         self.video_container.pack_propagate(False)
         def video_resize(event):
             if event.width > 50 and event.height > 50:
@@ -569,75 +590,73 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         self._current_photo_size = None
         self.standby_frame = ctk.CTkFrame(self.video_container, fg_color="transparent")
         self.standby_frame.place(relx=.5, rely=.5, anchor="center")
-        camera_actions = ctk.CTkFrame(self.left_panel, fg_color="transparent")
-        camera_actions.pack(fill="x", padx=16, pady=(0, 12))
-        ctk.CTkLabel(camera_actions, text="Live camera", font=(FUTheme.FONT_FAMILY, 13),
-                     text_color=FUTheme.TEXT_MUTED).pack(side="left")
-        self.camera_controls_btn = ctk.CTkButton(camera_actions, text="Camera controls",
-            width=128, height=30, font=(FUTheme.FONT_FAMILY, 13),
-            fg_color=FUTheme.PANEL_LIGHT_ALT, text_color=FUTheme.TEXT_SECONDARY,
-            hover_color=FUTheme.PANEL_ACCENT, command=self.open_camera_controls, text_color_disabled=FUTheme.TEXT_MUTED, border_color=FUTheme.BORDER_CONTROL, border_width=1)
-        self.camera_controls_btn.pack(side="right")
+        self.camera_label = ctk.CTkLabel(self.video_container, text="Camera", height=28, corner_radius=8,
+            fg_color=FUTheme.DARKROOM_VIEWPORT, text_color=FUTheme.VIEWPORT_TEXT,
+            font=(FUTheme.FONT_FAMILY, 13, "bold"), padx=10)
+        self.camera_label.place(x=12, y=12)
 
-        # A compact side panel reserves more width for the camera.
-        self.right_panel = ctk.CTkFrame(self.main_container, fg_color=FUTheme.PANEL_LIGHT,
-                                       width=360, corner_radius=8, border_width=1, border_color=FUTheme.BORDER)
-        self.right_panel.grid(row=0, column=1, sticky="nsew", padx=(16, 0))
-        self.right_panel.pack_propagate(False)
-        self.result_banner = ctk.CTkFrame(self.right_panel, fg_color="transparent",
-                                         corner_radius=12, height=116, border_width=0)
+    def _build_scan_summary(self):
+        self.result_banner = ctk.CTkFrame(self.right_panel, fg_color="transparent")
         self.result_banner.pack(fill="x", padx=12, pady=(12, 0))
         result_top = ctk.CTkFrame(self.result_banner, fg_color="transparent")
-        result_top.pack(fill="x", padx=12, pady=(10, 4))
-        self.result_badge = ctk.CTkLabel(result_top, text="Latest egg",
-            font=(FUTheme.FONT_FAMILY, 13), text_color=FUTheme.TEXT_SECONDARY,
-            fg_color=FUTheme.PANEL_LIGHT_ALT, corner_radius=6, padx=8)
-        self.result_badge.pack(side="left")
-        self.latency_label = ctk.CTkLabel(result_top, text="", font=(FUTheme.FONT_FAMILY, 13),
-                                         text_color=FUTheme.TEXT_MUTED)
-        self.latency_label.pack(side="right")
+        result_top.pack(fill="x", padx=8)
+        ctk.CTkLabel(result_top, text="Latest scan", font=(FUTheme.FONT_FAMILY, 14, "bold"),
+                     text_color=FUTheme.TEXT_PRIMARY).pack(side="left")
+        self.result_badge = ctk.CTkLabel(result_top, text="", font=(FUTheme.FONT_FAMILY, 13),
+            text_color=FUTheme.TEXT_MUTED)
+        self.result_badge.pack(side="right")
         self.result_title = ctk.CTkLabel(self.result_banner, text="Waiting for an egg",
-            font=(FUTheme.FONT_FAMILY, 20, "bold"), text_color=FUTheme.TEXT_PRIMARY,
-            anchor="w", justify="left", wraplength=300)
-        self.result_title.pack(fill="x", padx=12)
+            font=(FUTheme.FONT_FAMILY, 27, "bold"), text_color=FUTheme.TEXT_PRIMARY,
+            anchor="w", justify="left", wraplength=304)
+        self.result_title.pack(fill="x", padx=8)
+        self.confidence_row = ctk.CTkFrame(self.result_banner, fg_color="transparent")
+        ctk.CTkLabel(self.confidence_row, text="Confidence", font=(FUTheme.FONT_FAMILY, 13),
+                     text_color=FUTheme.TEXT_SECONDARY).pack(side="left")
+        self.latency_label = ctk.CTkLabel(self.confidence_row, text="", font=(FUTheme.FONT_FAMILY, 12),
+                                         text_color=FUTheme.TEXT_MUTED)
+        self.latency_label.pack(side="left", padx=10)
+        self.confidence_value = ctk.CTkLabel(self.confidence_row, text="", font=(FUTheme.FONT_FAMILY, 14, "bold"),
+                                            text_color=FUTheme.TEXT_PRIMARY)
+        self.confidence_value.pack(side="right")
+        self.confidence_bar = ctk.CTkProgressBar(self.result_banner, height=5, corner_radius=3,
+            fg_color=FUTheme.PANEL_LIGHT_ALT, progress_color=FUTheme.FERTILE_GREEN)
+        self.confidence_bar.set(0)
         self.result_subtitle = ctk.CTkLabel(self.result_banner, text="Results appear during sorting.",
             font=(FUTheme.FONT_FAMILY, 13), text_color=FUTheme.TEXT_SECONDARY,
-            wraplength=300, anchor="w", justify="left")
-        self.result_subtitle.pack(fill="x", padx=12, pady=(4, 0))
+            wraplength=304, anchor="w", justify="left")
+        self.result_subtitle.pack(fill="x", padx=8, pady=(4, 0))
         counters = self.counters_frame = ctk.CTkFrame(self.right_panel, fg_color="transparent")
-        counters.pack(fill="x", padx=24, pady=(12, 4))
+        counters.pack(fill="x", padx=20, pady=(10, 6))
+        ctk.CTkFrame(counters, height=1, fg_color=FUTheme.BORDER).pack(fill="x", pady=(0, 8))
         heading = ctk.CTkFrame(counters, fg_color="transparent")
-        heading.pack(fill="x", pady=(0, 8))
-        ctk.CTkLabel(heading, text="Run progress", font=(FUTheme.FONT_FAMILY, 14, "bold"),
+        heading.pack(fill="x", pady=(0, 4))
+        ctk.CTkLabel(heading, text="Run summary", font=(FUTheme.FONT_FAMILY, 14, "bold"),
                      text_color=FUTheme.TEXT_PRIMARY).pack(side="left")
-        self.progress_pct_label = ctk.CTkLabel(heading, text="0%", font=(FUTheme.FONT_FAMILY, 13),
+        ctk.CTkLabel(heading, text="Day 10", font=(FUTheme.FONT_FAMILY, 13),
+                     text_color=FUTheme.TEXT_MUTED).pack(side="right")
+        progress = ctk.CTkFrame(counters, fg_color="transparent")
+        progress.pack(fill="x")
+        self.progress_pct_label = ctk.CTkLabel(progress, text="0% of target", height=20, font=(FUTheme.FONT_FAMILY, 12),
                                               text_color=FUTheme.TEXT_MUTED)
         self.progress_pct_label.pack(side="right")
+        self.speed_eta_label = ctk.CTkLabel(progress, text="", height=20,
+            font=(FUTheme.FONT_FAMILY, 12), text_color=FUTheme.TEXT_MUTED, anchor="w")
+        self.speed_eta_label.pack(side="left")
         self.progress_bar = ctk.CTkProgressBar(counters, height=5, corner_radius=3,
             fg_color=FUTheme.PANEL_LIGHT_ALT, progress_color=FUTheme.BRAND_TEXT)
-        self.progress_bar.pack(fill="x", pady=(0, 8))
+        self.progress_bar.pack(fill="x", pady=(0, 4))
         self.progress_bar.set(0)
-        self.speed_eta_label = ctk.CTkLabel(heading, text="", height=16,
-            font=(FUTheme.FONT_FAMILY, 13), text_color=FUTheme.TEXT_MUTED, anchor="w")
-        self.speed_eta_label.pack(side="left", padx=(10, 0))
         rows = ctk.CTkFrame(counters, fg_color="transparent")
         rows.pack(fill="x")
         self.box_total = self._create_count_row(rows, "Scanned", f"0 / {self.target_egg_count}", 0, FUTheme.TEXT_PRIMARY)
         self.box_fertile = self._create_count_row(rows, "Fertile", "0 (0%)", 1, FUTheme.FERTILE_GREEN_TEXT)
         self.box_infertile = self._create_count_row(rows, "Infertile / penoy", "0", 2, FUTheme.INFERTILE_AMBER_TEXT)
         self.box_review = self._create_count_row(rows, "Needs review", "0", 3, FUTheme.TEXT_PRIMARY)
-        ctk.CTkFrame(self.right_panel, height=1, fg_color=FUTheme.BORDER).pack(fill="x", padx=24)
+        ctk.CTkFrame(self.right_panel, height=1, fg_color=FUTheme.BORDER).pack(fill="x", padx=20)
         log_frame = ctk.CTkFrame(self.right_panel, fg_color="transparent")
-        log_frame.pack(fill="both", expand=True, padx=16, pady=(8, 12))
-        log_header = ctk.CTkFrame(log_frame, fg_color="transparent")
-        log_header.pack(fill="x", padx=8)
-        ctk.CTkLabel(log_header, text="Recent activity", font=(FUTheme.FONT_FAMILY, 13, "bold"),
-                     text_color=FUTheme.TEXT_PRIMARY).pack(side="left")
-        self.history_btn = ctk.CTkButton(log_header, text="History", width=76, height=30,
-            font=(FUTheme.FONT_FAMILY, 13), fg_color=FUTheme.PANEL_LIGHT_ALT,
-            text_color=FUTheme.TEXT_SECONDARY, hover_color=FUTheme.PANEL_ACCENT,
-            command=self.open_scan_history_modal, text_color_disabled=FUTheme.TEXT_MUTED, border_color=FUTheme.BORDER_CONTROL, border_width=1)
-        self.history_btn.pack(side="right")
+        log_frame.pack(fill="both", expand=True, padx=20, pady=(4, 10))
+        ctk.CTkLabel(log_frame, text="Recent activity", font=(FUTheme.FONT_FAMILY, 13, "bold"),
+                     text_color=FUTheme.TEXT_PRIMARY).pack(anchor="w")
         self.log_textbox = ctk.CTkTextbox(log_frame, fg_color=FUTheme.PANEL_LIGHT,
             font=(FUTheme.FONT_FAMILY, 13), text_color=FUTheme.TEXT_SECONDARY,
             corner_radius=0, border_width=0)
@@ -1629,9 +1648,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
             self._update_counters_ui()
             self._set_session_active_state(False)
             self._update_cycle_hud("", FUTheme.FERTILE_GREEN_TEXT, "Batch complete", detail="Review the totals, redo this batch, or set up the next batch.")
-            self.result_title.configure(text="Batch complete")
-            self.result_badge.configure(text="COMPLETE")
-            self.result_subtitle.configure(text=f"{self.total_count} scans saved locally. Inspect the output trays.")
+            self._show_result_status("Batch complete", f"{self.total_count} scans saved locally. Inspect the output trays.")
             self._log(f"[COMPLETE] {cycle.count} saved scans; {cycle.routed} estimated gate passages.")
             if not self._closing and self.grab_current() is None:
                 self.after(0, self.open_batch_completion_modal)
@@ -1855,9 +1872,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         self._scan_busy = True
         self._diagnostic_view = None
         self._latest_detections = []
-        self.result_title.configure(text="Waiting for a fresh camera frame")
-        self.result_badge.configure(text="PENDING")
-        self.result_subtitle.configure(text="No result recorded yet")
+        self._show_result_status("Waiting for a fresh frame", "No result recorded yet", "Pending")
         self._set_operation_state(OperatorState.CAMERA_STARTING, "STARTING CAMERA - WAITING FOR FRESH FRAME")
         try:
             if not self.camera.is_running:
@@ -1925,37 +1940,32 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         self._log("[STOP] Inspect the empty conveyor before starting again.")
 
     def _update_result_banner(self, final_cls: str, conf: float, action: str, lat_ms: int):
-        if final_cls == "FERTILE":
-            card_bg = FUTheme.FERTILE_GREEN_CARD
-            card_border = FUTheme.FERTILE_GREEN_BORDER
-            badge_bg = FUTheme.FERTILE_GREEN_BG
-            badge_text_color = FUTheme.FERTILE_GREEN_TEXT
-            title_color = FUTheme.FERTILE_GREEN_TEXT
-            title_text = f"Fertile · {conf:.1%}"
-            sub_text = "Saved locally · physical route not confirmed"
-        else:
-            card_bg = FUTheme.INFERTILE_AMBER_CARD
-            card_border = FUTheme.INFERTILE_AMBER_BORDER
-            badge_bg = FUTheme.INFERTILE_AMBER_BG
-            badge_text_color = FUTheme.INFERTILE_AMBER_TEXT
-            title_color = FUTheme.INFERTILE_AMBER_TEXT
-            title_text = f"Infertile · {conf:.1%}"
-            sub_text = "Saved locally · physical route not confirmed"
-
+        title, color, accent = (("Fertile", FUTheme.FERTILE_GREEN_TEXT, FUTheme.FERTILE_GREEN)
+                                if final_cls == "FERTILE" else
+                                ("Infertile", FUTheme.INFERTILE_AMBER_TEXT, FUTheme.INFERTILE_AMBER_BORDER))
+        detail = "Saved locally · physical route not confirmed"
         if action in {"MANUAL_REVIEW", "PREVIEW_ONLY"}:
-            title_text = f"{'Preview only' if action == 'PREVIEW_ONLY' else 'Needs review'} · {conf:.1%}"
-            sub_text = "Inspect the egg manually; no physical route was requested."
-            card_bg, card_border = FUTheme.INFERTILE_AMBER_CARD, FUTheme.INFERTILE_AMBER_BORDER
-            badge_bg, badge_text_color = FUTheme.INFERTILE_AMBER_BG, FUTheme.INFERTILE_AMBER_TEXT
-            title_color = FUTheme.INFERTILE_AMBER_TEXT
+            title = "Preview only" if action == "PREVIEW_ONLY" else "Needs review"
+            color, accent = FUTheme.INFERTILE_AMBER_TEXT, FUTheme.INFERTILE_AMBER_BORDER
+            detail = "Inspect the egg manually. No physical route was requested."
 
-        self.result_banner.configure(fg_color=card_bg, border_color=card_border)
-        self.result_badge.configure(text={"MANUAL_REVIEW": "Manual review", "PREVIEW_ONLY": "Preview only",
-            "ACCEPT": "Accept", "REJECT": "Reject"}.get(action, action.replace("_", " ").capitalize()),
-            fg_color=badge_bg, text_color=badge_text_color)
-        self.latency_label.configure(text=f"Latency: {lat_ms}ms")
-        self.result_title.configure(text=title_text, text_color=title_color)
-        self.result_subtitle.configure(text=sub_text)
+        self.result_badge.configure(text={"ACCEPT": "Accept", "REJECT": "Reject"}.get(action, ""))
+        self.result_title.configure(text=title, text_color=color)
+        self.result_subtitle.configure(text=detail)
+        self.latency_label.configure(text=f"Inference {lat_ms} ms")
+        self.confidence_value.configure(text=f"{conf:.1%}")
+        self.confidence_bar.configure(progress_color=accent)
+        self.confidence_bar.set(conf)
+        if not self.confidence_row.winfo_manager():
+            self.confidence_row.pack(fill="x", padx=8, pady=(4, 0), before=self.result_subtitle)
+            self.confidence_bar.pack(fill="x", padx=8, before=self.result_subtitle)
+
+    def _show_result_status(self, title: str, detail: str, badge: str = ""):
+        self.result_badge.configure(text=badge)
+        self.result_title.configure(text=title, text_color=FUTheme.TEXT_PRIMARY)
+        self.result_subtitle.configure(text=detail)
+        self.confidence_row.pack_forget()
+        self.confidence_bar.pack_forget()
 
     def _update_counters_ui(self):
         pct = (self.fertile_count / max(1, self.fertile_count + self.infertile_count)) * 100.0
@@ -1963,7 +1973,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
 
         # Update Progress Bar & Percentage
         self.progress_bar.set(batch_pct / 100.0)
-        self.progress_pct_label.configure(text=f"{batch_pct:.1f}%")
+        self.progress_pct_label.configure(text=f"{batch_pct:.1f}% of target")
 
         # Compute Real-time Sorting Speed & Remaining ETA
         if self._session_start_time and self.total_count > 0:
@@ -1979,7 +1989,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         else:
             self.speed_eta_label.configure(text="")
 
-        # Update Counter Tiles
+        # Update the run totals.
         total_text = f"{self.total_count} / {self.target_egg_count}"
         fertile_text = f"{self.fertile_count} ({pct:.1f}%)"
         for widget, text in ((self.box_total, total_text), (self.box_fertile, fertile_text)):
@@ -2166,6 +2176,10 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         if fps_text != getattr(self, "_last_fps_text", None):
             self._last_fps_text = fps_text
             self.fps_label.configure(text=fps_text)
+        camera_index = getattr(self.camera, "camera_index", 0)
+        if camera_index != getattr(self, "_displayed_camera_index", None):
+            self._displayed_camera_index = camera_index
+            self.camera_label.configure(text=f"Camera {camera_index + 1:02d}")
         if not getattr(self, "_queue_count_pending", False):
             self._queue_count_pending = True
             def updated(count):
@@ -2360,6 +2374,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         self.batch_btn.configure(text=fit_caption("Batch: " + batch["batch_code"] + set_suffix, self._batch_caption_font.measure, 216))
         self.operator_label.configure(text=fit_caption("Operator: " + operator, self._operator_caption_font.measure, 240))
         self._update_counters_ui()
+        self._show_result_status("Waiting for an egg", "Results appear during sorting.")
         self._render_standby_hud()
         self._set_operation_state(OperatorState.READY, "Choose an operator and batch. Then inspect and prepare the empty station")
         self._log(f"[BATCH] {batch['batch_code']} · Set {self.current_set_number} selected · {target} eggs this run · saved locally")
@@ -3008,12 +3023,7 @@ class OvaLensOperatorApp(GuidedSetupFlow, ReadinessFlow, ctk.CTk):
         self.setup_notice.configure(text=message)
         self.total_count = self.fertile_count = self.infertile_count = self.review_count = self.scan_sequence = 0
         self._update_counters_ui()
-        self.result_banner.configure(fg_color="transparent", border_color=FUTheme.BORDER)
-        self.result_badge.configure(text="Latest egg", fg_color=FUTheme.PANEL_LIGHT_ALT,
-                                    text_color=FUTheme.TEXT_SECONDARY)
-        self.latency_label.configure(text="")
-        self.result_title.configure(text="Waiting for an egg", text_color=FUTheme.TEXT_PRIMARY)
-        self.result_subtitle.configure(text="Results appear during sorting.")
+        self._show_result_status("Waiting for an egg", "Results appear during sorting.")
         self._set_operation_state(OperatorState.READY, message)
         try:
             self.current_set_number = int(self.db.next_batch_set_number(self.current_batch_id))

@@ -87,7 +87,7 @@ def test_operator_dialogs_keep_actions_and_text_usable_at_supported_sizes(hidden
     errors = []
     app.report_callback_exception = lambda *args: errors.append(args)
     try:
-        app.geometry(size)
+        app.geometry(f"{size}+24+32")
         app.deiconify()
         app.update()
         assert app.settings_btn.cget("text") == "Settings"
@@ -159,7 +159,7 @@ def test_sorting_run_can_be_cancelled_and_redone_without_losing_scans(hidden_ui,
     session_id, batch_id = "sorting-run", app.current_batch_id
     app.db.create_session(session_id, batch_id, app.device_id, "DAY_10", app.operator_name)
     app.db.record_scan("scan", session_id, batch_id, 1, "INFERTILE", .9, 15, "REJECT", [])
-    cycle = SimpleNamespace(session_id=session_id, count=1, routed=int(complete), latest_result=None,
+    cycle = SimpleNamespace(session_id=session_id, batch_id=batch_id, count=1, routed=int(complete), latest_result=None,
                             _thread=Mock(),
                             active=not complete, status={"state": "COMPLETE" if complete else "SEARCHING"})
 
@@ -198,6 +198,9 @@ def test_sorting_run_can_be_cancelled_and_redone_without_losing_scans(hidden_ui,
             cycle.stop.assert_called_once()
 
         pump(app, lambda: getattr(app, "_session_summary_window", None) is not None)
+        if complete:
+            assert app.result_title.cget("text") == "Batch complete"
+            assert not app.confidence_bar.winfo_ismapped()
         app.update()
         summary = app._session_summary_window
         assert summary.title() == f"Run summary - {app.current_batch_code}"

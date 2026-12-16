@@ -83,12 +83,13 @@ def test_summary_reads_saved_run_after_timer_cleared(tmp_path, automatic):
     app._jobs.finish()
     assert app._session_start_time is None and app.current_session_id is None
     expected = app.db.get_session_stats("cycle")
+    expected_progress = app.db.get_batch_progress(expected["batch_id"])
     app._show_session_summary = Mock()
     app.open_batch_completion_modal = MethodType(OvaLensOperatorApp.open_batch_completion_modal, app)
     app.open_batch_completion_modal()
     app._show_session_summary.assert_not_called()
     app._jobs.finish()
-    app._show_session_summary.assert_called_once_with(expected)
+    app._show_session_summary.assert_called_once_with(expected, batch_progress=expected_progress)
     assert expected["duration_seconds"] is not None
 
 

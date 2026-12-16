@@ -162,9 +162,9 @@ specified with the component guidance below.
 
 ## Layout
 
-The main workspace has a horizontal margin (20px), vertical margin (16px) and
-panel gap (16px). Give available width to the camera; the record panel remains
-compact (360px). Station settings uses a persistent left navigation (164px) and
+The main workspace has a horizontal margin (20px) and a 14px panel gap. Give
+available width to the camera and keep the record panel compact (344px).
+Station settings uses a persistent left navigation (164px) and
 scrollable task forms. Keep its aligned numeric fields (150px by 36px), wrapped
 help and driver readback in the form flow. Driver readback scrolls with the
 Camera fields rather than consuming a fixed area beneath them.
@@ -200,19 +200,21 @@ labels and native control defaults. Body and controls use 14 px, labels use 13 p
 shared captions 13 px and counts 24 px. Existing local metadata may use 12 px. Segoe UI (Windows) and DejaVu Sans
 (Linux) are logged fallbacks. Camera controls retain native terminology/readback.
 
-The camera well is the primary workspace. Its cycle message stays above the
-image. A single side panel groups the latest classification, aligned batch
-counts and recent events with spacing and thin dividers. Counts are rows rather
-than coloured metric cards. The empty camera well explains setup directly.
+The camera well is the primary workspace. Batch and operator context sit above
+the camera. The cycle instruction, its supporting detail and Camera controls sit
+below it. The right panel groups the latest classification, a confidence value
+and bar for completed predictions, aligned run counts and recent activity.
+The empty camera well explains setup directly.
 
 Use the selected FU desktop appearance. Unprefixed frontmatter colors describe
 Dim slate; light-prefixed colors describe Soft light. The camera well stays dark with separate light text
-tokens. Inter, quiet tinted result surfaces and generous spacing provide
-the low-glare desktop character; avoid shadows, image assets and decorative timers.
-One header batch control includes registered operator context. Settings, More and window
-controls live in the header. The bottom action bar reserves a stable right-hand
-position for STOP; a single compact strip above it shows sorter, sync and camera
-status. The footer carries a concise three-step next-action cue matching the cycle heading.
+tokens. Inter, semantic result text and generous spacing suit the low-glare workspace.
+Avoid shadows and decorative timers.
+Station and Scan history sit in the center of the header. Settings, More and
+window controls stay on the right. The bottom action bar reserves a stable
+right-hand position for STOP. A compact strip above it shows sorter, sync and
+camera status. The footer carries a concise three-step next-action cue matching
+the cycle heading.
 Control borders use the appearance-specific control token rather than the
 structural divider color. Placeholders, selected tabs and dropdown arrows retain
 readable contrast in both appearances; keyboard focus uses the selected focus token. Fonts register once for the
@@ -227,7 +229,7 @@ Closed-field wheel input scrolls the form without changing a selection; popup
 wheel input scrolls only the popup. Native arrows, Enter and Escape handle
 selection, and scan/stop letter shortcuts do not run while a picker has focus.
 
-Header context uses three aligned grid columns. Pause belongs beside the sorting
+Header navigation uses three aligned grid columns. Pause belongs beside the sorting
 action; manual light control sits near STOP on the right. More opens beneath its
 header control. Station settings is centered and clamped to the current workspace,
 with responsive help wrapping, persistent left section navigation and fixed actions below its scrollable forms. Camera

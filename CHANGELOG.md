@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Firmware**: [TASK-NEW-FW-APP-01] preserve explicit egg/servo port assignments, add the COM5/COM7 hardware launcher, and display deployed controller status replies (2026-10-02).
 
 ### Added
+- **Edge**: [TASK-NEW-EDGE-CAMERA-FIRST-01] add camera-first operator workspace (2026-12-17)
 - **Calibration**: add staged dashboard-to-edge calibration update workflow with local operator accept, defer, and decline controls (2026-12-15)
 - **Dashboard**: add activity and audit logs page with severity badges, filtering, CSV export, and inspector drawer (2026-12-15)
 - **Edge**: [TASK-NEW-EDGE-EXIT-PROGRESS-01] save or discard unfinished runs on exit and recover interrupted progress (2026-11-25)
