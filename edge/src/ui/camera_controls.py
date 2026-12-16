@@ -46,12 +46,12 @@ class CameraControlsPanel(ctk.CTkFrame):
         actions.pack(side="bottom", fill="x", padx=18, pady=(4, 10))
         actions.grid_columnconfigure((0, 1), weight=1)
         for column, (label, save) in enumerate((("Apply now", False), ("Save as default", True))):
-            button = ctk.CTkButton(actions, text=label, height=36, width=148,
+            button = ctk.CTkButton(actions, text=label, height=44, width=148,
                 font=(FUTheme.FONT_FAMILY, 13, "bold"),
                 fg_color=FUTheme.PRIMARY_MAROON if not save else FUTheme.PANEL_LIGHT_ALT,
                 text_color=FUTheme.TEXT_WHITE if not save else FUTheme.TEXT_PRIMARY,
                 hover_color=FUTheme.HOVER_MAROON if not save else FUTheme.PANEL_ACCENT,
-                corner_radius=10, border_width=0,
+                corner_radius=8, border_width=0,
                 command=lambda save=save: self.apply(save),
                 text_color_disabled=FUTheme.TEXT_MUTED if save else FUTheme.TEXT_DISABLED_ON_ACCENT)
             button.grid(row=0, column=column, padx=3, pady=4, sticky="ew")

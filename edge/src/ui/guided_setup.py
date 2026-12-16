@@ -188,7 +188,7 @@ class GuidedSetupFlow:
 
         prompt.protocol("WM_DELETE_WINDOW", change_batch)
         prompt.cancel_button = ctk.CTkButton(
-            actions, text="Choose another batch", height=40, fg_color=T.PANEL_LIGHT_ALT,
+            actions, text="Choose another batch", height=44, fg_color=T.PANEL_LIGHT_ALT,
             font=(T.FONT_FAMILY, 13, "bold"),
             hover_color=T.PANEL_ACCENT, corner_radius=8, border_width=0,
             text_color=T.TEXT_PRIMARY, command=change_batch,
@@ -196,7 +196,7 @@ class GuidedSetupFlow:
         prompt.cancel_button.pack(side="left")
         prompt.override_button = ctk.CTkButton(
             actions, text="Force use batch (Override)", height=44, fg_color=T.PRIMARY_MAROON,
-            hover_color=T.HOVER_MAROON, corner_radius=10, border_width=0,
+            hover_color=T.HOVER_MAROON, corner_radius=8, border_width=0,
             text_color=T.TEXT_WHITE, font=(T.FONT_FAMILY, 13, "bold"),
             command=force_override,
         )

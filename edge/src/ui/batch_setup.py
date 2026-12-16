@@ -45,14 +45,14 @@ class BatchSetupWindow(ctk.CTkToplevel):
         footer.pack(side="bottom", fill="x", padx=24, pady=(12, 20))
         actions = ctk.CTkFrame(footer, fg_color="transparent")
         actions.pack(side="bottom", fill="x")
-        self.cancel = ctk.CTkButton(actions, text="Cancel", width=96, height=40,
+        self.cancel = ctk.CTkButton(actions, text="Cancel", width=96, height=44,
             fg_color=T.PANEL_LIGHT_ALT, hover_color=T.PANEL_ACCENT,
             font=(T.FONT_FAMILY, 13, "bold"), corner_radius=8, border_width=0,
             command=self.close, text_color=T.TEXT_PRIMARY, text_color_disabled=T.TEXT_MUTED)
         self.cancel.pack(side="left")
         self.save = ctk.CTkButton(actions, text="Use batch", height=44, fg_color=T.PRIMARY_MAROON,
-            hover_color=T.HOVER_MAROON, text_color=T.TEXT_WHITE, corner_radius=10, border_width=0,
-            command=self.apply, state="disabled")
+            hover_color=T.HOVER_MAROON, text_color=T.TEXT_WHITE, font=(T.FONT_FAMILY, 13, "bold"),
+            corner_radius=8, border_width=0, command=self.apply, state="disabled")
         self.save.pack(side="right", fill="x", expand=True, padx=(12, 0))
         self.body = ctk.CTkScrollableFrame(self, fg_color=T.PANEL_LIGHT, corner_radius=12)
         self.body.pack(fill="both", expand=True, padx=16)
@@ -425,14 +425,16 @@ class BatchSetupWindow(ctk.CTkToplevel):
 
         dialog.protocol("WM_DELETE_WINDOW", cancel_override)
         dialog.cancel_button = ctk.CTkButton(
-            actions, text="Choose another batch", height=42, fg_color=T.PANEL_LIGHT_ALT,
-            hover_color=T.PANEL_ACCENT, border_width=1, border_color=T.BORDER_CONTROL,
+            actions, text="Choose another batch", height=44, fg_color=T.PANEL_LIGHT_ALT,
+            hover_color=T.PANEL_ACCENT, corner_radius=8, border_width=0,
+            font=(T.FONT_FAMILY, 13, "bold"),
             text_color=T.TEXT_PRIMARY, command=cancel_override,
         )
         dialog.cancel_button.pack(side="left")
         dialog.override_button = ctk.CTkButton(
-            actions, text="Force use batch (Override)", height=42, fg_color=T.PRIMARY_MAROON,
-            hover_color=T.HOVER_MAROON, text_color=T.TEXT_WHITE, font=(T.FONT_FAMILY, 13, "bold"),
+            actions, text="Force use batch (Override)", height=44, fg_color=T.PRIMARY_MAROON,
+            hover_color=T.HOVER_MAROON, corner_radius=8, border_width=0,
+            text_color=T.TEXT_WHITE, font=(T.FONT_FAMILY, 13, "bold"),
             command=force_use,
         )
         dialog.override_button.pack(side="right")
@@ -649,7 +651,7 @@ class BatchSetupWindow(ctk.CTkToplevel):
         dialog.key_entry = key_entry
         dialog.dev_entry = dev_entry
         dialog.test_btn = ctk.CTkButton(
-            actions, text="Test", width=76, height=36,
+            actions, text="Test", width=76, height=44,
             font=(T.FONT_FAMILY, 13, "bold"),
             fg_color=T.PANEL_LIGHT_ALT, hover_color=T.PANEL_ACCENT,
             corner_radius=8, border_width=0, text_color=T.TEXT_PRIMARY,
@@ -657,7 +659,7 @@ class BatchSetupWindow(ctk.CTkToplevel):
         )
         dialog.test_btn.pack(side="left", padx=(0, 8))
         ctk.CTkButton(
-            actions, text="Cancel", width=84, height=36,
+            actions, text="Cancel", width=84, height=44,
             font=(T.FONT_FAMILY, 13, "bold"),
             fg_color=T.PANEL_LIGHT_ALT, hover_color=T.PANEL_ACCENT,
             corner_radius=8, border_width=0, text_color=T.TEXT_PRIMARY,
@@ -666,7 +668,7 @@ class BatchSetupWindow(ctk.CTkToplevel):
         dialog.save_btn = ctk.CTkButton(
             actions, text="Save & refresh", height=44,
             fg_color=T.PRIMARY_MAROON, hover_color=T.HOVER_MAROON,
-            corner_radius=10, border_width=0,
+            corner_radius=8, border_width=0,
             text_color=T.TEXT_WHITE, font=(T.FONT_FAMILY, 13, "bold"),
             command=save_and_refresh,
         )

@@ -226,10 +226,10 @@ class StationSettingsWindow(ctk.CTkToplevel):
             self._button(actions, label, command, side="left")
         self.stop_button = ctk.CTkButton(actions, text="STOP", fg_color=FUTheme.REJECT_RED,
             hover_color=FUTheme.REJECT_RED_HOVER, command=self.station.halt, width=76, height=44,
-            corner_radius=10, border_width=0)
+            corner_radius=8, border_width=0)
         self.stop_button.pack(side="right", padx=4)
         enable_button_keyboard(self.stop_button)
-        self.done_button = ctk.CTkButton(actions, text="Done", width=72, height=36,
+        self.done_button = ctk.CTkButton(actions, text="Done", width=76, height=44,
             fg_color=FUTheme.PANEL_LIGHT_ALT, hover_color=FUTheme.PANEL_ACCENT,
             font=(FUTheme.FONT_FAMILY, 13, "bold"),
             text_color=FUTheme.TEXT_PRIMARY, corner_radius=8, border_width=0,
@@ -297,7 +297,8 @@ class StationSettingsWindow(ctk.CTkToplevel):
 
     def _button(self, parent, label, command, side=None):
         primary = label == "Apply for this run"
-        button = ctk.CTkButton(parent, text=label, command=command, height=44 if primary else 36,
+        action_bar = label in {"Apply for this run", "Save defaults", "Load saved"}
+        button = ctk.CTkButton(parent, text=label, command=command, height=44 if action_bar else 36,
                               width=max(96, len(label) * 7 + 20),
                               font=(FUTheme.FONT_FAMILY, 13, "bold"),
                               fg_color=FUTheme.PRIMARY_MAROON if primary else FUTheme.PANEL_LIGHT_ALT,
