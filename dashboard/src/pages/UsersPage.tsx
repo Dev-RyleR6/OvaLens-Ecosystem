@@ -25,6 +25,7 @@ import { Dialog } from '../components/ui/dialog';
 import { DataUnavailableState } from '../components/ui/DataUnavailableState';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ConfirmationModal } from '../components/ui/ConfirmationModal';
+import { usePreferences } from '../hooks/usePreferences';
 
 type ViewMode = 'TABLE' | 'GRID';
 type SortField = 'full_name' | 'role' | 'created_at';
@@ -38,6 +39,7 @@ const ROLE_OPTIONS: { value: UserRole; label: string }[] = [
 
 export const UsersPage: React.FC = () => {
   const { user: currentUser, updateUser: updateAuthUser } = useAuth();
+  const { defaultPageSize } = usePreferences();
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isRegistering, setIsRegistering] = useState(false);
   const [users, setUsers] = useState<User[]>([]);
@@ -51,7 +53,7 @@ export const UsersPage: React.FC = () => {
   const [sortField, setSortField] = useState<SortField>('full_name');
   const [sortOrder, setSortOrder] = useState<SortOrder>('asc');
   const [currentPage, setCurrentPage] = useState(1);
-  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [rowsPerPage, setRowsPerPage] = useState<number>(() => defaultPageSize);
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [editFullName, setEditFullName] = useState('');
@@ -336,7 +338,7 @@ export const UsersPage: React.FC = () => {
         <div className="table-pagination-meta">
           <span>Showing {paginatedUsers.length} of {processedUsers.length} users</span>
           <label htmlFor="users-per-page" className="text-xs">Rows per page:</label>
-          <select id="users-per-page" aria-label="Rows per page" value={rowsPerPage} onChange={e => { setRowsPerPage(Number(e.target.value)); setCurrentPage(1); }} className="select-compact bg-card border border-border rounded-md text-foreground hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/20 transition-colors cursor-pointer"><option value={5}>5</option><option value={10}>10</option><option value={25}>25</option></select>
+          <select id="users-per-page" aria-label="Rows per page" value={rowsPerPage} onChange={e => { setRowsPerPage(Number(e.target.value)); setCurrentPage(1); }} className="select-compact bg-card border border-border rounded-md text-foreground hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/20 transition-colors cursor-pointer"><option value={5}>5</option><option value={10}>10</option><option value={20}>20</option><option value={25}>25</option><option value={50}>50</option></select>
         </div>
         <div className="table-pagination-controls">
           <button type="button" onClick={() => setCurrentPage(p => Math.max(1, p - 1))} aria-label="Previous page" disabled={currentPage === 1} className="secondary-action"><ChevronLeft aria-hidden="true" /></button>

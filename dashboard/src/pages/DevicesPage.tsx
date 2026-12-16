@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Camera, Radio, RefreshCw, RotateCcw } from 'lucide-react';
+import { Camera, Radio, RefreshCw, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { apiClient } from '../api/client';
 import { Badge } from '../components/Badge';
+import { ConfirmationModal } from '../components/ui/ConfirmationModal';
 import { DataUnavailableState } from '../components/ui/DataUnavailableState';
 import { EmptyState } from '../components/ui/EmptyState';
 import { useAuth } from '../context/AuthContext';
@@ -28,12 +29,12 @@ type Calibration = {
 type Feedback = { tone: 'success' | 'warning' | 'danger'; text: string };
 
 const stationStatus: Record<Availability, string> = {
-  ONLINE: 'App online',
-  SCANNING: 'Scanning',
+  ONLINE: 'Online',
+  SCANNING: 'Online',
   OFFLINE: 'Offline',
   ERROR: 'Error',
-  STALE: 'Heartbeat expired',
-  UNKNOWN: 'Status unknown',
+  STALE: 'Offline',
+  UNKNOWN: 'Offline',
 };
 
 const rigNames: Record<string, string> = {
@@ -213,13 +214,21 @@ export function DevicesPage() {
   const { user } = useAuth();
   const { pollingInterval } = usePreferences();
   const canCalibrate = user?.role === 'ADMIN' || user?.role === 'MANAGER';
+  const isAdmin = user?.role === 'ADMIN';
   const [devices, setDevices] = useState<Device[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState('');
+  const [timeoutSeconds, setTimeoutSeconds] = useState(90);
   const [isRefreshing, setIsRefreshing] = useState(true);
   const [isError, setIsError] = useState(false);
   const [now, setNow] = useState(Date.now);
   const [drafts, setDrafts] = useState<Record<string, Calibration | undefined>>({});
+  const [nameDrafts, setNameDrafts] = useState<Record<string, string | undefined>>({});
   const [savingDeviceId, setSavingDeviceId] = useState<string | null>(null);
+  const [renamingDeviceId, setRenamingDeviceId] = useState<string | null>(null);
+  const [renameFeedback, setRenameFeedback] = useState<Record<string, Feedback | undefined>>({});
+  const [deleteTarget, setDeleteTarget] = useState<Device | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteFeedback, setDeleteFeedback] = useState<Feedback | null>(null);
   const [probingDeviceId, setProbingDeviceId] = useState<string | null>(null);
   const [probeFeedback, setProbeFeedback] = useState<Record<string, Feedback | undefined>>({});
   const [saveFeedback, setSaveFeedback] = useState<Record<string, Feedback | undefined>>({});
@@ -232,7 +241,13 @@ export function DevicesPage() {
   const fetchDevices = useCallback(async (background = false) => {
     if (!background) setIsRefreshing(true);
     try {
-      const list = await apiClient.getDevices();
+      const [list, settings] = await Promise.all([
+        apiClient.getDevices(),
+        apiClient.getSettings().catch(() => null),
+      ]);
+      if (settings && Number.isFinite(settings.device_offline_timeout_seconds)) {
+        setTimeoutSeconds(settings.device_offline_timeout_seconds);
+      }
       setDevices(list);
       setSelectedDeviceId(previous => list.some(device => device.device_id === previous)
         ? previous
@@ -353,8 +368,71 @@ export function DevicesPage() {
     }
   };
 
+  const saveDeviceName = async (deviceId: string, nextName: string) => {
+    const trimmed = nextName.trim();
+    if (!trimmed) {
+      setRenameFeedback(previous => ({
+        ...previous,
+        [deviceId]: { tone: 'warning', text: 'Station name cannot be blank.' },
+      }));
+      return;
+    }
+    setRenamingDeviceId(deviceId);
+    setRenameFeedback(previous => ({ ...previous, [deviceId]: undefined }));
+    try {
+      const saved = await apiClient.updateDeviceCalibration(deviceId, {
+        device_name: trimmed,
+        stage_for_edge: false,
+      });
+      setDevices(previous => previous.map(device => device.device_id === deviceId
+        ? { ...device, device_name: saved.device_name }
+        : device));
+      setNameDrafts(previous => ({ ...previous, [deviceId]: undefined }));
+      setRenameFeedback(previous => ({
+        ...previous,
+        [deviceId]: { tone: 'success', text: `Station renamed to "${saved.device_name}".` },
+      }));
+    } catch {
+      setRenameFeedback(previous => ({
+        ...previous,
+        [deviceId]: { tone: 'danger', text: 'Could not update the station name. Try again.' },
+      }));
+    } finally {
+      setRenamingDeviceId(null);
+    }
+  };
+
+  const confirmDeleteDevice = async () => {
+    if (!deleteTarget) return;
+    setIsDeleting(true);
+    setDeleteFeedback(null);
+    try {
+      await apiClient.deleteDevice(deleteTarget.device_id);
+      const removedId = deleteTarget.device_id;
+      const removedName = deleteTarget.device_name;
+      setDevices(previous => {
+        const remaining = previous.filter(item => item.device_id !== removedId);
+        if (selectedDeviceId === removedId) {
+          setSelectedDeviceId(remaining[0]?.device_id ?? '');
+        }
+        return remaining;
+      });
+      setDeleteTarget(null);
+      setDeleteFeedback({ tone: 'success', text: `Removed station "${removedName}" (${removedId}).` });
+    } catch (error: any) {
+      const detail = error?.response?.data?.detail;
+      setDeleteFeedback({
+        tone: 'danger',
+        text: typeof detail === 'string' ? detail : 'Could not delete this station. Stations with session history are protected.',
+      });
+      setDeleteTarget(null);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   const device = devices.find(item => item.device_id === selectedDeviceId) ?? devices[0];
-  const onlineCount = devices.filter(item => isOnline(deviceAvailability(item, now))).length;
+  const onlineCount = devices.filter(item => isOnline(deviceAvailability(item, now, timeoutSeconds))).length;
 
   const renderStation = () => {
     if (!device) {
@@ -373,7 +451,7 @@ export function DevicesPage() {
     }
 
     const id = device.device_id;
-    const status = deviceAvailability(device, now);
+    const status = deviceAvailability(device, now, timeoutSeconds);
     const online = isOnline(status);
     const storedCalibration = readCalibration(device);
     const calibration = drafts[id] ?? storedCalibration;
@@ -408,6 +486,9 @@ export function DevicesPage() {
     const snapshot = snapshots[id];
     const probe = probeFeedback[id];
     const saveResult = saveFeedback[id];
+    const renameResult = renameFeedback[id];
+    const stationNameValue = nameDrafts[id] ?? device.device_name;
+    const hasNameChanged = stationNameValue.trim() !== device.device_name;
     const boardState = telemetry?.iot_rig?.board_state;
 
     function updateCalibration<K extends keyof Calibration>(field: K, value: Calibration[K]) {
@@ -424,7 +505,7 @@ export function DevicesPage() {
           </div>
           <ul className="sorter-roster-list">
             {devices.map(item => {
-              const availability = deviceAvailability(item, now);
+              const availability = deviceAvailability(item, now, timeoutSeconds);
               const age = formatRelativeAge(item.last_heartbeat, now);
               return (
                 <li key={item.device_id}>
@@ -560,6 +641,91 @@ export function DevicesPage() {
               </dl>
             </section>
           </div>
+
+          <section className="sorter-section" aria-labelledby="sorter-management-title">
+            <div className="sorter-section-bar">
+              <div>
+                <h3 id="sorter-management-title">Station configuration &amp; management</h3>
+                <p className="sorter-muted">Edit display name (preserved across edge reconnects) or remove decommissioned stations without session history.</p>
+              </div>
+              {isAdmin && (
+                <button
+                  type="button"
+                  className="secondary-action text-red-700 hover:bg-red-50"
+                  onClick={() => {
+                    setDeleteFeedback(null);
+                    setDeleteTarget(device);
+                  }}
+                >
+                  <Trash2 aria-hidden="true" />
+                  Delete station
+                </button>
+              )}
+            </div>
+
+            <form
+              className="sorter-calibration"
+              onSubmit={event => {
+                event.preventDefault();
+                if (canCalibrate && renamingDeviceId === null) void saveDeviceName(id, stationNameValue);
+              }}
+            >
+              <div className="sorter-hw-grid sorter-hw-grid-primary">
+                <div>
+                  <label htmlFor={`station-name-${id}`}>Station name (editable)</label>
+                  <input
+                    id={`station-name-${id}`}
+                    type="text"
+                    maxLength={120}
+                    value={stationNameValue}
+                    disabled={!canCalibrate || renamingDeviceId === id}
+                    onChange={event => {
+                      setNameDrafts(previous => ({ ...previous, [id]: event.target.value }));
+                      setRenameFeedback(previous => ({ ...previous, [id]: undefined }));
+                    }}
+                  />
+                </div>
+                <div>
+                  <label htmlFor={`station-hw-${id}`}>Hardware platform</label>
+                  <input id={`station-hw-${id}`} type="text" value={telemetry?.hardware_platform || device.hardware_platform || 'Not reported'} disabled />
+                </div>
+                <div>
+                  <label htmlFor={`station-edge-${id}`}>Edge URL</label>
+                  <input id={`station-edge-${id}`} type="text" value={device.edge_url || 'Not reported'} disabled />
+                </div>
+              </div>
+              <div className="sorter-calibration-footer">
+                <span className="sorter-muted">Heartbeat offline timeout: {timeoutSeconds}s (Facility settings)</span>
+                <div className="page-actions">
+                  {hasNameChanged && (
+                    <button
+                      type="button"
+                      className="secondary-action"
+                      disabled={renamingDeviceId !== null}
+                      onClick={() => {
+                        setNameDrafts(previous => ({ ...previous, [id]: undefined }));
+                        setRenameFeedback(previous => ({ ...previous, [id]: undefined }));
+                      }}
+                    >
+                      <RotateCcw aria-hidden="true" />
+                      Reset
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    className="primary-action"
+                    disabled={!canCalibrate || renamingDeviceId !== null || !hasNameChanged || !stationNameValue.trim()}
+                  >
+                    <Save aria-hidden="true" />
+                    {renamingDeviceId === id ? 'Saving…' : 'Save station name'}
+                  </button>
+                </div>
+              </div>
+              {renameResult && (
+                <p role={renameResult.tone === 'danger' ? 'alert' : 'status'} className="sorter-feedback" data-tone={renameResult.tone}>{renameResult.text}</p>
+              )}
+            </form>
+          </section>
 
           <section className="sorter-section" aria-labelledby="sorter-diagnostics-title">
             <div className="sorter-section-bar">
@@ -794,7 +960,22 @@ export function DevicesPage() {
         </div>
       </header>
       {isError && device && <p role="alert" className="feedback-warning">Could not refresh stations. Showing the last loaded records.</p>}
+      {deleteFeedback && (
+        <p role={deleteFeedback.tone === 'danger' ? 'alert' : 'status'} className="sorter-feedback" data-tone={deleteFeedback.tone}>
+          {deleteFeedback.text}
+        </p>
+      )}
       {renderStation()}
+      <ConfirmationModal
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => { if (!isDeleting) setDeleteTarget(null); }}
+        onConfirm={() => void confirmDeleteDevice()}
+        title={deleteTarget ? `Delete station "${deleteTarget.device_name}"?` : 'Delete station?'}
+        description="This permanently removes the registered sorter device record. Stations with existing candling sessions are protected and cannot be deleted."
+        confirmText={isDeleting ? 'Deleting…' : 'Delete station'}
+        variant="danger"
+        isLoading={isDeleting}
+      />
     </div>
   );
 }

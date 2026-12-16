@@ -59,7 +59,7 @@ const routingDetails = {
 
 export function ScanExplorerPage() {
   const [searchParams] = useSearchParams();
-  const { pollingInterval } = usePreferences();
+  const { pollingInterval, defaultPageSize } = usePreferences();
   const requestRef = useRef<AbortController | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const resultsHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -72,7 +72,7 @@ export function ScanExplorerPage() {
 
   // Filters
   const [classFilter, setClassFilter] = useState<FertilityClass | 'ALL'>('ALL');
-  const [batchFilter, setBatchFilter] = useState<string>('ALL');
+  const [batchFilter, setBatchFilter] = useState<string>(() => searchParams.get('batch') || searchParams.get('batch_id') || 'ALL');
   const [confidenceFilter, setConfidenceFilter] = useState<ConfidenceFilter>(() => searchParams.get('review') === '1' ? 'REVIEW' : 'ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -80,7 +80,7 @@ export function ScanExplorerPage() {
   const [sortField, setSortField] = useState<SortField>('scanned_at');
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
   const [currentPage, setCurrentPage] = useState(1);
-  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [rowsPerPage, setRowsPerPage] = useState<number>(() => defaultPageSize);
 
   // Live Auto-Refresh
   const [selectedScan, setSelectedScan] = useState<EggScan | null>(null);

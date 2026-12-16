@@ -122,6 +122,53 @@
 
 .scan-empty > svg { margin-bottom: .375rem; }
 
+.scan-explorer .scan-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .875rem;
+}
+
+@container dashboard (min-width: 28rem) {
+  .scan-explorer .scan-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container dashboard (min-width: 48rem) {
+  .scan-explorer .scan-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container dashboard (min-width: 62rem) {
+  .scan-explorer .scan-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container dashboard (min-width: 72rem) {
+  .scan-explorer .scan-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: .75rem;
+  }
+
+  .scan-explorer .scan-card-body {
+    padding: .625rem .75rem;
+    gap: .5rem;
+  }
+
+  .scan-explorer .scan-card-heading {
+    flex-direction: column;
+    gap: .25rem;
+  }
+
+  .scan-explorer .scan-card-metrics {
+    min-block-size: 3.5rem;
+    gap: .5rem;
+    padding-top: .5rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .scan-card { transition: none; }
 }

@@ -39,8 +39,62 @@ export interface Batch {
   hatched_count: number;
   unhatched_count: number;
   notes?: string;
+  recheck_requested?: boolean;
+  recheck_reason?: string | null;
+  recheck_requested_by?: string | null;
+  recheck_requested_at?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface BatchInventory {
+  batch_id: string;
+  batch_code: string;
+  breed: DuckBreed;
+  incubator_id: string;
+  current_stage: BatchStage;
+  status: BatchStatus;
+  initial_egg_count: number;
+  total_scanned: number;
+  fertile_count: number;
+  infertile_count: number;
+  manual_review_count: number;
+  overridden_count: number;
+  photos_recorded_count: number;
+  proof_coverage_pct: number;
+  unscanned_or_variance: number;
+  repeat_scan_excess: number;
+  penoy_salvaged_count: number;
+  fertile_retained_count: number;
+  hatched_count: number;
+  unhatched_count: number;
+  hatch_unaccounted_variance: number;
+  session_count: number;
+  recheck_requested: boolean;
+  recheck_reason?: string | null;
+  recheck_requested_by?: string | null;
+  recheck_requested_at?: string | null;
+}
+
+export interface HatcherySettings {
+  setting_id?: string;
+  facility_name: string;
+  institution: string;
+  penoy_unit_price_php: number;
+  penoy_unit_price?: number;
+  duckling_unit_price_php: number;
+  duckling_unit_price?: number;
+  electricity_kwh_rate_php: number;
+  kwh_rate_php?: number;
+  kwh_saved_per_culled_egg: number;
+  confidence_threshold: number;
+  conveyor_speed_cm_s: number;
+  conveyor_distance_cm: number;
+  device_offline_timeout_seconds: number;
+  low_fertility_alert_threshold: number;
+  high_review_rate_alert_threshold: number;
+  overdue_grace_days: number;
+  updated_at?: string;
 }
 
 export interface BatchSummary extends Batch {
@@ -366,7 +420,13 @@ export interface AuditLog {
   created_at: string;
 }
 
-export type NotificationCategory = 'MILESTONE' | 'REVIEW' | 'DEVICE';
+export type NotificationCategory =
+  | 'MILESTONE'
+  | 'REVIEW'
+  | 'DEVICE'
+  | 'DEFECT'
+  | 'ACCOUNTABILITY'
+  | 'ADAPT';
 export type NotificationSeverity = 'info' | 'warning' | 'error';
 
 export interface NotificationItem {

@@ -3,6 +3,7 @@ import axios from 'axios';
 import {
   Batch,
   BatchSummary,
+  BatchInventory,
   EggScan,
   Device,
   AnalyticsOverview,
@@ -18,6 +19,7 @@ import {
   BatchForecastResponse,
   NotificationFeedResponse,
   EdgeCalibrationPatch,
+  HatcherySettings,
 } from '../types';
 
 const api = axios.create({
@@ -139,6 +141,19 @@ export const apiClient = {
     await api.delete(`/batches/${batchId}`);
   },
 
+  getBatchInventory: async (batchId: string): Promise<BatchInventory> => {
+    const res = await api.get<BatchInventory>(`/batches/${batchId}/inventory`);
+    return res.data;
+  },
+
+  recheckBatch: async (
+    batchId: string,
+    payload: { action: 'REQUEST' | 'RESOLVE'; reason?: string }
+  ): Promise<Batch> => {
+    const res = await api.post<Batch>(`/batches/${batchId}/recheck`, payload);
+    return res.data;
+  },
+
   // Sessions
   getSessions: async (batchId?: string): Promise<CandlingSession[]> => {
     const sessions: CandlingSession[] = [];
@@ -186,6 +201,10 @@ export const apiClient = {
   ): Promise<Device> => {
     const res = await api.patch<Device>(`/devices/${deviceId}`, data);
     return res.data;
+  },
+
+  deleteDevice: async (deviceId: string): Promise<void> => {
+    await api.delete(`/devices/${deviceId}`);
   },
 
   // User Management
@@ -251,13 +270,13 @@ export const apiClient = {
   },
 
   // Hatchery Settings & Backups
-  getSettings: async (): Promise<any> => {
-    const res = await api.get('/settings');
+  getSettings: async (): Promise<HatcherySettings> => {
+    const res = await api.get<HatcherySettings>('/settings');
     return res.data;
   },
 
-  updateSettings: async (settings: any): Promise<any> => {
-    const res = await api.put('/settings', settings);
+  updateSettings: async (settings: Partial<HatcherySettings>): Promise<HatcherySettings> => {
+    const res = await api.put<HatcherySettings>('/settings', settings);
     return res.data;
   },
 

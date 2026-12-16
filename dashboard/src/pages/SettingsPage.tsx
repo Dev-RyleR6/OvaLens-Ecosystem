@@ -79,6 +79,10 @@ export const SettingsPage: React.FC = () => {
   const [ducklingPrice, setDucklingPrice] = useState(40.00);
   const [kwhRate, setKwhRate] = useState(12.50);
   const [kwhSavedPerEgg, setKwhSavedPerEgg] = useState(0.20);
+  const [deviceOfflineTimeoutSeconds, setDeviceOfflineTimeoutSeconds] = useState(90);
+  const [lowFertilityAlertThreshold, setLowFertilityAlertThreshold] = useState(60.0);
+  const [highReviewRateAlertThreshold, setHighReviewRateAlertThreshold] = useState(20.0);
+  const [overdueGraceDays, setOverdueGraceDays] = useState(1);
 
   const [originalFacility, setOriginalFacility] = useState<any>(null);
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
@@ -120,6 +124,7 @@ export const SettingsPage: React.FC = () => {
   const [tableDensity, setTableDensity] = useState<'compact' | 'comfortable'>(() => {
     return (localStorage.getItem('ovalens_table_density') as 'compact' | 'comfortable') || 'comfortable';
   });
+  const [defaultPageSize, setDefaultPageSize] = useState<10 | 20 | 50>(() => readPreferences().defaultPageSize);
   const [prefSaved, setPrefSaved] = useState(false);
 
   useEffect(() => {
@@ -143,17 +148,25 @@ export const SettingsPage: React.FC = () => {
         if (data.duckling_unit_price_php !== undefined) setDucklingPrice(data.duckling_unit_price_php);
         else if (data.duckling_unit_price !== undefined) setDucklingPrice(data.duckling_unit_price);
         if (data.electricity_kwh_rate_php !== undefined) setKwhRate(data.electricity_kwh_rate_php);
-        else if (data.kwh_rate_php !== undefined) setKwhRate(data.kwh_rate_php);
+        else if ((data as any).kwh_rate_php !== undefined) setKwhRate((data as any).kwh_rate_php);
         if (data.kwh_saved_per_culled_egg !== undefined) setKwhSavedPerEgg(data.kwh_saved_per_culled_egg);
+        if (data.device_offline_timeout_seconds !== undefined) setDeviceOfflineTimeoutSeconds(data.device_offline_timeout_seconds);
+        if (data.low_fertility_alert_threshold !== undefined) setLowFertilityAlertThreshold(data.low_fertility_alert_threshold);
+        if (data.high_review_rate_alert_threshold !== undefined) setHighReviewRateAlertThreshold(data.high_review_rate_alert_threshold);
+        if (data.overdue_grace_days !== undefined) setOverdueGraceDays(data.overdue_grace_days);
 
         setOriginalFacility({
           facility_name: data.facility_name || 'Foundation University Automated Hatchery',
           institution: data.institution || 'Foundation University - Dumaguete City',
           confidence_threshold: data.confidence_threshold ?? 0.85,
-          penoy_unit_price_php: data.penoy_unit_price_php ?? data.penoy_unit_price ?? 14.00,
-          duckling_unit_price_php: data.duckling_unit_price_php ?? data.duckling_unit_price ?? 40.00,
-          electricity_kwh_rate_php: data.electricity_kwh_rate_php ?? data.kwh_rate_php ?? 12.50,
+          penoy_unit_price_php: data.penoy_unit_price_php ?? (data as any).penoy_unit_price ?? 14.00,
+          duckling_unit_price_php: data.duckling_unit_price_php ?? (data as any).duckling_unit_price ?? 40.00,
+          electricity_kwh_rate_php: data.electricity_kwh_rate_php ?? (data as any).kwh_rate_php ?? 12.50,
           kwh_saved_per_culled_egg: data.kwh_saved_per_culled_egg ?? 0.20,
+          device_offline_timeout_seconds: data.device_offline_timeout_seconds ?? 90,
+          low_fertility_alert_threshold: data.low_fertility_alert_threshold ?? 60.0,
+          high_review_rate_alert_threshold: data.high_review_rate_alert_threshold ?? 20.0,
+          overdue_grace_days: data.overdue_grace_days ?? 1,
         });
       }
     } catch (err) {
@@ -243,6 +256,18 @@ export const SettingsPage: React.FC = () => {
     if (originalFacility.institution !== institution) {
       diffs.push({ label: 'Institution Affiliation', oldValue: originalFacility.institution, newValue: institution });
     }
+    if (originalFacility.device_offline_timeout_seconds !== deviceOfflineTimeoutSeconds) {
+      diffs.push({ label: 'Device Offline Timeout', oldValue: `${originalFacility.device_offline_timeout_seconds}s`, newValue: `${deviceOfflineTimeoutSeconds}s` });
+    }
+    if (originalFacility.low_fertility_alert_threshold !== lowFertilityAlertThreshold) {
+      diffs.push({ label: 'Low Fertility Alert Threshold', oldValue: `${originalFacility.low_fertility_alert_threshold}%`, newValue: `${lowFertilityAlertThreshold}%` });
+    }
+    if (originalFacility.high_review_rate_alert_threshold !== highReviewRateAlertThreshold) {
+      diffs.push({ label: 'High Review Rate Alert Threshold', oldValue: `${originalFacility.high_review_rate_alert_threshold}%`, newValue: `${highReviewRateAlertThreshold}%` });
+    }
+    if (originalFacility.overdue_grace_days !== overdueGraceDays) {
+      diffs.push({ label: 'Overdue Task Grace Days', oldValue: `${originalFacility.overdue_grace_days}d`, newValue: `${overdueGraceDays}d` });
+    }
     return diffs;
   };
 
@@ -259,6 +284,10 @@ export const SettingsPage: React.FC = () => {
         duckling_unit_price_php: ducklingPrice,
         electricity_kwh_rate_php: kwhRate,
         kwh_saved_per_culled_egg: kwhSavedPerEgg,
+        device_offline_timeout_seconds: deviceOfflineTimeoutSeconds,
+        low_fertility_alert_threshold: lowFertilityAlertThreshold,
+        high_review_rate_alert_threshold: highReviewRateAlertThreshold,
+        overdue_grace_days: overdueGraceDays,
       });
       setOriginalFacility({
         facility_name: facilityName,
@@ -268,6 +297,10 @@ export const SettingsPage: React.FC = () => {
         duckling_unit_price_php: ducklingPrice,
         electricity_kwh_rate_php: kwhRate,
         kwh_saved_per_culled_egg: kwhSavedPerEgg,
+        device_offline_timeout_seconds: deviceOfflineTimeoutSeconds,
+        low_fertility_alert_threshold: lowFertilityAlertThreshold,
+        high_review_rate_alert_threshold: highReviewRateAlertThreshold,
+        overdue_grace_days: overdueGraceDays,
       });
       setIsConfirmOpen(false);
       setSaveSuccess(true);
@@ -375,7 +408,7 @@ export const SettingsPage: React.FC = () => {
 
   const handleSavePreferences = (e: React.FormEvent) => {
     e.preventDefault();
-    savePreferences({ pollingInterval, tableDensity, theme });
+    savePreferences({ pollingInterval, tableDensity, theme, defaultPageSize });
     setPrefSaved(true);
     setTimeout(() => setPrefSaved(false), 3000);
   };
@@ -647,6 +680,86 @@ export const SettingsPage: React.FC = () => {
                 <p className="text-xs text-muted-foreground leading-relaxed">
                   Scans below this score trigger <strong className="font-semibold text-foreground">Manual Review</strong> diverter routing.
                 </p>
+              </div>
+            </div>
+          </section>
+
+          <section aria-labelledby="facility-status-thresholds-heading" className="fu-card p-5 sm:p-6">
+            <header className="mb-5 space-y-1 border-b border-border pb-4">
+              <h2 id="facility-status-thresholds-heading" className="section-heading">Status &amp; Alert Thresholds</h2>
+              <p className="max-w-prose text-sm text-muted-foreground">Control device offline timing, unusual defect triggers, and overdue accountability reminders.</p>
+            </header>
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-5">
+              <div className="space-y-1.5">
+                <label htmlFor="settings-device-offline-timeout" className="block text-sm font-medium text-foreground">
+                  Device offline timeout (sec)
+                </label>
+                <input
+                  id="settings-device-offline-timeout"
+                  type="number"
+                  min={15}
+                  max={3600}
+                  step={5}
+                  value={deviceOfflineTimeoutSeconds}
+                  onChange={(e) => setDeviceOfflineTimeoutSeconds(Number(e.target.value))}
+                  className="w-full min-h-11 px-3.5 py-2.5 text-sm bg-card border border-border rounded-lg text-foreground font-medium tabular-nums hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-colors shadow-xs"
+                  required
+                />
+                <p className="text-xs text-muted-foreground">Marks station Offline when heartbeat stalls (15–3600s).</p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="settings-low-fertility-threshold" className="block text-sm font-medium text-foreground">
+                  Low fertility alert (%)
+                </label>
+                <input
+                  id="settings-low-fertility-threshold"
+                  type="number"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={lowFertilityAlertThreshold}
+                  onChange={(e) => setLowFertilityAlertThreshold(Number(e.target.value))}
+                  className="w-full min-h-11 px-3.5 py-2.5 text-sm bg-card border border-border rounded-lg text-foreground font-medium tabular-nums hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-colors shadow-xs"
+                  required
+                />
+                <p className="text-xs text-muted-foreground">Flags batch defect alert when Day 10 fertility falls below cutoff.</p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="settings-high-review-threshold" className="block text-sm font-medium text-foreground">
+                  High manual review alert (%)
+                </label>
+                <input
+                  id="settings-high-review-threshold"
+                  type="number"
+                  min={1}
+                  max={100}
+                  step={1}
+                  value={highReviewRateAlertThreshold}
+                  onChange={(e) => setHighReviewRateAlertThreshold(Number(e.target.value))}
+                  className="w-full min-h-11 px-3.5 py-2.5 text-sm bg-card border border-border rounded-lg text-foreground font-medium tabular-nums hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-colors shadow-xs"
+                  required
+                />
+                <p className="text-xs text-muted-foreground">Flags lighting/camera review alerts above this Manual Review share.</p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="settings-overdue-grace-days" className="block text-sm font-medium text-foreground">
+                  Overdue grace window (days)
+                </label>
+                <input
+                  id="settings-overdue-grace-days"
+                  type="number"
+                  min={0}
+                  max={14}
+                  step={1}
+                  value={overdueGraceDays}
+                  onChange={(e) => setOverdueGraceDays(Number(e.target.value))}
+                  className="w-full min-h-11 px-3.5 py-2.5 text-sm bg-card border border-border rounded-lg text-foreground font-medium tabular-nums hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-colors shadow-xs"
+                  required
+                />
+                <p className="text-xs text-muted-foreground">Escalates unstarted Day 10/28 batches into Accountability alerts.</p>
               </div>
             </div>
           </section>
@@ -1126,6 +1239,29 @@ export const SettingsPage: React.FC = () => {
                 </select>
                 <p className="text-xs text-muted-foreground leading-relaxed">
                   Dark slate reduces glare during darkroom candling operations; Light slate optimizes contrast for daytime administrative work.
+                </p>
+              </div>
+
+              {/* Default Pagination Size */}
+              <div className="p-4 rounded-lg bg-muted/30 border border-border/80 space-y-2.5 md:col-span-2">
+                <div className="flex items-center gap-2">
+                  <Layers aria-hidden="true" className="w-4 h-4 text-brand" />
+                  <label htmlFor="dashboard-default-page-size" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    Default Pagination Size
+                  </label>
+                </div>
+                <select
+                  id="dashboard-default-page-size"
+                  value={defaultPageSize}
+                  onChange={(e) => setDefaultPageSize(Number(e.target.value) as 10 | 20 | 50)}
+                  className="w-full sm:max-w-xs text-sm pl-3.5 pr-9 py-2.5 border border-border rounded-lg bg-card text-foreground font-medium hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-colors cursor-pointer shadow-xs"
+                >
+                  <option value={10}>10 items per page (Default)</option>
+                  <option value={20}>20 items per page</option>
+                  <option value={50}>50 items per page</option>
+                </select>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Sets the initial rows or cards shown per page across Batches, Candling Scans, Users, and Audit Logs.
                 </p>
               </div>
             </div>

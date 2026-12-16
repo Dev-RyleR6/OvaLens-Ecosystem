@@ -263,7 +263,7 @@
 .sidebar-status { color: #f9e3df; }
 .sidebar-note { color: #f2c9c4; }
 .batch-workspace .page-header { align-items: flex-start; }
-.batch-page-shell { width: 100%; max-width: 1440px; margin-inline: auto; }
+.batch-page-shell { width: 100%; min-width: 0; }
 .batch-workspace .page-description { max-width: 64ch; }
 .batch-filter-label { display: block; margin-bottom: .375rem; font-size: .875rem; font-weight: 500; color: rgb(var(--slate-600)); }
 .batch-filter-disclosure > summary { display: flex; align-items: center; gap: .5rem; min-height: 44px; cursor: pointer; list-style: none; font-weight: 500; }
@@ -294,7 +294,10 @@
 .actions-menu > button { display: flex; align-items: center; gap: .625rem; width: 100%; min-height: 44px; padding: .625rem .75rem; border-radius: .25rem; text-align: left; font-size: .875rem; }
 .actions-menu > button:hover, .actions-menu > button:focus-visible { background: rgb(var(--slate-100)); }
 .actions-menu > .actions-menu-danger { color: rgb(var(--red-700)); border-top: 1px solid var(--border); margin-top: .25rem; border-radius: 0 0 .25rem .25rem; }
-.batch-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 1.25rem; }
+.batch-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 1.25rem; }
+@container dashboard (min-width: 66rem) {
+  .batch-card-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 .batch-card .batch-classification { padding-block: .5rem; }
 .batch-card .batch-classification > div + div { border-left: 1px solid var(--border); padding-left: 1rem; }
 .batch-card .page-actions { border-top: 1px solid var(--border); padding-top: 1rem; }

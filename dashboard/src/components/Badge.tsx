@@ -11,8 +11,8 @@ export const Badge = ({ type = 'status', value, size = 'md' }: BadgeProps) => {
     SETTING: 'Day 0 (Setting)', DAY_10: 'Day 10 (Candling)', HATCHED: 'Day 28 (Hatched)', COMPLETED: 'Completed',
   } : {
     FERTILE: 'Fertile', INFERTILE: 'Infertile', MANUAL_REVIEW: 'Awaiting review',
-    ONLINE: 'App online', SCANNING: 'Scanning', OFFLINE: 'Offline', ERROR: 'Error',
-    STALE: 'Offline (heartbeat expired)', UNKNOWN: 'Status unknown',
+    ONLINE: 'Online', SCANNING: 'Online', OFFLINE: 'Offline', ERROR: 'Error',
+    STALE: 'Offline', UNKNOWN: 'Offline',
     INCUBATING: 'Incubating', CANDLING_DUE: 'Candling due', 'CANDLING DUE': 'Candling due',
     'HATCH DUE': 'Hatch due', COMPLETED: 'Completed', ARCHIVED: 'Archived',
     ADMIN: 'Administrator', MANAGER: 'Manager', OPERATOR: 'Operator',

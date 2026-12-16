@@ -8,11 +8,14 @@ import {
   CalendarClock,
   CheckCheck,
   ChevronDown,
+  Cpu,
   Database,
   LogOut,
   Menu,
+  Radio,
   Server,
   Settings,
+  ShieldAlert,
   SlidersHorizontal,
   User,
 } from 'lucide-react';
@@ -259,11 +262,25 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar, sidebarOpen = f
                     </div>
                   ) : (
                     notifications.map(item => {
-                      const Icon = item.severity === 'error'
-                        ? AlertOctagon
-                        : item.severity === 'warning'
-                          ? AlertTriangle
-                          : CalendarClock;
+                      const categoryLabel: Record<string, string> = {
+                        MILESTONE: 'Milestone',
+                        REVIEW: 'Review',
+                        DEVICE: 'Device',
+                        DEFECT: 'Defect',
+                        ACCOUNTABILITY: 'Accountability',
+                        ADAPT: 'Adapt',
+                      };
+                      const Icon = item.category === 'ACCOUNTABILITY'
+                        ? ShieldAlert
+                        : item.category === 'DEVICE'
+                          ? Cpu
+                          : item.category === 'ADAPT'
+                            ? Radio
+                            : item.severity === 'error'
+                              ? AlertOctagon
+                              : item.severity === 'warning'
+                                ? AlertTriangle
+                                : CalendarClock;
                       const iconBox = item.severity === 'error'
                         ? 'bg-red-50 text-red-700 border-red-200'
                         : item.severity === 'warning'
@@ -282,9 +299,14 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar, sidebarOpen = f
                           <div className="min-w-0 flex-1 space-y-1">
                             <div className="flex items-start justify-between gap-2">
                               <span className="text-sm font-medium text-foreground leading-snug">{item.title}</span>
-                              {!item.is_read && (
-                                <span className="w-2 h-2 rounded-full bg-[#800000] shrink-0 mt-1.5" aria-label="Unread" />
-                              )}
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className="text-[11px] font-medium px-1.5 py-0.5 rounded border border-border text-slate-600">
+                                  {categoryLabel[item.category] ?? item.category}
+                                </span>
+                                {!item.is_read && (
+                                  <span className="w-2 h-2 rounded-full bg-[#800000]" aria-label="Unread" />
+                                )}
+                              </div>
                             </div>
                             <p className="text-xs text-slate-600 leading-relaxed">{item.message}</p>
                             <p className="text-xs text-slate-500">{formatNotificationTime(item.created_at)}</p>

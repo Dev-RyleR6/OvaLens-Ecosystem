@@ -111,7 +111,7 @@ function escapeCsvCell(value: unknown): string {
 }
 
 export const AuditLogsPage: React.FC = () => {
-  const { pollingInterval } = usePreferences();
+  const { pollingInterval, defaultPageSize } = usePreferences();
   const generation = useRef(0);
   const resultsHeadingRef = useRef<HTMLHeadingElement>(null);
 
@@ -130,7 +130,7 @@ export const AuditLogsPage: React.FC = () => {
   const [sortField, setSortField] = useState<SortField>('created_at');
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
   const [currentPage, setCurrentPage] = useState(1);
-  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [rowsPerPage, setRowsPerPage] = useState<number>(() => defaultPageSize);
 
   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
 
@@ -639,6 +639,7 @@ export const AuditLogsPage: React.FC = () => {
                 className="select-compact bg-card border border-border rounded-md text-foreground hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/20 transition-colors cursor-pointer"
               >
                 <option value={10}>10</option>
+                <option value={20}>20</option>
                 <option value={25}>25</option>
                 <option value={50}>50</option>
               </select>

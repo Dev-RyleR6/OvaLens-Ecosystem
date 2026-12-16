@@ -1,4 +1,4 @@
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Plus,
@@ -16,9 +16,12 @@ import {
   LayoutGrid,
   ArrowUpDown,
   ChevronDown,
+  ShieldCheck,
+  RotateCcw,
 } from 'lucide-react';
 import { apiClient } from '../api/client';
-import { BatchSummary, DuckBreed, BatchStage, CandlingSession } from '../types';
+import { BatchInventory, BatchSummary, DuckBreed, BatchStage, CandlingSession } from '../types';
+import { useAuth } from '../context/AuthContext';
 import { ActionsMenu } from '../components/ActionsMenu';
 import { SessionThroughput } from '../components/SessionThroughput';
 import { formatReadableDuration, formatRunDuration, formatRunTimeWindow, summarizeRunDurations } from '../utils/sessionMetrics';
@@ -46,10 +49,12 @@ type SortField = 'batch_code' | 'set_date' | 'initial_egg_count' | 'fertility_ra
 type SortOrder = 'asc' | 'desc';
 
 export const BatchesPage: React.FC = () => {
+  const { user } = useAuth();
+  const canManage = user?.role === 'ADMIN' || user?.role === 'MANAGER';
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedBatch = searchParams.get("batch");
   const handledRequestedBatch = useRef<string | null>(null);
-  const { pollingInterval } = usePreferences();
+  const { pollingInterval, defaultPageSize } = usePreferences();
   const batchRequest = useRef(0);
   const [actionError, setActionError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
@@ -69,13 +74,17 @@ export const BatchesPage: React.FC = () => {
   const [sortField, setSortField] = useState<SortField>('set_date');
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
   const [currentPage, setCurrentPage] = useState(1);
-  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [rowsPerPage, setRowsPerPage] = useState<number>(() => defaultPageSize);
   const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>([]);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [selectedBatch, setSelectedBatch] = useState<BatchSummary | null>(null);
   const [batchSessions, setBatchSessions] = useState<CandlingSession[]>([]);
+  const [batchInventory, setBatchInventory] = useState<BatchInventory | null>(null);
+  const [isInventoryLoading, setIsInventoryLoading] = useState(false);
+  const [recheckReason, setRecheckReason] = useState('');
+  const [isUpdatingRecheck, setIsUpdatingRecheck] = useState(false);
   const [isAdvancing, setIsAdvancing] = useState(false);
   const [isCertificateOpen, setIsCertificateOpen] = useState(false);
   const [certificateBatch, setCertificateBatch] = useState<BatchSummary | null>(null);
@@ -147,18 +156,33 @@ export const BatchesPage: React.FC = () => {
   useEffect(() => {
     if (!isDrawerOpen || !selectedBatchId) return;
     setBatchSessions([]);
+    setBatchInventory(null);
     setSessionError(false);
     setIsSessionLoading(true);
+    setIsInventoryLoading(true);
     let active = true, busy = false;
     const refreshSessions = async () => {
       if (busy) return;
       busy = true;
       try {
-        const sessions = await apiClient.getSessions(selectedBatchId);
-        if (active) { setBatchSessions(sessions); setSessionError(false); }
+        const [sessions, inventory] = await Promise.all([
+          apiClient.getSessions(selectedBatchId),
+          apiClient.getBatchInventory(selectedBatchId).catch(() => null),
+        ]);
+        if (active) {
+          setBatchSessions(sessions);
+          if (inventory) setBatchInventory(inventory);
+          setSessionError(false);
+        }
       } catch {
         if (active) setSessionError(true);
-      } finally { busy = false; if (active) setIsSessionLoading(false); }
+      } finally {
+        busy = false;
+        if (active) {
+          setIsSessionLoading(false);
+          setIsInventoryLoading(false);
+        }
+      }
     };
     void refreshSessions();
     const timer = pollingInterval > 0 ? setInterval(() => { void refreshSessions(); }, pollingInterval * 1000) : undefined;
@@ -169,7 +193,32 @@ export const BatchesPage: React.FC = () => {
     setSelectedBatch(b);
     setIsDrawerOpen(true);
     setBatchSessions([]);
+    setBatchInventory(null);
+    setRecheckReason('');
+    setActionError(null);
     setSessionError(false);
+  };
+
+  const handleRecheckAction = async (action: 'REQUEST' | 'RESOLVE') => {
+    if (!selectedBatch || isUpdatingRecheck) return;
+    setIsUpdatingRecheck(true);
+    setActionError(null);
+    try {
+      const updated = await apiClient.recheckBatch(selectedBatch.batch_id, {
+        action,
+        reason: action === 'REQUEST' ? (recheckReason.trim() || 'Classification double-check requested by supervisor.') : undefined,
+      });
+      const updatedSummary: BatchSummary = { ...selectedBatch, ...updated };
+      setSelectedBatch(updatedSummary);
+      setRecheckReason('');
+      const inv = await apiClient.getBatchInventory(selectedBatch.batch_id).catch(() => null);
+      if (inv) setBatchInventory(inv);
+      void fetchBatches(true);
+    } catch {
+      setActionError('Could not update batch recheck status. Check your permissions and try again.');
+    } finally {
+      setIsUpdatingRecheck(false);
+    }
   };
 
   const handleOpenCertificate = (b: BatchSummary, e?: React.MouseEvent) => {
@@ -699,7 +748,12 @@ export const BatchesPage: React.FC = () => {
                         </p>
                       </td>
                       <td className="px-4">
-                        <BatchIncubationStatus batch={b} />
+                        <div className="batch-stage">
+                          <BatchIncubationStatus batch={b} />
+                          {b.recheck_requested && (
+                            <span className="status-badge status-warning status-small">Recheck flagged</span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-4 batch-numbers">
                         {b.total_scanned > 0 ? <><strong>{b.fertility_rate}%</strong><p>{b.fertile_count.toLocaleString()} fertile</p></> : <span className="text-slate-500">Awaiting scans</span>}
@@ -750,7 +804,12 @@ export const BatchesPage: React.FC = () => {
                       Breed: <strong>{b.breed === 'KAYUMANGGI' ? 'IP-Kayumanggi' : b.breed === 'ITIM' ? 'IP-Itim' : 'IP-Khaki'}</strong> • Incubator: <strong>{b.incubator_id}</strong>
                     </span>
                   </div>
-                  <BatchIncubationStatus batch={b} />
+                  <div className="flex flex-wrap items-center justify-end gap-1.5">
+                    <BatchIncubationStatus batch={b} />
+                    {b.recheck_requested && (
+                      <span className="status-badge status-warning status-small">Recheck flagged</span>
+                    )}
+                  </div>
                 </div>
 
                 {/* Classification Breakdown */}
@@ -819,6 +878,7 @@ export const BatchesPage: React.FC = () => {
           >
             <option value={5}>5</option>
             <option value={10}>10</option>
+            <option value={20}>20</option>
             <option value={25}>25</option>
             <option value={50}>50</option>
           </select>
@@ -1018,6 +1078,135 @@ export const BatchesPage: React.FC = () => {
                   <span className="text-2xl font-semibold text-red-700">{selectedBatch.infertile_count}</span>
                 </div>
               </div>
+            </div>
+
+            {/* Inventory & Proof Reconciliation */}
+            <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="font-bold text-slate-800 flex items-center gap-1.5">
+                  <ShieldCheck aria-hidden="true" className="w-4 h-4 text-brand" />
+                  <span>Inventory &amp; Proof Reconciliation</span>
+                </h4>
+                {batchInventory && (
+                  <span className="text-xs font-medium text-slate-600 tabular-nums">
+                    {batchInventory.proof_coverage_pct.toFixed(1)}% photo proof
+                  </span>
+                )}
+              </div>
+              {isInventoryLoading && !batchInventory ? (
+                <p role="status" className="text-xs text-muted-foreground">Calculating inventory proof summary…</p>
+              ) : batchInventory ? (
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div className="p-2.5 bg-card rounded-lg border border-slate-200">
+                    <span className="text-slate-500 block">Retained Fertile Tray</span>
+                    <strong className="text-sm text-emerald-700 tabular-nums">{batchInventory.fertile_retained_count.toLocaleString()} eggs</strong>
+                  </div>
+                  <div className="p-2.5 bg-card rounded-lg border border-slate-200">
+                    <span className="text-slate-500 block">Penoy Salvaged</span>
+                    <strong className="text-sm text-red-700 tabular-nums">{batchInventory.penoy_salvaged_count.toLocaleString()} eggs</strong>
+                  </div>
+                  <div className="p-2.5 bg-card rounded-lg border border-slate-200">
+                    <span className="text-slate-500 block">
+                      {batchInventory.repeat_scan_excess > 0 ? 'Repeat Scans Over Set' : 'Unscanned Remaining'}
+                    </span>
+                    <strong className="text-sm text-foreground tabular-nums">
+                      {(batchInventory.repeat_scan_excess > 0
+                        ? batchInventory.repeat_scan_excess
+                        : batchInventory.unscanned_or_variance).toLocaleString()} eggs
+                    </strong>
+                  </div>
+                  <div className="p-2.5 bg-card rounded-lg border border-slate-200">
+                    <span className="text-slate-500 block">Captures &amp; Overrides</span>
+                    <strong className="text-sm text-foreground tabular-nums">
+                      {batchInventory.photos_recorded_count.toLocaleString()} photos · {batchInventory.overridden_count.toLocaleString()} corrected
+                    </strong>
+                  </div>
+                  {(batchInventory.hatched_count > 0 || batchInventory.unhatched_count > 0 || batchInventory.current_stage === 'HATCHED' || batchInventory.current_stage === 'COMPLETED') && (
+                    <div className="col-span-2 p-2.5 bg-card rounded-lg border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-slate-600">
+                        Hatch tally: <strong>{batchInventory.hatched_count.toLocaleString()} hatched</strong> /{' '}
+                        <strong>{batchInventory.unhatched_count.toLocaleString()} unhatched</strong>
+                      </span>
+                      <span className="text-slate-500 tabular-nums">
+                        Day 28 variance: <strong>{batchInventory.hatch_unaccounted_variance.toLocaleString()}</strong>
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">Inventory breakdown unavailable for this batch.</p>
+              )}
+            </div>
+
+            {/* Classification Retry / Double-Check Workflow */}
+            <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="font-bold text-slate-800 flex items-center gap-1.5">
+                  <RotateCcw aria-hidden="true" className="w-4 h-4 text-brand" />
+                  <span>Classification Double-Check</span>
+                </h4>
+                {selectedBatch.recheck_requested ? (
+                  <span className="status-badge status-warning status-small">Recheck active</span>
+                ) : (
+                  <span className="status-badge status-neutral status-small">No recheck flagged</span>
+                )}
+              </div>
+
+              {selectedBatch.recheck_requested ? (
+                <div className="space-y-2.5">
+                  <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2.5 leading-relaxed">
+                    <strong>Reason:</strong> {selectedBatch.recheck_reason || 'Double-check requested.'}
+                    {selectedBatch.recheck_requested_by ? ` (by ${selectedBatch.recheck_requested_by})` : ''}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Link
+                      to={`/scans?batch=${encodeURIComponent(selectedBatch.batch_id)}&review=1`}
+                      className="action-link text-xs"
+                    >
+                      Inspect flagged scans →
+                    </Link>
+                    {canManage && (
+                      <button
+                        type="button"
+                        disabled={isUpdatingRecheck}
+                        onClick={() => { void handleRecheckAction('RESOLVE'); }}
+                        className="secondary-action text-xs"
+                      >
+                        <CheckCircle2 aria-hidden="true" className="w-3.5 h-3.5" />
+                        <span>{isUpdatingRecheck ? 'Updating…' : 'Resolve recheck'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-xs text-slate-600">
+                    Flag this batch for manual scan re-verification or tray re-candling if fertility variance or camera haze looks abnormal.
+                  </p>
+                  {canManage && (
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        maxLength={250}
+                        placeholder="Optional note (e.g., verify Day 10 borderline embryos)…"
+                        value={recheckReason}
+                        onChange={(e) => setRecheckReason(e.target.value)}
+                        aria-label="Classification recheck reason"
+                        className="flex-1 min-w-0 px-3 py-2 text-xs bg-card border border-input rounded-lg text-foreground"
+                      />
+                      <button
+                        type="button"
+                        disabled={isUpdatingRecheck}
+                        onClick={() => { void handleRecheckAction('REQUEST'); }}
+                        className="secondary-action text-xs shrink-0"
+                      >
+                        <RotateCcw aria-hidden="true" className="w-3.5 h-3.5" />
+                        <span>{isUpdatingRecheck ? 'Flagging…' : 'Request recheck'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Candling Sessions Shift Log with Throughput Speed */}
