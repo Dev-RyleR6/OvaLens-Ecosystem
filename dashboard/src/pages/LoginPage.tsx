@@ -96,69 +96,51 @@ export const LoginPage: React.FC = () => {
   const isDisabled = lockoutTimer > 0 || isLoading || isSuccess;
 
   return (
-    <div className="login-shell">
-      {/* Left Hardware & Product Context Pane */}
-      <aside className="login-showcase-pane" aria-label="OvaLens hatchery overview">
-        <div className="login-brand-bar">
-          <img src={ovalensLogo} alt="OvaLens logo" className="w-9 h-9 object-contain" width={36} height={36} />
-          <div>
-            <p className="login-brand-name">OvaLens</p>
-            <p className="login-brand-location">Foundation University Hatchery System</p>
+    <div className="login-layout">
+      <aside className="login-showcase" aria-label="Hatchery system overview">
+        <div className="login-topbar">
+          <div className="login-brand">
+            <img src={ovalensLogo} alt="OvaLens" className="w-8 h-8 object-contain" width={32} height={32} />
+            <span>OvaLens</span>
           </div>
+          <span className="login-institution">Foundation University</span>
         </div>
 
-        <div className="login-hero-block">
-          <p className="login-wordmark" aria-hidden="true">
-            OvaLens<span className="login-wordmark-dot">.</span>
-          </p>
-          <p className="login-hero-headline">
-            Automated candling and sorting for Day 10 local duck eggs.
-          </p>
-          <p className="login-hero-summary">
-            An illuminated inspection chamber and servo diverter sort fertile trays from salvageable
-            penoy at the conveyor while syncing batch records to the central hatchery database.
-          </p>
+        <div className="login-feature">
+          <div>
+            <h2 className="login-headline">
+              Automated duck egg candling &amp; sorting<span className="login-headline-dot" aria-hidden="true">.</span>
+            </h2>
+            <p className="login-description">
+              Day 10 YOLOv8 chamber inspection paired with real-time batch tracking and penoy yield records.
+            </p>
+          </div>
 
-          <div className="login-hardware-stage">
+          <div className="login-hardware-frame">
             <img
               src={conveyorHero}
-              alt="OvaLens automated LED candling chamber and servo diverter conveyor"
+              alt="Automated LED candling chamber and servo diverter conveyor prototype"
               width={674}
               height={313}
             />
           </div>
         </div>
 
-        <dl className="login-spec-strip">
-          <div>
-            <dt className="login-spec-label">Inspection checkpoint</dt>
-            <dd className="login-spec-value">Day 10 Candling</dd>
-          </div>
-          <div>
-            <dt className="login-spec-label">Vision sorting model</dt>
-            <dd className="login-spec-value">YOLOv8 (Fertile · Penoy)</dd>
-          </div>
-          <div>
-            <dt className="login-spec-label">Edge storage mode</dt>
-            <dd className="login-spec-value">Offline-first SQLite WAL</dd>
-          </div>
-        </dl>
+        <p className="login-meta-footer">
+          Itik Pinas Hatchery Management · Dumaguete City
+        </p>
       </aside>
 
-      {/* Right Sign-In Pane */}
-      <main className="login-auth-pane">
-        <div className="login-mobile-brand">
-          <img src={ovalensLogo} alt="OvaLens logo" className="w-9 h-9 object-contain" width={36} height={36} />
-          <div>
-            <p className="login-brand-name">OvaLens</p>
-            <p className="login-brand-location">Foundation University Hatchery</p>
+      <main className="login-panel">
+        <div className="login-form-box">
+          <div className="login-mobile-brand">
+            <img src={ovalensLogo} alt="OvaLens" className="w-8 h-8 object-contain" width={32} height={32} />
+            <span>OvaLens</span>
           </div>
-        </div>
 
-        <div className="login-form-container">
-          <h1 className="login-form-heading">Sign in to OvaLens</h1>
-          <p className="login-form-subtitle">
-            Enter your account credentials to manage incubation batches, device stations, and candling logs.
+          <h1 className="login-title">Sign in</h1>
+          <p className="login-subtitle">
+            Enter your account credentials to continue.
           </p>
 
           {errorMessage && (
@@ -237,10 +219,6 @@ export const LoginPage: React.FC = () => {
             )}
           </form>
         </div>
-
-        <p className="login-auth-footer">
-          Foundation University · Automated Duck Egg Hatchery
-        </p>
       </main>
     </div>
   );
