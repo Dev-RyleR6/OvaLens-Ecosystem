@@ -46,6 +46,9 @@ def apply_appearance(root, appearance, remember=True):
                     continue
                 section[key] = replace(value)
 
+    from .select_field import SelectField, refresh_style
+    pending = []
+
     def visit(widget, camera=False):
         if getattr(widget, '_appearance_picker', False):
             widget.set('Soft light' if T.appearance == 'light' else 'Dim slate')
@@ -60,6 +63,8 @@ def apply_appearance(root, appearance, remember=True):
                         'progress_color', 'placeholder_text_color', 'selected_color',
                         'selected_hover_color', 'unselected_color', 'unselected_hover_color',
                         'scrollbar_button_color', 'scrollbar_button_hover_color'):
+                if isinstance(widget, SelectField) and key in {'text_color', 'button_color', 'button_hover_color'}:
+                    continue
                 try:
                     original = widget.cget(key)
                     updated = replace(original)
@@ -74,13 +79,15 @@ def apply_appearance(root, appearance, remember=True):
             if options:
                 if isinstance(widget, ctk.CTkSegmentedButton):
                     options.pop('border_color', None)
-                widget.configure(**options)
+                pending.append((widget, options))
             for key in ('_desktop_border', '_desktop_focus_border'):
                 if hasattr(widget, key):
                     setattr(widget, key, replace(getattr(widget, key)))
         for child in widget.winfo_children():
             visit(child, camera)
     visit(root)
+    for widget, options in pending:
+        widget.configure(**options)
     ctk.set_appearance_mode('light' if T.appearance == 'light' else 'dark')
     from .select_field import refresh_style
     refresh_style(root)
