@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from uuid import uuid4
-from sqlalchemy import Column, String, DateTime, ForeignKey, UniqueConstraint
+from sqlalchemy import Boolean, Column, String, DateTime, ForeignKey, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from app.core.database import Base
 
@@ -27,3 +27,25 @@ class NotificationReadModel(Base):
     __table_args__ = (
         UniqueConstraint("user_id", "notification_key", name="uq_notification_read_user_key"),
     )
+
+
+class OperationalAlertModel(Base):
+    """Persistent operational notifications emitted by Adapt, Edge, or hatchery administrators."""
+
+    __tablename__ = "operational_alerts"
+
+    alert_id = Column(String(128), primary_key=True)
+    category = Column(String(32), nullable=False, default="ADAPT")
+    severity = Column(String(16), nullable=False, default="warning")
+    title = Column(String(160), nullable=False)
+    message = Column(Text, nullable=False)
+    href = Column(String(255), nullable=False, default="/")
+    entity_id = Column(String(64), nullable=True)
+    source = Column(String(64), nullable=False, default="ADAPT")
+    is_active = Column(Boolean, nullable=False, default=True, index=True)
+    created_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+    resolved_at = Column(DateTime(timezone=True), nullable=True)

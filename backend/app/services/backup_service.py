@@ -155,6 +155,10 @@ class BackupService:
                 "confidence_threshold": float(settings_record.confidence_threshold),
                 "conveyor_speed_cm_s": float(settings_record.conveyor_speed_cm_s),
                 "conveyor_distance_cm": float(settings_record.conveyor_distance_cm),
+                "device_offline_timeout_seconds": int(getattr(settings_record, "device_offline_timeout_seconds", 90)),
+                "low_fertility_alert_threshold": float(getattr(settings_record, "low_fertility_alert_threshold", 60.0)),
+                "high_review_rate_alert_threshold": float(getattr(settings_record, "high_review_rate_alert_threshold", 20.0)),
+                "overdue_grace_days": int(getattr(settings_record, "overdue_grace_days", 1)),
                 "updated_at": _iso(settings_record.updated_at),
             }
             if settings_record
@@ -168,6 +172,10 @@ class BackupService:
                 "confidence_threshold": 0.85,
                 "conveyor_speed_cm_s": 10.0,
                 "conveyor_distance_cm": 25.0,
+                "device_offline_timeout_seconds": 90,
+                "low_fertility_alert_threshold": 60.0,
+                "high_review_rate_alert_threshold": 20.0,
+                "overdue_grace_days": 1,
             }
         )
         audit_logs = [
@@ -258,6 +266,10 @@ class BackupService:
                 confidence_threshold=cfg.get("confidence_threshold", 0.85),
                 conveyor_speed_cm_s=cfg.get("conveyor_speed_cm_s", 10.0),
                 conveyor_distance_cm=cfg.get("conveyor_distance_cm", 25.0),
+                device_offline_timeout_seconds=int(cfg.get("device_offline_timeout_seconds", 90)),
+                low_fertility_alert_threshold=float(cfg.get("low_fertility_alert_threshold", 60.0)),
+                high_review_rate_alert_threshold=float(cfg.get("high_review_rate_alert_threshold", 20.0)),
+                overdue_grace_days=int(cfg.get("overdue_grace_days", 1)),
                 updated_at=_parse_dt(cfg.get("updated_at")) or datetime.now(timezone.utc),
             ).on_conflict_do_nothing(index_elements=["singleton_key"])
             restored["settings"] = int(db.execute(stmt).rowcount or 0)
@@ -324,6 +336,10 @@ class BackupService:
                 "hatched_count": int(b.get("hatched_count", 0)),
                 "unhatched_count": int(b.get("unhatched_count", 0)),
                 "notes": b.get("notes"),
+                "recheck_requested": bool(b.get("recheck_requested", False)),
+                "recheck_reason": b.get("recheck_reason"),
+                "recheck_requested_by": b.get("recheck_requested_by"),
+                "recheck_requested_at": _parse_dt(b.get("recheck_requested_at")),
                 "created_by": UUID(b["created_by"]) if b.get("created_by") else None,
                 "created_at": _parse_dt(b.get("created_at")) or datetime.now(timezone.utc),
                 "updated_at": _parse_dt(b.get("updated_at")) or datetime.now(timezone.utc),

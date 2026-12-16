@@ -1798,3 +1798,260 @@ def test_backup_snapshot_complete_and_transactional_restore():
                     os.remove(fp)
             db.query(BatchModel).filter(BatchModel.batch_id == batch_id).delete(synchronize_session=False)
             db.commit()
+
+
+def test_device_name_rename_preserved_and_delete_guarded():
+    from uuid import uuid4
+    from app.core.config import settings
+    from app.core.database import SessionLocal
+    from app.models.audit import AuditLogModel
+    from app.models.batch import BatchModel, BatchStage, BatchStatus, DuckBreed
+    from app.models.device import DeviceModel
+    from app.models.session import CandlingSessionModel, CandlingStage
+    from datetime import datetime, timedelta, timezone
+
+    admin_login = client.post("/api/v1/auth/login", json={"email": "admin@ovalens.fu.edu.ph", "password": "Admin@123"})
+    assert admin_login.status_code == 200
+    admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+    edge_headers = {"X-API-Key": settings.API_KEY}
+
+    tag = uuid4().hex[:8].upper()
+    clean_dev_id = f"EDGE-CLEAN-{tag}"
+    busy_dev_id = f"EDGE-BUSY-{tag}"
+    batch_id = f"BATCH-DEV-{tag}"
+    session_id = str(uuid4())
+    now = datetime.now(timezone.utc)
+
+    try:
+        # Register clean & busy devices
+        for did, name in [(clean_dev_id, "Original Clean Station"), (busy_dev_id, "Busy Station")]:
+            res = client.post("/api/v1/devices/register", headers=edge_headers, json={
+                "device_id": did,
+                "device_name": name,
+                "hardware_platform": "Jetson",
+                "model_version": "yolov8n",
+            })
+            assert res.status_code == 200
+
+        # Admin renames clean device; calibration_sync remains unchanged
+        patch_res = client.patch(
+            f"/api/v1/devices/{clean_dev_id}",
+            headers=admin_headers,
+            json={"device_name": "Renamed Sorter A", "stage_for_edge": False},
+        )
+        assert patch_res.status_code == 200
+        assert patch_res.json()["device_name"] == "Renamed Sorter A"
+
+        # Edge re-registers with its local default name -> server keeps custom DB name
+        rereg = client.post("/api/v1/devices/register", headers=edge_headers, json={
+            "device_id": clean_dev_id,
+            "device_name": "Should Not Overwrite",
+            "hardware_platform": "Jetson",
+            "model_version": "yolov8n",
+        })
+        assert rereg.status_code == 200
+        assert rereg.json()["device_name"] == "Renamed Sorter A"
+
+        # Attach a batch + session to busy_dev_id -> delete must return 409
+        with SessionLocal() as db:
+            db.add(BatchModel(
+                batch_id=batch_id,
+                batch_code=batch_id,
+                breed=DuckBreed.ITIM,
+                incubator_id="INC-DEV",
+                initial_egg_count=20,
+                set_date=now - timedelta(days=10),
+                target_hatch_date=now + timedelta(days=18),
+                current_stage=BatchStage.DAY_10,
+                status=BatchStatus.CANDLING_DUE,
+            ))
+            db.commit()
+            db.add(CandlingSessionModel(
+                session_id=session_id,
+                batch_id=batch_id,
+                device_id=busy_dev_id,
+                stage=CandlingStage.DAY_10,
+                operator_name="Test Op",
+                started_at=now - timedelta(minutes=10),
+            ))
+            db.commit()
+
+        assert client.delete(f"/api/v1/devices/{busy_dev_id}", headers=admin_headers).status_code == 409
+        assert client.delete(f"/api/v1/devices/{clean_dev_id}", headers=admin_headers).status_code == 204
+    finally:
+        with SessionLocal() as db:
+            db.query(AuditLogModel).filter(AuditLogModel.entity_id.in_([clean_dev_id, busy_dev_id])).delete(synchronize_session=False)
+            db.query(CandlingSessionModel).filter(CandlingSessionModel.session_id == session_id).delete(synchronize_session=False)
+            db.query(BatchModel).filter(BatchModel.batch_id == batch_id).delete(synchronize_session=False)
+            db.query(DeviceModel).filter(DeviceModel.device_id.in_([clean_dev_id, busy_dev_id])).delete(synchronize_session=False)
+            db.commit()
+
+
+def test_batch_inventory_recheck_settings_thresholds_and_adapt_notifications():
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+    from app.core.config import settings
+    from app.core.database import SessionLocal
+    from app.models.audit import AuditLogModel
+    from app.models.batch import BatchModel, BatchStage, BatchStatus, DuckBreed
+    from app.models.device import DeviceModel
+    from app.models.notification import OperationalAlertModel
+    from app.models.scan import EggScanModel, FertilityClass, RoutingAction
+    from app.models.session import CandlingSessionModel, CandlingStage
+
+    admin_login = client.post("/api/v1/auth/login", json={"email": "admin@ovalens.fu.edu.ph", "password": "Admin@123"})
+    assert admin_login.status_code == 200
+    admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+    edge_headers = {"X-API-Key": settings.API_KEY}
+
+    orig_settings = client.get("/api/v1/settings", headers=admin_headers).json()
+    tag = uuid4().hex[:8].upper()
+    batch_id = f"BATCH-INV-{tag}"
+    overdue_batch_id = f"BATCH-DUE-{tag}"
+    device_id = f"EDGE-INV-{tag}"
+    session_id = uuid4()
+    scan_ids = [uuid4(), uuid4(), uuid4()]
+    created_alert_id = None
+    now = datetime.now(timezone.utc)
+
+    try:
+        # 1. Verify settings alert thresholds round-trip
+        upd = client.put("/api/v1/settings", headers=admin_headers, json={
+            "device_offline_timeout_seconds": 120,
+            "low_fertility_alert_threshold": 65.0,
+            "high_review_rate_alert_threshold": 25.0,
+            "overdue_grace_days": 1,
+        })
+        assert upd.status_code == 200
+        body = upd.json()
+        assert body["device_offline_timeout_seconds"] == 120
+        assert body["low_fertility_alert_threshold"] == 65.0
+        assert body["high_review_rate_alert_threshold"] == 25.0
+        assert body["overdue_grace_days"] == 1
+
+        # 2. Seed batch inventory + an overdue batch for ACCOUNTABILITY + unclosed shift > 4h
+        with SessionLocal() as db:
+            db.add(DeviceModel(device_id=device_id, device_name="Inventory Test Station"))
+            db.add(BatchModel(
+                batch_id=batch_id,
+                batch_code=batch_id,
+                breed=DuckBreed.KHAKI,
+                incubator_id="INC-INV-1",
+                initial_egg_count=100,
+                set_date=now - timedelta(days=11),
+                target_hatch_date=now + timedelta(days=17),
+                current_stage=BatchStage.DAY_10,
+                status=BatchStatus.CANDLING_DUE,
+            ))
+            db.add(BatchModel(
+                batch_id=overdue_batch_id,
+                batch_code=overdue_batch_id,
+                breed=DuckBreed.ITIM,
+                incubator_id="INC-INV-2",
+                initial_egg_count=50,
+                set_date=now - timedelta(days=13),
+                target_hatch_date=now + timedelta(days=15),
+                current_stage=BatchStage.SETTING,
+                status=BatchStatus.CANDLING_DUE,
+            ))
+            db.commit()
+            db.add(CandlingSessionModel(
+                session_id=session_id,
+                batch_id=batch_id,
+                device_id=device_id,
+                stage=CandlingStage.DAY_10,
+                operator_name="Late Shift Op",
+                started_at=now - timedelta(hours=5),
+                ended_at=None,
+                total_scanned=3,
+                fertile_count=1,
+                infertile_count=2,
+                manual_review_count=1,
+            ))
+            db.commit()
+            db.add_all([
+                EggScanModel(
+                    scan_id=scan_ids[0], session_id=session_id, batch_id=batch_id,
+                    sequence_number=1, final_class=FertilityClass.FERTILE,
+                    confidence=0.95, inference_ms=14, routing_action=RoutingAction.ACCEPT,
+                    image_url="/uploads/s1.jpg", detections=[], scanned_at=now,
+                ),
+                EggScanModel(
+                    scan_id=scan_ids[1], session_id=session_id, batch_id=batch_id,
+                    sequence_number=2, final_class=FertilityClass.INFERTILE,
+                    confidence=0.92, inference_ms=15, routing_action=RoutingAction.REJECT,
+                    thumbnail_url="/uploads/s2_thumb.jpg", is_overridden=True, detections=[], scanned_at=now,
+                ),
+                EggScanModel(
+                    scan_id=scan_ids[2], session_id=session_id, batch_id=batch_id,
+                    sequence_number=3, final_class=FertilityClass.INFERTILE,
+                    confidence=0.71, inference_ms=16, routing_action=RoutingAction.MANUAL_REVIEW,
+                    detections=[], scanned_at=now,
+                ),
+            ])
+            db.commit()
+
+        # 3. Verify Inventory Reconciliation metrics
+        inv = client.get(f"/api/v1/batches/{batch_id}/inventory", headers=admin_headers)
+        assert inv.status_code == 200
+        inv_json = inv.json()
+        assert inv_json["total_scanned"] == 3
+        assert inv_json["fertile_retained_count"] == 1
+        assert inv_json["penoy_salvaged_count"] == 2
+        assert inv_json["manual_review_count"] == 1
+        assert inv_json["overridden_count"] == 1
+        assert inv_json["photos_recorded_count"] == 2
+        assert inv_json["proof_coverage_pct"] == pytest.approx(66.7, abs=0.1)
+        assert inv_json["unscanned_or_variance"] == 97
+
+        # 4. Verify Batch Recheck flag & resolution
+        req_recheck = client.post(
+            f"/api/v1/batches/{batch_id}/recheck",
+            headers=admin_headers,
+            json={"action": "REQUEST", "reason": "Verify borderline candling tray"},
+        )
+        assert req_recheck.status_code == 200
+        assert req_recheck.json()["recheck_requested"] is True
+        assert req_recheck.json()["recheck_reason"] == "Verify borderline candling tray"
+
+        # 5. Create & inspect Adapt notification + verify expanded categories
+        adapt_post = client.post("/api/v1/notifications/adapt", headers=edge_headers, json={
+            "title": "Adapt chamber fan speed drift",
+            "message": "Intake airflow below baseline during candling run.",
+            "severity": "warning",
+            "source": "ADAPT",
+            "entity_id": batch_id,
+            "href": "/devices",
+        })
+        assert adapt_post.status_code == 201
+        created_alert_id = adapt_post.json()["alert_id"]
+        adapt_list = client.get("/api/v1/notifications/adapt", headers=admin_headers)
+        assert adapt_list.status_code == 200
+        assert any(created_alert_id in a["notification_id"] for a in adapt_list.json()["items"])
+
+        feed = client.get("/api/v1/notifications", headers=admin_headers)
+        assert feed.status_code == 200
+        categories = {item["category"] for item in feed.json()["items"]}
+        assert {"DEFECT", "ACCOUNTABILITY", "ADAPT", "REVIEW"}.issubset(categories)
+
+        # Resolve Adapt & Recheck
+        assert client.post(f"/api/v1/notifications/adapt/{created_alert_id}/resolve", headers=admin_headers).status_code == 200
+        res_recheck = client.post(f"/api/v1/batches/{batch_id}/recheck", headers=admin_headers, json={"action": "RESOLVE"})
+        assert res_recheck.status_code == 200
+        assert res_recheck.json()["recheck_requested"] is False
+    finally:
+        client.put("/api/v1/settings", headers=admin_headers, json={
+            "device_offline_timeout_seconds": orig_settings.get("device_offline_timeout_seconds", 90),
+            "low_fertility_alert_threshold": orig_settings.get("low_fertility_alert_threshold", 60.0),
+            "high_review_rate_alert_threshold": orig_settings.get("high_review_rate_alert_threshold", 20.0),
+            "overdue_grace_days": orig_settings.get("overdue_grace_days", 1),
+        })
+        with SessionLocal() as db:
+            db.query(AuditLogModel).filter(AuditLogModel.entity_id.in_([batch_id, overdue_batch_id])).delete(synchronize_session=False)
+            if created_alert_id:
+                db.query(OperationalAlertModel).filter(OperationalAlertModel.alert_id == created_alert_id).delete(synchronize_session=False)
+            db.query(EggScanModel).filter(EggScanModel.scan_id.in_(scan_ids)).delete(synchronize_session=False)
+            db.query(CandlingSessionModel).filter(CandlingSessionModel.session_id == session_id).delete(synchronize_session=False)
+            db.query(BatchModel).filter(BatchModel.batch_id.in_([batch_id, overdue_batch_id])).delete(synchronize_session=False)
+            db.query(DeviceModel).filter(DeviceModel.device_id == device_id).delete(synchronize_session=False)
+            db.commit()

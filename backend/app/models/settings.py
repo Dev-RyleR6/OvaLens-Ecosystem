@@ -23,6 +23,12 @@ class HatcherySettingsModel(Base):
     confidence_threshold = Column(Numeric(4, 3), nullable=False, default=0.850)
     conveyor_speed_cm_s = Column(Numeric(5, 2), nullable=False, default=10.00)
     conveyor_distance_cm = Column(Numeric(5, 2), nullable=False, default=25.00)
+
+    # Status & Operational Alert Thresholds
+    device_offline_timeout_seconds = Column(Integer, nullable=False, default=90)
+    low_fertility_alert_threshold = Column(Numeric(5, 2), nullable=False, default=60.00)
+    high_review_rate_alert_threshold = Column(Numeric(5, 2), nullable=False, default=20.00)
+    overdue_grace_days = Column(Integer, nullable=False, default=1)
     
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
@@ -35,4 +41,8 @@ class HatcherySettingsModel(Base):
         ),
         CheckConstraint("confidence_threshold >= 0 AND confidence_threshold <= 1", name="ck_settings_conf_range"),
         CheckConstraint("conveyor_speed_cm_s > 0 AND conveyor_distance_cm > 0", name="ck_settings_conveyor_positive"),
+        CheckConstraint("device_offline_timeout_seconds >= 15 AND device_offline_timeout_seconds <= 3600", name="ck_settings_offline_timeout_range"),
+        CheckConstraint("low_fertility_alert_threshold >= 0 AND low_fertility_alert_threshold <= 100", name="ck_settings_low_fertility_range"),
+        CheckConstraint("high_review_rate_alert_threshold >= 1 AND high_review_rate_alert_threshold <= 100", name="ck_settings_high_review_range"),
+        CheckConstraint("overdue_grace_days >= 0 AND overdue_grace_days <= 14", name="ck_settings_grace_days_range"),
     )

@@ -7,6 +7,7 @@ import requests
 from app.core.database import get_db
 from app.models.audit import AuditLogModel
 from app.models.device import DeviceModel, DeviceStatus
+from app.models.session import CandlingSessionModel
 from app.schemas.device import (
     DeviceRegister,
     DeviceHeartbeat,
@@ -14,7 +15,7 @@ from app.schemas.device import (
     DeviceCalibrationUpdate,
     CalibrationDecisionPayload,
 )
-from app.api.deps import verify_api_key, get_current_user, require_manager_or_admin
+from app.api.deps import verify_api_key, get_current_user, require_admin, require_manager_or_admin
 
 router = APIRouter(prefix="/devices", tags=["Edge Devices"])
 
@@ -147,7 +148,8 @@ def register_device(
         )
         db.add(device)
     else:
-        device.device_name = payload.device_name
+        if payload.device_name and (not device.device_name or device.device_name == device.device_id):
+            device.device_name = payload.device_name
         device.hardware_platform = payload.hardware_platform
         device.model_version = payload.model_version
         if payload.ip_address:
@@ -166,7 +168,7 @@ def register_device(
     return device
 
 
-@router.patch("/{device_id}", response_model=DeviceResponse, summary="Save device calibration record")
+@router.patch("/{device_id}", response_model=DeviceResponse, summary="Save device name or calibration record")
 def update_device_calibration(
     device_id: str,
     payload: DeviceCalibrationUpdate,
@@ -177,6 +179,21 @@ def update_device_calibration(
     device = db.query(DeviceModel).filter(DeviceModel.device_id == device_id).with_for_update().first()
     if not device:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found.")
+    client_ip = request.client.host if request.client else None
+    renamed = False
+    if payload.device_name is not None and payload.device_name != device.device_name:
+        old_name = device.device_name
+        device.device_name = payload.device_name
+        renamed = True
+        db.add(AuditLogModel(
+            user_id=current_user.user_id,
+            action="DEVICE_UPDATED",
+            entity_type="DEVICE",
+            entity_id=device_id,
+            details={"old_name": old_name, "new_name": payload.device_name, "updated_by": current_user.email},
+            ip_address=client_ip,
+        ))
+
     if payload.conveyor_speed_cm_s is not None:
         device.conveyor_speed_cm_s = payload.conveyor_speed_cm_s
     if payload.conveyor_dist_cm is not None:
@@ -184,7 +201,22 @@ def update_device_calibration(
     if payload.servo_pulse_ms is not None:
         device.servo_pulse_ms = payload.servo_pulse_ms
 
-    if payload.stage_for_edge:
+    has_calibration_fields = any(
+        val is not None
+        for val in (
+            payload.conveyor_speed_cm_s,
+            payload.conveyor_dist_cm,
+            payload.servo_pulse_ms,
+            payload.edge_calibration,
+        )
+    )
+    if not renamed and payload.device_name is None and not has_calibration_fields:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Provide a device name or at least one calibration parameter to update.",
+        )
+
+    if payload.stage_for_edge and has_calibration_fields:
         existing_sync = dict(device.calibration_sync or {})
         next_revision = int(existing_sync.get("revision") or 0) + 1
         requested: Dict[str, Any] = {}
@@ -196,11 +228,6 @@ def update_device_calibration(
             requested["servo_pulse_ms"] = int(payload.servo_pulse_ms)
         if payload.edge_calibration is not None:
             requested.update(payload.edge_calibration.model_dump(exclude_none=True))
-        if not requested:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="Provide at least one calibration parameter to stage.",
-            )
 
         device.calibration_sync = {
             "revision": next_revision,
@@ -213,7 +240,6 @@ def update_device_calibration(
             "response_reason": None,
             "applied_calibration": None,
         }
-        client_ip = request.client.host if request.client else None
         db.add(AuditLogModel(
             user_id=current_user.user_id,
             action="DEVICE_CALIBRATION_STAGED",
@@ -227,6 +253,41 @@ def update_device_calibration(
     db.refresh(device)
     # Staging updates the backend record; physical execution still requires local Edge approval.
     return device
+
+
+@router.delete("/{device_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete an unused edge sorter device")
+def delete_device(
+    device_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user = Depends(require_admin),
+):
+    device = db.query(DeviceModel).filter(DeviceModel.device_id == device_id).first()
+    if not device:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Device '{device_id}' not found.")
+    has_sessions = (
+        db.query(CandlingSessionModel.session_id)
+        .filter(CandlingSessionModel.device_id == device_id)
+        .first()
+        is not None
+    )
+    if has_sessions:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot delete device '{device_id}' because recorded candling sessions reference it.",
+        )
+    client_ip = request.client.host if request.client else None
+    db.delete(device)
+    db.add(AuditLogModel(
+        user_id=current_user.user_id,
+        action="DEVICE_DELETED",
+        entity_type="DEVICE",
+        entity_id=device_id,
+        details={"device_name": device.device_name, "deleted_by": current_user.email, "severity": "WARNING"},
+        ip_address=client_ip,
+    ))
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/{device_id}/calibration-decision", response_model=DeviceResponse, summary="Record Edge operator accept/decline decision for staged calibration")

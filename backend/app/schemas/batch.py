@@ -72,6 +72,10 @@ class BatchResponse(BaseModel):
     hatched_count: int
     unhatched_count: int
     notes: Optional[str]
+    recheck_requested: bool = False
+    recheck_reason: Optional[str] = None
+    recheck_requested_by: Optional[str] = None
+    recheck_requested_at: Optional[datetime] = None
     created_by: Optional[UUID]
     created_at: datetime
     updated_at: datetime
@@ -103,6 +107,10 @@ class BatchSummaryResponse(BaseModel):
     elapsed_days: int = 0
     milestone_alert: Optional[str] = None
     candling_status: Literal["NOT_CANDLED", "PARTIAL", "COMPLETED"] = "NOT_CANDLED"
+    recheck_requested: bool = False
+    recheck_reason: Optional[str] = None
+    recheck_requested_by: Optional[str] = None
+    recheck_requested_at: Optional[datetime] = None
 
 
 class FinalizeHatchPayload(BaseModel):
@@ -200,3 +208,37 @@ class BatchForecastResponse(BaseModel):
     anomaly_status: str  # OPTIMAL | WARNING | CRITICAL
     confidence_level: str  # HIGH | MEDIUM | LOW
     advisory_notes: List[str]
+
+
+class BatchRecheckPayload(BaseModel):
+    action: Literal["REQUEST", "RESOLVE"] = "REQUEST"
+    reason: Optional[str] = Field(None, max_length=500)
+
+
+class BatchInventoryResponse(BaseModel):
+    batch_id: str
+    batch_code: str
+    breed: DuckBreed
+    incubator_id: str
+    current_stage: BatchStage
+    status: BatchStatus
+    initial_egg_count: int
+    total_scanned: int
+    fertile_count: int
+    infertile_count: int
+    manual_review_count: int
+    overridden_count: int
+    photos_recorded_count: int
+    proof_coverage_pct: float
+    unscanned_or_variance: int
+    repeat_scan_excess: int
+    penoy_salvaged_count: int
+    fertile_retained_count: int
+    hatched_count: int
+    unhatched_count: int
+    hatch_unaccounted_variance: int
+    session_count: int
+    recheck_requested: bool = False
+    recheck_reason: Optional[str] = None
+    recheck_requested_by: Optional[str] = None
+    recheck_requested_at: Optional[datetime] = None

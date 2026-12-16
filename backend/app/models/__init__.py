@@ -5,7 +5,7 @@ from app.models.session import CandlingSessionModel, CandlingStage
 from app.models.scan import EggScanModel, FertilityClass, RoutingAction
 from app.models.audit import AuditLogModel
 from app.models.settings import HatcherySettingsModel
-from app.models.notification import NotificationReadModel
+from app.models.notification import NotificationReadModel, OperationalAlertModel
 
 __all__ = [
     "UserModel", "UserRole",
@@ -16,4 +16,5 @@ __all__ = [
     "AuditLogModel",
     "HatcherySettingsModel",
     "NotificationReadModel",
+    "OperationalAlertModel",
 ]

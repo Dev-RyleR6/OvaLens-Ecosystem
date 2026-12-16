@@ -1,6 +1,6 @@
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Integer, DateTime, Enum, Text, ForeignKey, CheckConstraint
+from sqlalchemy import Boolean, Column, String, Integer, DateTime, Enum, Text, ForeignKey, CheckConstraint
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import relationship
 from app.core.database import Base
@@ -41,6 +41,10 @@ class BatchModel(Base):
     hatched_count = Column(Integer, nullable=False, default=0)
     unhatched_count = Column(Integer, nullable=False, default=0)
     notes = Column(Text, nullable=True)
+    recheck_requested = Column(Boolean, nullable=False, default=False)
+    recheck_reason = Column(Text, nullable=True)
+    recheck_requested_by = Column(String(128), nullable=True)
+    recheck_requested_at = Column(DateTime(timezone=True), nullable=True)
     created_by = Column(PGUUID(as_uuid=True), ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))

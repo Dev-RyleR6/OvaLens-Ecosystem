@@ -16,7 +16,7 @@ from app.services.scan_metrics import scan_totals, review_condition
 from app.core.session_metrics import session_metrics, total_scan_duration_seconds
 from app.schemas.batch import (
     BatchCreate, BatchUpdate, BatchSummaryResponse,
-    BatchAnalyticsResponse, SessionSummaryItem, MilestoneCheckResponse, FinalizeHatchPayload
+    BatchAnalyticsResponse, BatchInventoryResponse, SessionSummaryItem, MilestoneCheckResponse, FinalizeHatchPayload
 )
 from app.core.exceptions import DuplicateEntityException, EntityNotFoundException, InvalidBatchStateTransitionException
 
@@ -194,6 +194,10 @@ class BatchService:
                     elapsed_days=elapsed,
                     milestone_alert=alert,
                     candling_status=BatchService.candling_status(batch.current_stage, total_scanned),
+                    recheck_requested=bool(batch.recheck_requested),
+                    recheck_reason=batch.recheck_reason,
+                    recheck_requested_by=batch.recheck_requested_by,
+                    recheck_requested_at=batch.recheck_requested_at,
                 )
             )
         return summaries
@@ -354,6 +358,10 @@ class BatchService:
             elapsed_days=elapsed,
             milestone_alert=alert,
             candling_status=BatchService.candling_status(batch.current_stage, total_scanned),
+            recheck_requested=bool(batch.recheck_requested),
+            recheck_reason=batch.recheck_reason,
+            recheck_requested_by=batch.recheck_requested_by,
+            recheck_requested_at=batch.recheck_requested_at,
         )
 
     @staticmethod
@@ -430,3 +438,108 @@ class BatchService:
             total_scan_duration_seconds=scan_duration,
             sessions=session_items
         )
+
+    @staticmethod
+    def get_batch_inventory(db: Session, batch_id: str) -> BatchInventoryResponse:
+        batch = BatchService.get_batch(db, batch_id)
+        totals = scan_totals(db, batch_id=batch_id)
+        total_scanned = int(totals.scanned or 0)
+        fertile = int(totals.fertile or 0)
+        infertile = int(totals.infertile or 0)
+        manual_review = int(totals.manual_review or 0)
+
+        overridden_count = int(
+            db.query(func.count(EggScanModel.scan_id))
+            .filter(EggScanModel.batch_id == batch_id, EggScanModel.is_overridden == True)  # noqa: E712
+            .scalar()
+            or 0
+        )
+        photos_count = int(
+            db.query(func.count(EggScanModel.scan_id))
+            .filter(
+                EggScanModel.batch_id == batch_id,
+                or_(EggScanModel.image_url.isnot(None), EggScanModel.thumbnail_url.isnot(None)),
+            )
+            .scalar()
+            or 0
+        )
+        session_count = int(
+            db.query(func.count(CandlingSessionModel.session_id))
+            .filter(CandlingSessionModel.batch_id == batch_id)
+            .scalar()
+            or 0
+        )
+
+        unscanned_or_variance = max(0, batch.initial_egg_count - total_scanned)
+        repeat_scan_excess = max(0, total_scanned - batch.initial_egg_count)
+        proof_coverage_pct = round((photos_count / total_scanned) * 100.0, 1) if total_scanned > 0 else 0.0
+        hatch_unaccounted_variance = (
+            max(0, fertile - (batch.hatched_count + batch.unhatched_count))
+            if batch.current_stage in (BatchStage.HATCHED, BatchStage.COMPLETED)
+            else 0
+        )
+
+        return BatchInventoryResponse(
+            batch_id=batch.batch_id,
+            batch_code=batch.batch_code,
+            breed=batch.breed,
+            incubator_id=batch.incubator_id,
+            current_stage=batch.current_stage,
+            status=batch.status,
+            initial_egg_count=batch.initial_egg_count,
+            total_scanned=total_scanned,
+            fertile_count=fertile,
+            infertile_count=infertile,
+            manual_review_count=manual_review,
+            overridden_count=overridden_count,
+            photos_recorded_count=photos_count,
+            proof_coverage_pct=proof_coverage_pct,
+            unscanned_or_variance=unscanned_or_variance,
+            repeat_scan_excess=repeat_scan_excess,
+            penoy_salvaged_count=infertile,
+            fertile_retained_count=fertile,
+            hatched_count=batch.hatched_count,
+            unhatched_count=batch.unhatched_count,
+            hatch_unaccounted_variance=hatch_unaccounted_variance,
+            session_count=session_count,
+            recheck_requested=bool(batch.recheck_requested),
+            recheck_reason=batch.recheck_reason,
+            recheck_requested_by=batch.recheck_requested_by,
+            recheck_requested_at=batch.recheck_requested_at,
+        )
+
+    @staticmethod
+    def set_batch_recheck(
+        db: Session,
+        batch_id: str,
+        action: str,
+        reason: Optional[str],
+        actor_email: str,
+        actor_id: Optional[UUID],
+    ) -> BatchModel:
+        batch = BatchService.get_batch(db, batch_id)
+        now = datetime.now(timezone.utc)
+        clean_reason = reason.strip() if reason and reason.strip() else None
+        if action == "REQUEST":
+            batch.recheck_requested = True
+            batch.recheck_reason = clean_reason or "Operator/manager requested classification double-check"
+            batch.recheck_requested_by = actor_email
+            batch.recheck_requested_at = now
+            audit_action = "BATCH_RECHECK_REQUESTED"
+        else:
+            batch.recheck_requested = False
+            batch.recheck_reason = clean_reason
+            audit_action = "BATCH_RECHECK_RESOLVED"
+
+        db.add(
+            AuditLogModel(
+                user_id=actor_id,
+                action=audit_action,
+                entity_type="BATCH",
+                entity_id=batch_id,
+                details={"action": action, "reason": batch.recheck_reason, "actor": actor_email},
+            )
+        )
+        db.commit()
+        db.refresh(batch)
+        return batch

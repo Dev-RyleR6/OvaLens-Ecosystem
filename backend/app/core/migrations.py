@@ -110,6 +110,36 @@ def run_migrations(engine: Engine) -> None:
             _add_constraint_if_missing(conn, "hatchery_settings", "ck_settings_conf_range", "CHECK (confidence_threshold >= 0 AND confidence_threshold <= 1)")
             _add_constraint_if_missing(conn, "hatchery_settings", "ck_settings_conveyor_positive", "CHECK (conveyor_speed_cm_s > 0 AND conveyor_distance_cm > 0)")
 
+            conn.execute(text(
+                "ALTER TABLE hatchery_settings ADD COLUMN IF NOT EXISTS device_offline_timeout_seconds INTEGER DEFAULT 90 NOT NULL;"
+            ))
+            conn.execute(text(
+                "ALTER TABLE hatchery_settings ADD COLUMN IF NOT EXISTS low_fertility_alert_threshold NUMERIC(5, 2) DEFAULT 60.00 NOT NULL;"
+            ))
+            conn.execute(text(
+                "ALTER TABLE hatchery_settings ADD COLUMN IF NOT EXISTS high_review_rate_alert_threshold NUMERIC(5, 2) DEFAULT 20.00 NOT NULL;"
+            ))
+            conn.execute(text(
+                "ALTER TABLE hatchery_settings ADD COLUMN IF NOT EXISTS overdue_grace_days INTEGER DEFAULT 1 NOT NULL;"
+            ))
+            _add_constraint_if_missing(conn, "hatchery_settings", "ck_settings_offline_timeout_range", "CHECK (device_offline_timeout_seconds >= 15 AND device_offline_timeout_seconds <= 3600)")
+            _add_constraint_if_missing(conn, "hatchery_settings", "ck_settings_low_fertility_range", "CHECK (low_fertility_alert_threshold >= 0 AND low_fertility_alert_threshold <= 100)")
+            _add_constraint_if_missing(conn, "hatchery_settings", "ck_settings_high_review_range", "CHECK (high_review_rate_alert_threshold >= 1 AND high_review_rate_alert_threshold <= 100)")
+            _add_constraint_if_missing(conn, "hatchery_settings", "ck_settings_grace_days_range", "CHECK (overdue_grace_days >= 0 AND overdue_grace_days <= 14)")
+
+            conn.execute(text(
+                "ALTER TABLE batches ADD COLUMN IF NOT EXISTS recheck_requested BOOLEAN DEFAULT FALSE NOT NULL;"
+            ))
+            conn.execute(text(
+                "ALTER TABLE batches ADD COLUMN IF NOT EXISTS recheck_reason TEXT;"
+            ))
+            conn.execute(text(
+                "ALTER TABLE batches ADD COLUMN IF NOT EXISTS recheck_requested_by VARCHAR(128);"
+            ))
+            conn.execute(text(
+                "ALTER TABLE batches ADD COLUMN IF NOT EXISTS recheck_requested_at TIMESTAMP WITH TIME ZONE;"
+            ))
+
             _add_constraint_if_missing(conn, "batches", "ck_batches_initial_positive", "CHECK (initial_egg_count > 0)")
             _add_constraint_if_missing(conn, "batches", "ck_batches_hatch_nonnegative", "CHECK (hatched_count >= 0 AND unhatched_count >= 0)")
             _add_constraint_if_missing(conn, "batches", "ck_batches_hatch_sum_bound", "CHECK (hatched_count + unhatched_count <= initial_egg_count)")

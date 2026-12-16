@@ -83,3 +83,41 @@ def require_manager_or_admin(current_user: UserModel = Depends(get_current_user)
     if current_user.role not in (UserRole.ADMIN, UserRole.MANAGER):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Requires Manager or Administrator privileges.")
     return current_user
+
+
+def verify_user_or_api_key(
+    db: Session = Depends(get_db),
+    api_key: Optional[str] = Security(api_key_header),
+    token: Optional[str] = Depends(oauth2_scheme),
+) -> Optional[UserModel]:
+    """Allows either a valid X-API-Key (Edge/Adapt) or an authenticated dashboard JWT user."""
+    if api_key and api_key == settings.API_KEY:
+        return None
+    if token:
+        return get_current_user(db=db, token=token)
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Provide a valid X-API-Key or Bearer token.",
+    )
+
+
+def require_manager_admin_or_api_key(
+    db: Session = Depends(get_db),
+    api_key: Optional[str] = Security(api_key_header),
+    token: Optional[str] = Depends(oauth2_scheme),
+) -> Optional[UserModel]:
+    """Allows either a valid X-API-Key (Edge/Adapt) or a Manager/Admin JWT user."""
+    if api_key and api_key == settings.API_KEY:
+        return None
+    if token:
+        user = get_current_user(db=db, token=token)
+        if user.role not in (UserRole.ADMIN, UserRole.MANAGER):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Requires Manager or Administrator privileges.",
+            )
+        return user
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Provide a valid X-API-Key or Manager/Administrator Bearer token.",
+    )

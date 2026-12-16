@@ -17,6 +17,10 @@ class HatcherySettingsResponse(BaseModel):
     confidence_threshold: float
     conveyor_speed_cm_s: float
     conveyor_distance_cm: float
+    device_offline_timeout_seconds: int = 90
+    low_fertility_alert_threshold: float = 60.0
+    high_review_rate_alert_threshold: float = 20.0
+    overdue_grace_days: int = 1
     updated_at: datetime
 
 
@@ -30,3 +34,7 @@ class HatcherySettingsUpdate(BaseModel):
     confidence_threshold: Optional[float] = Field(None, ge=0.1, le=1.0)
     conveyor_speed_cm_s: Optional[float] = Field(None, ge=1.0, le=100.0)
     conveyor_distance_cm: Optional[float] = Field(None, ge=1.0, le=200.0)
+    device_offline_timeout_seconds: Optional[int] = Field(None, ge=15, le=3600)
+    low_fertility_alert_threshold: Optional[float] = Field(None, ge=0.0, le=100.0)
+    high_review_rate_alert_threshold: Optional[float] = Field(None, ge=1.0, le=100.0)
+    overdue_grace_days: Optional[int] = Field(None, ge=0, le=14)

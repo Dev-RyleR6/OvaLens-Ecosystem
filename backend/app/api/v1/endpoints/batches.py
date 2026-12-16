@@ -9,7 +9,8 @@ from app.models.user import UserModel
 from app.models.audit import AuditLogModel
 from app.schemas.batch import (
     BatchCreate, BatchUpdate, BatchResponse, BatchSummaryResponse, AdvanceStagePayload,
-    BatchAnalyticsResponse, FinalizeHatchPayload, MilestoneCheckResponse, BatchForecastResponse, EdgeBatchRegister
+    BatchAnalyticsResponse, BatchInventoryResponse, BatchRecheckPayload, FinalizeHatchPayload,
+    MilestoneCheckResponse, BatchForecastResponse, EdgeBatchRegister
 )
 from app.services.batch_service import BatchService
 from app.services.forecast_service import ForecastService
@@ -161,6 +162,28 @@ def finalize_hatch(
 @router.get("/{batch_id}/summary", response_model=BatchSummaryResponse, summary="Get comprehensive batch metrics summary")
 def get_batch_summary(batch_id: str, db: Session = Depends(get_db)):
     return BatchService.get_batch_summary(db, batch_id)
+
+
+@router.get("/{batch_id}/inventory", response_model=BatchInventoryResponse, summary="Get egg & Penoy inventory reconciliation and proof metrics")
+def get_batch_inventory(batch_id: str, db: Session = Depends(get_db)):
+    return BatchService.get_batch_inventory(db, batch_id)
+
+
+@router.post("/{batch_id}/recheck", response_model=BatchResponse, summary="Request or resolve a batch classification retry / double-check")
+def recheck_batch(
+    batch_id: str,
+    payload: BatchRecheckPayload,
+    db: Session = Depends(get_db),
+    current_user: UserModel = Depends(require_manager_or_admin),
+):
+    return BatchService.set_batch_recheck(
+        db,
+        batch_id=batch_id,
+        action=payload.action,
+        reason=payload.reason,
+        actor_email=current_user.email,
+        actor_id=current_user.user_id,
+    )
 
 
 @router.delete("/{batch_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete or archive an incubation batch")

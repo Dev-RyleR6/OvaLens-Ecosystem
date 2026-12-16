@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Optional, Dict, Any, Literal
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator
 from app.models.device import DeviceStatus
 
 
@@ -47,11 +47,22 @@ class EdgeCalibrationPatch(BaseModel):
 class DeviceCalibrationUpdate(BaseModel):
     model_config = ConfigDict(from_attributes=True, extra="forbid")
 
+    device_name: Optional[str] = Field(None, min_length=1, max_length=128)
     conveyor_speed_cm_s: Optional[float] = Field(None, gt=0, le=100, allow_inf_nan=False)
     conveyor_dist_cm: Optional[float] = Field(None, gt=0, le=999, allow_inf_nan=False)
     servo_pulse_ms: Optional[int] = Field(None, ge=1, le=60000)
     edge_calibration: Optional[EdgeCalibrationPatch] = None
     stage_for_edge: bool = True
+
+    @field_validator("device_name", mode="before")
+    @classmethod
+    def strip_device_name(cls, value):
+        if not isinstance(value, str):
+            return value
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Device name cannot be blank.")
+        return cleaned
 
 
 class CalibrationDecisionPayload(BaseModel):
