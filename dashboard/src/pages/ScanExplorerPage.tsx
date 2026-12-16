@@ -504,6 +504,9 @@ export function ScanExplorerPage() {
                         <span className="min-w-0">
                           <span className="block text-base font-semibold tabular-nums [overflow-wrap:anywhere]">{label}</span>
                           <span className="block text-xs text-slate-600 [overflow-wrap:anywhere]">{scan.batch_id || 'Batch unavailable'}</span>
+                          {scannedAt && (
+                            <span className="block text-xs text-slate-500 mt-0.5 tabular-nums">{scannedAt}</span>
+                          )}
                         </span>
                         <span className="scan-card-inspect" aria-hidden="true">Inspect <ChevronRight aria-hidden="true" className="h-4 w-4" /></span>
                       </span>
