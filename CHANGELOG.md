@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Testing**: [TASK-NEW-BB-SUITE-01] add unified black-box verification runner and minimal HTML scorecard (2026-12-17)
+
 ### Fixed
 - **Edge**: restore unified ESP32 station and capture flow (2026-11-19)
 - **Edge**: [TASK-NEW-EDGE-HARDWAREONLY-01] remove operator simulation and fabricated predictions (2026-11-13)
