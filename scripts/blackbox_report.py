@@ -20,7 +20,7 @@ class BlackBoxCaseResult:
     scenario: str
     expected: str
     actual: str
-    status: str  # "PASS", "FAIL", "MANUAL", "SKIPPED"
+    status: str  # "PASS", "FAIL", "MANUAL", "SKIPPED", "READY", "RUNNING"
     duration_ms: float = 0.0
     evidence: List[str] = field(default_factory=list)
     image_data_uri: Optional[str] = None
@@ -317,7 +317,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
 
     .case-row {
       display: grid;
-      grid-template-columns: 70px 175px 1fr 78px 110px 24px;
+      grid-template-columns: 70px 175px 1fr 78px 110px auto 24px;
       gap: 12px;
       align-items: center;
       padding: 11px 14px;
@@ -328,7 +328,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
 
     @media (max-width: 780px) {
       .case-row {
-        grid-template-columns: 64px 1fr 96px 20px;
+        grid-template-columns: 64px 1fr 96px auto 20px;
       }
       .case-module, .case-duration { display: none; }
     }
@@ -383,6 +383,30 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     .badge-FAIL { background: var(--red-bg); color: var(--red); border-color: var(--red-border); }
     .badge-MANUAL { background: var(--amber-bg); color: var(--amber); border-color: var(--amber-border); }
     .badge-SKIPPED { background: var(--slate-pill-bg); color: var(--slate-pill-text); border-color: var(--border); }
+    .badge-READY { background: #f8fafc; color: var(--muted); border-color: var(--border); }
+    .badge-RUNNING { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; animation: pulse 1.2s ease-in-out infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+
+    .run-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    }
+    .run-btn:hover:not(:disabled) {
+      border-color: var(--maroon);
+      color: var(--maroon);
+      background: var(--maroon-soft);
+    }
+    .run-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .group-header-right { display: flex; align-items: center; gap: 10px; }
 
     .chevron {
       color: var(--muted);
@@ -503,7 +527,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
 
     @media print {
       body { background: #ffffff; }
-      .toolbar, .actions, .manual-btn, .chevron { display: none !important; }
+      .toolbar, .actions, .manual-btn, .chevron, .run-btn { display: none !important; }
       .container { padding: 12px 0; max-width: 100%; }
       .case-detail { display: block !important; }
       .case-scenario { white-space: normal; }
@@ -522,9 +546,10 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         <div class="meta" id="run-meta"></div>
       </div>
       <div class="actions">
+        <button class="btn btn-primary" id="run-all-btn" type="button" style="display:none">&#9654; Run All</button>
         <button class="btn" id="toggle-all-btn" type="button">Expand All</button>
         <button class="btn" id="reset-manual-btn" type="button">Reset Manual Checks</button>
-        <button class="btn btn-primary" onclick="window.print()" type="button">Print / Save PDF</button>
+        <button class="btn" onclick="window.print()" type="button">Print / Save PDF</button>
       </div>
     </header>
 
@@ -567,8 +592,16 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     let activeFilter = "ALL";
     let searchQuery = "";
     let expandAll = false;
+    const openedIds = new Set();
+    let isRunning = false;
+    let activeStream = null;
+    const IS_LIVE_UI = Boolean(DATA.meta && DATA.meta.interactive && window.location.protocol.startsWith("http"));
     let overrides = {};
     try { overrides = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"); } catch (_) {}
+
+    if (IS_LIVE_UI) {
+      document.getElementById("run-all-btn").style.display = "inline-flex";
+    }
 
     function saveOverrides() {
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(overrides)); } catch (_) {}
@@ -669,11 +702,17 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         const rows = DATA.cases.filter(c => c.section === sec && matches(c));
         if (!rows.length) continue;
         const passCount = rows.filter(r => effectiveStatus(r) === "PASS").length;
+        const secBtn = IS_LIVE_UI
+          ? `<button class="run-btn" type="button" data-run-section="${esc(sec)}" ${isRunning ? "disabled" : ""}>&#9654; Run Section</button>`
+          : "";
         htmlParts.push(`
           <section class="group">
             <div class="group-header">
               <div class="group-title">${esc(SECTION_META[sec] || sec)}</div>
-              <div class="group-count">${passCount}/${rows.length} passed</div>
+              <div class="group-header-right">
+                <div class="group-count">${passCount}/${rows.length} passed</div>
+                ${secBtn}
+              </div>
             </div>
             <div class="card-list">
               ${rows.map(renderRow).join("")}
@@ -686,7 +725,24 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
 
       root.querySelectorAll(".case-row").forEach(row => {
         row.addEventListener("click", () => {
-          row.closest(".case-item").classList.toggle("open");
+          const item = row.closest(".case-item");
+          item.classList.toggle("open");
+          const id = item.dataset.id;
+          if (item.classList.contains("open")) openedIds.add(id);
+          else openedIds.delete(id);
+        });
+      });
+
+      root.querySelectorAll("[data-run-case]").forEach(btn => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          triggerRun({ caseIds: [btn.dataset.runCase], openOnComplete: true });
+        });
+      });
+
+      root.querySelectorAll("[data-run-section]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          triggerRun({ section: btn.dataset.runSection, openOnComplete: false });
         });
       });
 
@@ -715,7 +771,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     function renderRow(item) {
       const st = effectiveStatus(item);
       const remark = effectiveRemark(item);
-      const isOpen = expandAll || st === "FAIL";
+      const isOpen = expandAll || st === "FAIL" || openedIds.has(item.test_id);
       const evidenceText = (item.evidence && item.evidence.length)
         ? `<pre class="evidence-pre">${esc(item.evidence.join("\\n"))}</pre>`
         : "";
@@ -738,6 +794,9 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
             <input type="text" class="remarks-input" data-case-id="${esc(item.test_id)}" value="${esc(remark)}" placeholder="Optional remarks..." />
           </div>
         `;
+      const runCell = IS_LIVE_UI
+        ? `<div><button class="run-btn" type="button" data-run-case="${esc(item.test_id)}" ${isRunning ? "disabled" : ""}>${st === "RUNNING" ? "Running..." : "&#9654; Run"}</button></div>`
+        : `<div></div>`;
 
       return `
         <div class="case-item ${isOpen ? "open" : ""}" data-id="${esc(item.test_id)}">
@@ -747,6 +806,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
             <div class="case-scenario" title="${esc(item.scenario)}">${esc(item.scenario)}</div>
             <div class="case-duration">${item.duration_ms ? `${item.duration_ms.toFixed(0)} ms` : "—"}</div>
             <div><span class="badge badge-${esc(st)}">${esc(st)}</span></div>
+            ${runCell}
             <div class="chevron">&#9654;</div>
           </div>
           <div class="case-detail">
@@ -760,6 +820,84 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           </div>
         </div>
       `;
+    }
+
+    function triggerRun({ caseIds = null, section = null, openOnComplete = false } = {}) {
+      if (!IS_LIVE_UI || isRunning) return;
+      isRunning = true;
+      const runAllBtn = document.getElementById("run-all-btn");
+      if (runAllBtn) runAllBtn.disabled = true;
+
+      const targetIds = new Set(
+        caseIds
+          ? caseIds
+          : DATA.cases.filter(c => !section || c.section === section).map(c => c.test_id)
+      );
+
+      for (const c of DATA.cases) {
+        if (targetIds.has(c.test_id)) {
+          c.status = "RUNNING";
+          c.actual = "Executing test scenario...";
+          if (openOnComplete) openedIds.add(c.test_id);
+        }
+      }
+      updateKPIs();
+      renderCases();
+
+      const params = new URLSearchParams();
+      if (caseIds && caseIds.length) params.set("cases", caseIds.join(","));
+      else if (section) params.set("section", section.toLowerCase());
+      else params.set("section", "all");
+
+      if (activeStream) {
+        try { activeStream.close(); } catch (_) {}
+      }
+      const es = new EventSource(`/api/stream?${params.toString()}`);
+      activeStream = es;
+
+      const finishStream = () => {
+        isRunning = false;
+        if (runAllBtn) runAllBtn.disabled = false;
+        try { es.close(); } catch (_) {}
+        activeStream = null;
+        renderMeta();
+        updateKPIs();
+        renderCases();
+      };
+
+      es.addEventListener("case", (ev) => {
+        const updated = JSON.parse(ev.data);
+        const idx = DATA.cases.findIndex(c => c.test_id === updated.test_id);
+        if (idx >= 0) DATA.cases[idx] = updated;
+        else DATA.cases.push(updated);
+        if (openOnComplete || updated.status === "FAIL") openedIds.add(updated.test_id);
+        updateKPIs();
+        renderCases();
+      });
+
+      es.addEventListener("done", (ev) => {
+        try {
+          const meta = JSON.parse(ev.data);
+          if (meta && typeof meta.total_ms === "number") DATA.meta.total_ms = meta.total_ms;
+          if (meta && meta.generated_at) DATA.meta.generated_at = meta.generated_at;
+        } catch (_) {}
+        finishStream();
+      });
+
+      es.onerror = () => {
+        for (const c of DATA.cases) {
+          if (c.status === "RUNNING") {
+            c.status = "FAIL";
+            c.actual = "Connection to local test runner closed unexpectedly.";
+          }
+        }
+        finishStream();
+      };
+    }
+
+    const runAllEl = document.getElementById("run-all-btn");
+    if (runAllEl) {
+      runAllEl.addEventListener("click", () => triggerRun({ openOnComplete: false }));
     }
 
     document.getElementById("search-input").addEventListener("input", (e) => {
@@ -797,9 +935,10 @@ def render_html_scorecard(
     base_url: str,
     edge_url: Optional[str],
     total_ms: float,
-    output_path: Path,
-) -> Path:
-    """Render a minimal single-file HTML scorecard and write it to output_path."""
+    output_path: Optional[Path] = None,
+    interactive: bool = False,
+) -> str:
+    """Render a minimal single-file HTML scorecard and optionally write it to output_path."""
     case_list = [c.sanitized_dict() for c in cases]
     now = datetime.now(timezone.utc).astimezone()
     payload = {
@@ -810,11 +949,13 @@ def render_html_scorecard(
             "base_url": base_url,
             "edge_url": edge_url,
             "total_ms": round(total_ms, 2),
+            "interactive": interactive,
         },
         "cases": case_list,
     }
     raw_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
     html_text = _HTML_TEMPLATE.replace("__REPORT_JSON__", raw_json)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(html_text, encoding="utf-8")
-    return output_path
+    if output_path is not None:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(html_text, encoding="utf-8")
+    return html_text

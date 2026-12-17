@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import socket
+import subprocess
 import sys
+import time
 
 import pytest
+import requests
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS_DIR = REPO_ROOT / "scripts"
@@ -46,21 +50,24 @@ def test_html_scorecard_renders_safely_and_filters_unsafe_image_uris(tmp_path: P
         ),
     ]
 
-    result_path = render_html_scorecard(
+    html_text = render_html_scorecard(
         cases,
         mode="in-process TestClient",
         base_url="http://localhost:8000",
         edge_url="http://localhost:8008",
         total_ms=45.6,
         output_path=out_file,
+        interactive=True,
     )
-    html_text = result_path.read_text(encoding="utf-8")
 
+    assert out_file.is_file()
     assert "OvaLens Black-Box Verification Scorecard" in html_text
     assert "</script><img" not in html_text
     assert "<\\/script><img" in html_text
     assert '"image_data_uri": "data:image/jpeg;base64,/9j/4AAQ"' in html_text
     assert "javascript:alert(1)" not in html_text
+    assert '"interactive": true' in html_text
+    assert "data-run-case" in html_text
 
 
 def test_blackbox_suite_section_and_case_parsers():
@@ -92,3 +99,57 @@ def test_blackbox_suite_cli_smoke_strict(tmp_path: Path):
     payload = json.loads(json_out.read_text(encoding="utf-8"))
     assert [row["test_id"] for row in payload] == ["S01", "S12"]
     assert all(row["status"] == "PASS" for row in payload)
+
+
+def test_interactive_serve_streams_per_case_triggers(tmp_path: Path):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+
+    out_file = tmp_path / "live_scorecard.html"
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            str(SCRIPTS_DIR / "run_blackbox_suite.py"),
+            "--serve",
+            "--in-process",
+            "--port",
+            str(port),
+            "--output",
+            str(out_file),
+            "--no-open",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    try:
+        base = f"http://127.0.0.1:{port}"
+        deadline = time.monotonic() + 10.0
+        index_resp = None
+        while time.monotonic() < deadline:
+            try:
+                index_resp = requests.get(base + "/", timeout=1.0)
+                if index_resp.status_code == 200:
+                    break
+            except Exception:
+                time.sleep(0.15)
+        assert index_resp is not None and index_resp.status_code == 200
+        assert '"interactive": true' in index_resp.text
+        assert "data-run-case" in index_resp.text
+
+        stream_resp = requests.get(base + "/api/stream?cases=W08,S01", timeout=20.0)
+        assert stream_resp.status_code == 200
+        assert "text/event-stream" in stream_resp.headers.get("content-type", "")
+        raw = stream_resp.text
+        assert '"test_id": "W08"' in raw
+        assert '"test_id": "S01"' in raw
+        assert '"status": "PASS"' in raw
+        assert "event: done" in raw
+        assert out_file.is_file()
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()

@@ -32,6 +32,7 @@ import tempfile
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from urllib.parse import parse_qs, urlparse
 import uuid
 import webbrowser
 
@@ -172,6 +173,8 @@ class RunContext:
     operator_password: str
     edge_url: str
     skip_lockout: bool = False
+    catalog_only: bool = False
+    on_result: Optional[Callable[[BlackBoxCaseResult], None]] = None
     admin_token: Optional[str] = None
     manager_token: Optional[str] = None
     operator_token: Optional[str] = None
@@ -195,6 +198,22 @@ class RunContext:
     saved_settings_snapshot: Optional[Dict[str, Any]] = None
 
 
+MANUAL_CASE_IDS = {"E01", "E04", "E05", "E06", "E07", "E08", "E09", "E10", "E11", "E12", "E19", "E22"}
+
+
+class _ResultCollector(list):
+    """Collects BlackBoxCaseResult rows and optionally streams each result live."""
+
+    def __init__(self, ctx: RunContext):
+        super().__init__()
+        self.ctx = ctx
+
+    def append(self, item: BlackBoxCaseResult) -> None:
+        super().append(item)
+        if self.ctx.on_result is not None:
+            self.ctx.on_result(item)
+
+
 def _bearer(token: Optional[str]) -> Dict[str, str]:
     return {"Authorization": f"Bearer {token}"} if token else {}
 
@@ -215,6 +234,26 @@ def _record_case(
     runner: Callable[[], Tuple[str, str, List[str], Optional[str], Optional[str]]],
 ) -> None:
     if selected is not None and test_id not in selected:
+        return
+    if getattr(getattr(results, "ctx", None), "catalog_only", False):
+        is_manual = test_id in MANUAL_CASE_IDS
+        results.append(
+            BlackBoxCaseResult(
+                test_id=test_id,
+                section=section,
+                module=module,
+                scenario=scenario,
+                expected=expected,
+                actual=(
+                    "Physical hardware/egg test — click Run to probe live Edge or mark Pass/Fail."
+                    if is_manual
+                    else "Ready — click ▶ Run to execute this test scenario."
+                ),
+                status="MANUAL" if is_manual else "READY",
+                duration_ms=0.0,
+                evidence=[],
+            )
+        )
         return
     t0 = time.perf_counter()
     try:
@@ -432,10 +471,11 @@ def _ensure_primary_batch_and_scan(ctx: RunContext) -> None:
 
 
 def run_edge_cases(ctx: RunContext, selected: Optional[Set[str]]) -> List[BlackBoxCaseResult]:
-    results: List[BlackBoxCaseResult] = []
-    _probe_edge_station(ctx)
-    _ensure_auth_tokens(ctx)
-    _ensure_primary_batch_and_scan(ctx)
+    results = _ResultCollector(ctx)
+    if not ctx.catalog_only:
+        _probe_edge_station(ctx)
+        _ensure_auth_tokens(ctx)
+        _ensure_primary_batch_and_scan(ctx)
 
     # E01: Camera preview
     def case_e01():
@@ -901,9 +941,10 @@ def run_edge_cases(ctx: RunContext, selected: Optional[Set[str]]) -> List[BlackB
 
 
 def run_web_cases(ctx: RunContext, selected: Optional[Set[str]]) -> List[BlackBoxCaseResult]:
-    results: List[BlackBoxCaseResult] = []
-    _ensure_auth_tokens(ctx)
-    _ensure_primary_batch_and_scan(ctx)
+    results = _ResultCollector(ctx)
+    if not ctx.catalog_only:
+        _ensure_auth_tokens(ctx)
+        _ensure_primary_batch_and_scan(ctx)
 
     # W01: Valid login
     def case_w01():
@@ -1468,6 +1509,10 @@ def run_web_cases(ctx: RunContext, selected: Optional[Set[str]]) -> List[BlackBo
         hdr = _bearer(ctx.admin_token)
         ov = ctx.transport.request("GET", "/api/v1/analytics/overview", headers=hdr)
         ey = ctx.transport.request("GET", "/api/v1/analytics/economic-yield", headers=hdr)
+        if not ctx.disposable_backup_files:
+            b_cr = ctx.transport.request("POST", "/api/v1/settings/backups/create", headers=hdr)
+            if b_cr.status_code == 200 and b_cr.json().get("filename"):
+                ctx.disposable_backup_files.append(b_cr.json()["filename"])
         restore_code = None
         if ctx.disposable_backup_files:
             r_res = ctx.transport.request("POST", f"/api/v1/settings/backups/{ctx.disposable_backup_files[0]}/restore", headers=hdr)
@@ -1491,9 +1536,10 @@ def run_web_cases(ctx: RunContext, selected: Optional[Set[str]]) -> List[BlackBo
 
 
 def run_security_cases(ctx: RunContext, selected: Optional[Set[str]]) -> List[BlackBoxCaseResult]:
-    results: List[BlackBoxCaseResult] = []
-    _ensure_auth_tokens(ctx)
-    _ensure_primary_batch_and_scan(ctx)
+    results = _ResultCollector(ctx)
+    if not ctx.catalog_only:
+        _ensure_auth_tokens(ctx)
+        _ensure_primary_batch_and_scan(ctx)
 
     # S01: Unauthenticated API access
     def case_s01():
@@ -1887,12 +1933,233 @@ def _print_console_summary(results: List[BlackBoxCaseResult], report_path: Path,
     print(f"HTML Scorecard: {report_path}")
 
 
+def _ordered_results(results: List[BlackBoxCaseResult]) -> List[BlackBoxCaseResult]:
+    sec_order = {"EDGE": 0, "WEB": 1, "SECURITY": 2}
+    return sorted(results, key=lambda c: (sec_order.get(c.section, 9), int(c.test_id[1:])))
+
+
+def _execute_selection(
+    *,
+    base_url: str,
+    edge_url: str,
+    in_process: bool,
+    api_key: str,
+    admin_email: str,
+    admin_password: str,
+    manager_email: str,
+    manager_password: str,
+    operator_email: str,
+    operator_password: str,
+    skip_lockout: bool,
+    sections: Set[str],
+    selected_ids: Optional[Set[str]],
+    catalog_only: bool = False,
+    on_result: Optional[Callable[[BlackBoxCaseResult], None]] = None,
+) -> Tuple[List[BlackBoxCaseResult], bool, float]:
+    transport = BackendTransport(base_url, in_process=in_process)
+    ctx = RunContext(
+        transport=transport,
+        api_key=api_key,
+        admin_email=admin_email,
+        admin_password=admin_password,
+        manager_email=manager_email,
+        manager_password=manager_password,
+        operator_email=operator_email,
+        operator_password=operator_password,
+        edge_url=edge_url,
+        skip_lockout=skip_lockout,
+        catalog_only=catalog_only,
+        on_result=on_result,
+    )
+    t_start = time.perf_counter()
+    results: List[BlackBoxCaseResult] = []
+    try:
+        if "edge" in sections:
+            results.extend(run_edge_cases(ctx, selected_ids))
+        if "web" in sections:
+            results.extend(run_web_cases(ctx, selected_ids))
+        if "security" in sections:
+            results.extend(run_security_cases(ctx, selected_ids))
+    finally:
+        if not catalog_only:
+            _cleanup_context(ctx)
+        transport.close()
+    total_ms = (time.perf_counter() - t_start) * 1000.0
+    return _ordered_results(results), ctx.edge_reachable, total_ms
+
+
+def _serve_interactive_scorecard(
+    *,
+    host: str,
+    port: int,
+    args: argparse.Namespace,
+    api_key: str,
+    out_path: Path,
+    no_open: bool,
+) -> int:
+    catalog, _, _ = _execute_selection(
+        base_url=args.base_url,
+        edge_url=args.edge_url,
+        in_process=args.in_process,
+        api_key=api_key,
+        admin_email=args.admin_email,
+        admin_password=args.admin_password,
+        manager_email=args.manager_email,
+        manager_password=args.manager_password,
+        operator_email=args.operator_email,
+        operator_password=args.operator_password,
+        skip_lockout=args.skip_lockout,
+        sections={"edge", "web", "security"},
+        selected_ids=None,
+        catalog_only=True,
+    )
+    latest_cases: Dict[str, BlackBoxCaseResult] = {c.test_id: c for c in catalog}
+    state_lock = threading.Lock()
+    run_lock = threading.Lock()
+    server_state: Dict[str, Any] = {"total_ms": 0.0, "edge_reachable": False}
+
+    class ScorecardHandler(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, format: str, *msg_args: Any) -> None:
+            return
+
+        def _write_bytes(self, status_code: int, content_type: str, payload: bytes) -> None:
+            self.send_response(status_code)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def do_GET(self) -> None:
+            parsed = urlparse(self.path)
+            if parsed.path in ("/", "/index.html"):
+                with state_lock:
+                    ordered = _ordered_results(list(latest_cases.values()))
+                    html_doc = render_html_scorecard(
+                        ordered,
+                        mode="interactive in-process" if args.in_process else "interactive live HTTP",
+                        base_url="in-process://app" if args.in_process else args.base_url,
+                        edge_url=args.edge_url if server_state["edge_reachable"] else "offline / local WAL",
+                        total_ms=float(server_state["total_ms"]),
+                        output_path=None,
+                        interactive=True,
+                    )
+                self._write_bytes(200, "text/html; charset=utf-8", html_doc.encode("utf-8"))
+                return
+
+            if parsed.path == "/api/stream":
+                qs = parse_qs(parsed.query)
+                case_param = (qs.get("cases") or [None])[0]
+                section_param = (qs.get("section") or ["all"])[0]
+                try:
+                    selected = _parse_case_selection(case_param)
+                    sections = (
+                        {"edge" if c.startswith("E") else "web" if c.startswith("W") else "security" for c in selected}
+                        if selected is not None
+                        else _parse_sections(section_param)
+                    )
+                except ValueError as exc:
+                    self._write_bytes(400, "application/json", json.dumps({"error": str(exc)}).encode("utf-8"))
+                    return
+
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "close")
+                self.end_headers()
+
+                def emit_event(event_name: str, data_obj: Any) -> None:
+                    msg = f"event: {event_name}\ndata: {json.dumps(data_obj, ensure_ascii=False)}\n\n".encode("utf-8")
+                    self.wfile.write(msg)
+                    self.wfile.flush()
+
+                def on_case_done(case_res: BlackBoxCaseResult) -> None:
+                    with state_lock:
+                        latest_cases[case_res.test_id] = case_res
+                    emit_event("case", case_res.sanitized_dict())
+
+                with run_lock:
+                    _, edge_up, total_ms = _execute_selection(
+                        base_url=args.base_url,
+                        edge_url=args.edge_url,
+                        in_process=args.in_process,
+                        api_key=api_key,
+                        admin_email=args.admin_email,
+                        admin_password=args.admin_password,
+                        manager_email=args.manager_email,
+                        manager_password=args.manager_password,
+                        operator_email=args.operator_email,
+                        operator_password=args.operator_password,
+                        skip_lockout=args.skip_lockout,
+                        sections=sections,
+                        selected_ids=selected,
+                        catalog_only=False,
+                        on_result=on_case_done,
+                    )
+                    with state_lock:
+                        server_state["total_ms"] = total_ms
+                        server_state["edge_reachable"] = edge_up
+                        ordered = _ordered_results(list(latest_cases.values()))
+                        render_html_scorecard(
+                            ordered,
+                            mode="in-process TestClient" if args.in_process else "live HTTP",
+                            base_url="in-process://app" if args.in_process else args.base_url,
+                            edge_url=args.edge_url if edge_up else "offline / local WAL",
+                            total_ms=total_ms,
+                            output_path=out_path,
+                            interactive=False,
+                        )
+                emit_event(
+                    "done",
+                    {
+                        "total_ms": round(total_ms, 2),
+                        "generated_at": datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%d %H:%M:%S %Z"),
+                    },
+                )
+                return
+
+            self._write_bytes(404, "text/plain; charset=utf-8", b"Not Found")
+
+    httpd: Optional[http.server.ThreadingHTTPServer] = None
+    bound_port = port
+    for candidate in range(port, port + 11):
+        try:
+            httpd = http.server.ThreadingHTTPServer((host, candidate), ScorecardHandler)
+            bound_port = candidate
+            break
+        except OSError:
+            continue
+    if httpd is None:
+        raise RuntimeError(f"Could not bind interactive scorecard server on {host}:{port}-{port + 10}.")
+
+    url = f"http://{host}:{bound_port}/"
+    print(f"OvaLens Interactive Black-Box Scorecard live at: {url}")
+    print(f"Target backend: {'in-process FastAPI app' if args.in_process else args.base_url} | Edge: {args.edge_url}")
+    print("Click 'Run' on any scenario, section, or 'Run All' inside the page. Press Ctrl+C to stop.")
+    if not no_open:
+        try:
+            webbrowser.open(url)
+        except Exception:
+            pass
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\nShutting down interactive scorecard server...")
+    finally:
+        httpd.server_close()
+    return 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     _ensure_utf8_stdout()
     parser = argparse.ArgumentParser(description="OvaLens Black-Box Verification Runner & HTML Scorecard")
     parser.add_argument("--base-url", default="http://localhost:8000", help="Backend API base URL")
     parser.add_argument("--edge-url", default="http://localhost:8008", help="Edge telemetry HTTP URL")
     parser.add_argument("--in-process", action="store_true", help="Mount FastAPI app directly via TestClient")
+    parser.add_argument("--serve", action="store_true", help="Launch interactive localhost web UI with per-case Run buttons")
+    parser.add_argument("--port", type=int, default=8765, help="Port for --serve interactive scorecard UI")
     parser.add_argument("--section", default="all", help="Comma-separated sections: all, edge, web, security")
     parser.add_argument("--case", default=None, help="Comma-separated case IDs (e.g. W08,S01)")
     parser.add_argument("--admin-email", default="admin@ovalens.fu.edu.ph")
@@ -1912,6 +2179,18 @@ def main(argv: Optional[List[str]] = None) -> int:
     from app.core.config import settings as be_settings
 
     api_key = args.api_key or be_settings.API_KEY
+    out_path = Path(args.output)
+
+    if args.serve:
+        return _serve_interactive_scorecard(
+            host="127.0.0.1",
+            port=args.port,
+            args=args,
+            api_key=api_key,
+            out_path=out_path,
+            no_open=args.no_open,
+        )
+
     sections = _parse_sections(args.section)
     selected_ids = _parse_case_selection(args.case)
     if selected_ids is not None:
@@ -1920,9 +2199,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             for c in selected_ids
         }
 
-    transport = BackendTransport(args.base_url, in_process=args.in_process)
-    ctx = RunContext(
-        transport=transport,
+    all_results, edge_up, total_ms = _execute_selection(
+        base_url=args.base_url,
+        edge_url=args.edge_url,
+        in_process=args.in_process,
         api_key=api_key,
         admin_email=args.admin_email,
         admin_password=args.admin_password,
@@ -1930,36 +2210,20 @@ def main(argv: Optional[List[str]] = None) -> int:
         manager_password=args.manager_password,
         operator_email=args.operator_email,
         operator_password=args.operator_password,
-        edge_url=args.edge_url,
         skip_lockout=args.skip_lockout,
+        sections=sections,
+        selected_ids=selected_ids,
+        catalog_only=False,
     )
 
-    t_start = time.perf_counter()
-    all_results: List[BlackBoxCaseResult] = []
-    try:
-        if "edge" in sections:
-            all_results.extend(run_edge_cases(ctx, selected_ids))
-        if "web" in sections:
-            all_results.extend(run_web_cases(ctx, selected_ids))
-        if "security" in sections:
-            all_results.extend(run_security_cases(ctx, selected_ids))
-    finally:
-        _cleanup_context(ctx)
-        transport.close()
-
-    total_ms = (time.perf_counter() - t_start) * 1000.0
-    # Order cases stably E01..E22, W01..W22, S01..S12
-    sec_order = {"EDGE": 0, "WEB": 1, "SECURITY": 2}
-    all_results.sort(key=lambda c: (sec_order.get(c.section, 9), int(c.test_id[1:])))
-
-    out_path = Path(args.output)
     render_html_scorecard(
         all_results,
         mode="in-process TestClient" if args.in_process else "live HTTP",
         base_url="in-process://app" if args.in_process else args.base_url,
-        edge_url=args.edge_url if ctx.edge_reachable else "offline / local WAL",
+        edge_url=args.edge_url if edge_up else "offline / local WAL",
         total_ms=total_ms,
         output_path=out_path,
+        interactive=False,
     )
 
     if args.json_output:
