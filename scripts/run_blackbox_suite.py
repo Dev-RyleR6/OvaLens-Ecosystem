@@ -2152,12 +2152,21 @@ def _serve_interactive_scorecard(
     return 0
 
 
+def _backend_is_reachable(base_url: str, timeout: float = 1.0) -> bool:
+    try:
+        r = requests.get(f"{base_url.rstrip('/')}/api/v1/health", timeout=timeout)
+        return r.status_code == 200
+    except Exception:
+        return False
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     _ensure_utf8_stdout()
     parser = argparse.ArgumentParser(description="OvaLens Black-Box Verification Runner & HTML Scorecard")
     parser.add_argument("--base-url", default="http://localhost:8000", help="Backend API base URL")
     parser.add_argument("--edge-url", default="http://localhost:8008", help="Edge telemetry HTTP URL")
     parser.add_argument("--in-process", action="store_true", help="Mount FastAPI app directly via TestClient")
+    parser.add_argument("--auto", action="store_true", help="Use --base-url if reachable, else auto-fallback to --in-process")
     parser.add_argument("--serve", action="store_true", help="Launch interactive localhost web UI with per-case Run buttons")
     parser.add_argument("--port", type=int, default=8765, help="Port for --serve interactive scorecard UI")
     parser.add_argument("--section", default="all", help="Comma-separated sections: all, edge, web, security")
@@ -2180,6 +2189,13 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     api_key = args.api_key or be_settings.API_KEY
     out_path = Path(args.output)
+
+    if args.auto and not args.in_process:
+        if _backend_is_reachable(args.base_url):
+            print(f"[AUTO] Detected live backend at {args.base_url}")
+        else:
+            args.in_process = True
+            print(f"[AUTO] Backend {args.base_url} offline; using in-process FastAPI app.")
 
     if args.serve:
         return _serve_interactive_scorecard(

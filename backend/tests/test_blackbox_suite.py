@@ -153,3 +153,27 @@ def test_interactive_serve_streams_per_case_triggers(tmp_path: Path):
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             proc.kill()
+
+
+def test_root_one_click_launcher_batch_auto_mode(tmp_path: Path):
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+    import run_blackbox  # noqa: E402
+
+    out_html = tmp_path / "one_click.html"
+    exit_code = run_blackbox.main(
+        [
+            "--batch",
+            "--case",
+            "S01,S12",
+            "--base-url",
+            "http://127.0.0.1:59999",
+            "--output",
+            str(out_html),
+            "--no-open",
+            "--strict",
+        ]
+    )
+    assert exit_code == 0
+    assert out_html.is_file()
+
