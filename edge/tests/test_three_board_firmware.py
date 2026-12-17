@@ -128,6 +128,36 @@ def test_unified_reject_aborts_before_sweep_when_transport_is_interrupted(three_
     assert "ID:8:SPEED:4000" in output and "ID:6:OK:REJECT_DONE" not in output
 
 
+def test_unified_reject_pauses_cleanly_when_next_egg_arrives_before_trigger(three_sketches):
+    output = run(
+        three_sketches, "UNIFIED", *ready("UNIFIED"),
+        "SEND @2 SETHOME", "SEND @3 ARM", "SEND @4 RESUME", "SEND @5 SPEED:4000",
+        "SEND @6 ADVANCE_REJECT:12:6:9:450", "TICKS 6",
+        "PIN 26 0", "CLOCK 540", "TICKS 2",
+        "SEND @7 STATUS",
+        "SEND @8 RESUME", "PIN 26 1", "CLOCK 890",
+        "SEND @9 ADVANCE_REJECT:9:3:6:450", "TICKS 8", "CLOCK 1340", "TICKS 10",
+    )
+    assert "FAULT:REJECT" not in output and "FAULT:FEED" not in output
+    assert "ID:7:FAULT:NONE" in output and "ID:9:FAULT:NONE" in output
+    assert "ID:6:OK:EGG_STOPPED" in output
+    assert "ID:7:ANGLE:90" in output and "ID:7:REJECT_AT:0" in output and "ID:7:STATE:HOLDING" in output
+    assert "ID:9:OK:REJECT_DONE" in output and "ID:9:ANGLE:135" in output
+
+
+def test_unified_reject_finishes_sweep_when_next_egg_arrives_after_trigger(three_sketches):
+    output = run(
+        three_sketches, "UNIFIED", *ready("UNIFIED"),
+        "SEND @2 SETHOME", "SEND @3 ARM", "SEND @4 RESUME", "SEND @5 SPEED:4000",
+        "SEND @6 ADVANCE_REJECT:12:4:8:450", "TICKS 8",
+        "PIN 26 0", "CLOCK 540", "TICKS 2", "CLOCK 990",
+        "SEND @7 STATUS",
+    )
+    assert "ID:6:OK:EGG_STOPPED" in output
+    assert "ID:7:FAULT:NONE" in output
+    assert "ID:7:ANGLE:135" in output and "ID:7:REJECT_AT:4" in output and "ID:7:STATE:HOLDING" in output
+
+
 def test_unified_stop_cancels_a_sweep_in_progress(three_sketches):
     output = run(
         three_sketches, "UNIFIED", *ready("UNIFIED"),

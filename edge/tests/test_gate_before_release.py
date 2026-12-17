@@ -139,16 +139,14 @@ def test_unified_reject_uses_saved_speed_and_configured_lead(tmp_path, lead_ms, 
     assert db.load_machine_state("station")["rig_profile"] == "unified_v4"
 
 
-@pytest.mark.parametrize("fault", ["missing_sweep", "wrong_sweep_position", "wrong_angle", "overlapping_egg"])
+@pytest.mark.parametrize("fault", ["missing_sweep", "wrong_sweep_position", "wrong_angle"])
 def test_unified_reject_stops_on_unconfirmed_gate_sweep(tmp_path, fault):
-    overlapping = fault == "overlapping_egg"
-    cycle, db, rig = unified_reject(tmp_path, arrivals=[100, 467] if overlapping else None,
-                                    count=2 if overlapping else 1)
+    cycle, db, rig = unified_reject(tmp_path, count=1)
     original = rig.egg.command
 
     def command(text, timeout=3):
         reply = original(text, timeout)
-        if text.startswith("ADVANCE_REJECT:") and not overlapping:
+        if text.startswith("ADVANCE_REJECT:"):
             values = reply.result()
             if fault == "missing_sweep":
                 del values["REJECT_AT"]
@@ -168,4 +166,57 @@ def test_unified_reject_stops_on_unconfirmed_gate_sweep(tmp_path, fault):
     commands = [(text, position) for _, text, position, _ in rig.trace]
     assert sum(text.startswith("ADVANCE_REJECT:") for text, _ in commands) == 1
     assert not any(text == "RESET" for text, _ in commands)
-    assert commands[-1] == ("ESTOP", 467 if overlapping else 517)
+    assert commands[-1] == ("ESTOP", 517)
+
+
+@pytest.mark.parametrize("arrivals", [[100, 250], [100, 467]])
+def test_unified_reject_pipelines_continuous_eggs_without_jamming(tmp_path, arrivals):
+    cycle, db, rig = unified_reject(tmp_path, arrivals=arrivals, count=2)
+    cycle._run()
+    assert cycle.status["state"] == "COMPLETE", cycle.status
+    assert cycle.count == cycle.routed == 2
+    assert db.get_unsynced_count() == 2
+    commands = [(text, position) for _, text, position, _ in rig.trace
+                if text.startswith(("ADVANCE", "SORT:", "RESET"))]
+    if arrivals == [100, 250]:
+        assert commands == [
+            ("ADVANCE:1000", 0),
+            ("ADVANCE_REJECT:417:338:367:450", 100),
+            ("ADVANCE_REJECT:267:188:217:450", 250),
+            ("RESET", 517),
+            ("ADVANCE_REJECT:150:71:100:450", 517),
+            ("RESET", 667),
+        ]
+    else:
+        assert commands == [
+            ("ADVANCE:1000", 0),
+            ("ADVANCE_REJECT:417:338:367:450", 100),
+            ("ADVANCE:50", 467),
+            ("RESET", 517),
+            ("ADVANCE_REJECT:367:288:317:450", 517),
+            ("RESET", 884),
+        ]
+
+
+def test_unified_mixed_continuous_pipeline_preserves_gate_order(tmp_path):
+    cycle, db, rig = unified_reject(tmp_path, arrivals=[100, 250, 400], count=3)
+    captures = iter([prediction("INFERTILE"), prediction("FERTILE"), prediction("INFERTILE")])
+    cycle._capture = lambda: (next(captures), {})
+    cycle._run()
+    assert cycle.status["state"] == "COMPLETE", cycle.status
+    assert cycle.count == cycle.routed == 3
+    assert db.get_unsynced_count() == 3
+    commands = [(text, position) for _, text, position, _ in rig.trace
+                if text.startswith(("ADVANCE", "SORT:", "RESET"))]
+    assert commands == [
+        ("ADVANCE:1000", 0),
+        ("ADVANCE_REJECT:417:338:367:450", 100),
+        ("ADVANCE_REJECT:267:188:217:450", 250),
+        ("ADVANCE_REJECT:117:38:67:450", 400),
+        ("RESET", 517),
+        ("SORT:FERTILE", 517),
+        ("ADVANCE:150", 517),
+        ("RESET", 667),
+        ("ADVANCE_REJECT:150:71:100:450", 667),
+        ("RESET", 817),
+    ]

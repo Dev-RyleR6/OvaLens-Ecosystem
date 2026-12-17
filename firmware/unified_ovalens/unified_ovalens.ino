@@ -318,7 +318,26 @@ void updateRejectMove() {
   if (!rejectSweepMs) return;
   int32_t p; bool busy;
   snapshotMotion(p, busy);
-  if (softwarePause || (rejectPending && !busy)) {
+  if (softwarePause) {
+    if (eggState != HOLDING) {
+      latchFault("REJECT_INTERRUPTED");
+      return;
+    }
+    if (rejectPending) {
+      if (!busy) {
+        uint32_t id = activeMoveId;
+        activeMoveId = 0;
+        awaitingMoveCompletion = false;
+        rejectPending = false;
+        rejectSweepMs = 0;
+        bool stopped;
+        portENTER_CRITICAL(&motionMux); stopped = pauseStop; pauseStop = false; portEXIT_CRITICAL(&motionMux);
+        reply(id, stopped ? "OK:EGG_STOPPED" : "OK:MOVE_DONE");
+        report(id);
+      }
+      return;
+    }
+  } else if (rejectPending && !busy) {
     latchFault("REJECT_INTERRUPTED");
     return;
   }
@@ -327,7 +346,7 @@ void updateRejectMove() {
       latchFault("REJECT_TRIGGER_LATE");
       return;
     }
-    if (eggState != WAITING || digitalRead(SENSOR_PIN) == LOW) {
+    if (eggState == HOLDING || (eggState == WAITING && digitalRead(SENSOR_PIN) == LOW)) {
       latchFault("REJECT_CHAMBER_BLOCKED");
       return;
     }
@@ -342,7 +361,9 @@ void updateRejectMove() {
     awaitingMoveCompletion = false;
     rejectReturnMs = rejectSweepMs;
     rejectSweepMs = 0;
-    reply(id, "OK:REJECT_DONE");
+    bool stopped;
+    portENTER_CRITICAL(&motionMux); stopped = pauseStop; pauseStop = false; portEXIT_CRITICAL(&motionMux);
+    reply(id, stopped ? "OK:EGG_STOPPED" : "OK:REJECT_DONE");
     report(id);
   }
 }

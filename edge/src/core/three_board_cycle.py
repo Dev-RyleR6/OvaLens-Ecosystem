@@ -281,16 +281,22 @@ class ThreeBoardCycle(SortingCycle):
                 f"sensor {egg.get('SENSOR')}, sequence {seq}, events {sorted(self._detected_events)})"
             )
         if reject_centre is not None:
-            try:
-                swept_at = (int(reply["REJECT_AT"]) - self._origin) * k.direction
-            except (KeyError, ValueError) as exc:
-                raise RuntimeError("Reject sweep position was not reported") from exc
-            if (actual != destination or not approach <= swept_at <= limit
-                    or reply.get("ANGLE") != str(k.infertile_angle) or reply.get("BUSY") != "0"):
-                raise RuntimeError("Reject sweep or gate exit could not be confirmed")
-            holder = next(h for h in self.holders if h.number == self._gate_holder)
-            holder.stage = "ROUTE_COMMANDED"
-            self._reject_gate_centre = None
+            if (detected and actual < destination
+                    and reply.get("REJECT_AT") in (None, "", "0")
+                    and reply.get("ANGLE") == str(k.neutral_angle)
+                    and reply.get("BUSY") == "0"):
+                pass  # Incoming egg paused the belt before sweep trigger; keep sweep armed.
+            else:
+                try:
+                    swept_at = (int(reply["REJECT_AT"]) - self._origin) * k.direction
+                except (KeyError, ValueError) as exc:
+                    raise RuntimeError("Reject sweep position was not reported") from exc
+                if ((not detected and actual != destination) or not approach <= swept_at <= limit
+                        or reply.get("ANGLE") != str(k.infertile_angle) or reply.get("BUSY") != "0"):
+                    raise RuntimeError("Reject sweep or gate exit could not be confirmed")
+                holder = next(h for h in self.holders if h.number == self._gate_holder)
+                holder.stage = "ROUTE_COMMANDED"
+                self._reject_gate_centre = None
         self._checkpoint("STOPPED")
         return detected
 
@@ -298,13 +304,17 @@ class ThreeBoardCycle(SortingCycle):
         if self.count >= self.target:
             raise RuntimeError("Additional egg during batch drain; inspect before recovery")
         holder = Holder(self._last_egg_seq, self.travel, scan_id=str(uuid.uuid4()))
+        previous_holders = list(self.holders)
         self.holders.append(holder)
         self.pending_capture = {"scan_id": holder.scan_id, "egg_seq": self._last_egg_seq,
                                 "position": self.travel}
         self._last_result = {}
         self._checkpoint("EGG_HELD")
-        if self._gate_holder is not None:
-            raise RuntimeError("Next egg arrived before the previous egg cleared the gate; increase feed spacing")
+        k = self.settings.calibration
+        if previous_holders:
+            prev = previous_holders[-1]
+            if holder.chamber_position - prev.chamber_position < 2 * k.gate_clearance_steps:
+                raise RuntimeError("Next egg arrived too close to the previous egg to clear the gate; increase feed spacing")
         manual = False
         try:
             result, verification = self._capture()
@@ -334,17 +344,15 @@ class ThreeBoardCycle(SortingCycle):
             self.count += 1
             holder.stage = "SAVED"
             self.latest_result = {**result, "holder": holder.number, "scan_id": holder.scan_id, "routing_action": action}
-            k = self.settings.calibration
             self._checkpoint("SAVED")
             gate_centre = holder.chamber_position + k.sorter_steps
-            push = self.settings.rig_profile == "unified_v4" and holder.final_class == "INFERTILE"
-            if push:
-                self._gate_holder, holder.stage = holder.number, "REJECT_PENDING"
-                self._reject_gate_centre = gate_centre
-            else:
-                self._position_gate(holder)
             heapq.heappush(events, (gate_centre + k.gate_clearance_steps, 0, "clear", holder.number))
-            message = "The gate will sweep the egg aside as it passes." if push else ""
+            push = self.settings.rig_profile == "unified_v4" and holder.final_class == "INFERTILE"
+            if self._gate_holder is None:
+                push = self._activate_holder_gate(holder, require_egg_hold=True)
+                message = "The gate will sweep the egg aside as it passes." if push else ""
+            else:
+                message = "Queued behind previous egg; gate updates after clearance."
             self._state("DISPLAYING", message, holder=holder.number)
             if not push:
                 self._delay(k.hold_ms / 1000)
@@ -353,17 +361,65 @@ class ThreeBoardCycle(SortingCycle):
         self.review_frame = None
         self._checkpoint("CAPTURE_COMPLETE")
 
-    def _position_gate(self, holder):
+    def _ensure_paused_for_gate(self):
+        egg = self.boards.egg.snapshot().telemetry
+        if egg.get("PAUSED") != "1":
+            reply = self._command(self.boards.egg, "PAUSE")
+            if reply.get("PAUSED") != "1":
+                raise RuntimeError("Egg controller did not confirm pause for gate move")
+            deadline = time.monotonic() + 1.0
+            while True:
+                conveyor = self._command(self.boards.conveyor, "STATUS")
+                if conveyor.get("PAUSED") == "1" and conveyor.get("BUSY") == "0":
+                    break
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("Conveyor did not confirm pause for gate move")
+                self._delay(.02)
+
+    def _gate_health(self, require_egg_hold=True):
+        if require_egg_hold:
+            self._capture_health(lit=False)
+            return
+        super()._capture_health()
+        egg = self.boards.egg.snapshot().telemetry
+        conveyor = self.boards.conveyor.snapshot().telemetry
+        if (egg.get("PAUSED") != "1" or int(egg["EGG_SEQ"]) != self._last_egg_seq
+                or conveyor.get("PAUSED") != "1"):
+            raise RuntimeError("Hardware pause or egg sequence changed during gate move")
+
+    def _activate_holder_gate(self, holder, *, require_egg_hold=False):
+        k = self.settings.calibration
+        gate_centre = holder.chamber_position + k.sorter_steps
+        gate_exit = gate_centre + k.gate_clearance_steps
+        if self.travel >= gate_exit:
+            raise RuntimeError("Egg passed the gate exit before gate routing was armed")
+        push = self.settings.rig_profile == "unified_v4" and holder.final_class == "INFERTILE"
+        if push:
+            lead_steps = math.ceil(1000 * k.reject_lead_ms / (2 * k.speed_us))
+            # If the belt already passed the sweep lead point (or only 1 step remains),
+            # position the gate while stopped instead of scheduling an in-flight sweep.
+            if self.travel >= min(gate_exit - 1, gate_centre - lead_steps) or gate_exit - self.travel < 2:
+                push = False
+        if push:
+            self._gate_holder, holder.stage = holder.number, "REJECT_PENDING"
+            self._reject_gate_centre = gate_centre
+        else:
+            self._position_gate(holder, require_egg_hold=require_egg_hold)
+        return push
+
+    def _position_gate(self, holder, require_egg_hold=True):
         """Complete the gate stroke while the conveyor is held."""
         k = self.settings.calibration
-        self._capture_health(lit=False)
+        if not require_egg_hold:
+            self._ensure_paused_for_gate()
+        self._gate_health(require_egg_hold=require_egg_hold)
         self._state("ROUTING", "Positioning sorting gate; belt held", holder=holder.number)
         self._checkpoint("SERVO_IN_FLIGHT")
         reply = self._command(self.boards.egg, f"SORT:{holder.final_class}")
         angle = k.fertile_angle if holder.final_class == "FERTILE" else k.infertile_angle
         if reply.get("BUSY") != "0" or reply.get("ANGLE") != str(angle):
             raise RuntimeError("Sorting servo did not confirm the required gate position")
-        self._capture_health(lit=False)
+        self._gate_health(require_egg_hold=require_egg_hold)
         self._gate_holder, holder.stage = holder.number, "ROUTE_COMMANDED"
         self._checkpoint("GATE_READY")
 
@@ -382,6 +438,14 @@ class ThreeBoardCycle(SortingCycle):
             self.routed += 1
             self.holders.remove(holder)
             self._checkpoint("GATE_READY")
+        self._activate_next_gate()
+
+    def _activate_next_gate(self):
+        if self._gate_holder is not None or not self.holders:
+            return
+        next_holder = self.holders[0]
+        if next_holder.stage == "SAVED":
+            self._activate_holder_gate(next_holder, require_egg_hold=False)
 
     def _run(self):
         started = last_arrival = time.monotonic()
@@ -409,9 +473,20 @@ class ThreeBoardCycle(SortingCycle):
                 if events:
                     boundary = events[0][0]
                     destination = boundary if self._reject_gate_centre is not None else min(destination, boundary)
+                if self._reject_gate_centre is not None:
+                    lead_steps = math.ceil(1000 * k.reject_lead_ms / (2 * k.speed_us))
+                    if self.travel >= min(destination - 1, self._reject_gate_centre - lead_steps) or destination - self.travel < 2:
+                        holder = next(h for h in self.holders if h.number == self._gate_holder)
+                        self._reject_gate_centre = None
+                        self._position_gate(holder, require_egg_hold=False)
+                        if self.boards.egg.snapshot().telemetry.get("PAUSED") == "1":
+                            self.clear_capture_view()
+                            self._command(self.boards.egg, "RESUME")
                 self._search_deadline = last_arrival + k.jam_timeout_s if self._gate_holder is None else None
                 if self._gate_holder is not None:
-                    self._state("INDEXING", "Egg travelling to gate; wait before feeding", holder=self._gate_holder)
+                    detail = ("Draining final eggs through gate" if self.count >= self.target
+                              else "Egg travelling to gate; next egg will pause at chamber")
+                    self._state("INDEXING", detail, holder=self._gate_holder)
                 else:
                     self._state("SEARCHING", "Gate clear; feed next egg", holder=self.count + 1)
                 detected = self._advance(destination)
