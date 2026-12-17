@@ -297,6 +297,8 @@ class ThreeBoardCycle(SortingCycle):
                 holder = next(h for h in self.holders if h.number == self._gate_holder)
                 holder.stage = "ROUTE_COMMANDED"
                 self._reject_gate_centre = None
+                if detected:
+                    self._command(self.boards.egg, "RESET")
         self._checkpoint("STOPPED")
         return detected
 

@@ -191,6 +191,7 @@ def test_unified_reject_pipelines_continuous_eggs_without_jamming(tmp_path, arri
         assert commands == [
             ("ADVANCE:1000", 0),
             ("ADVANCE_REJECT:417:338:367:450", 100),
+            ("RESET", 467),
             ("ADVANCE:50", 467),
             ("RESET", 517),
             ("ADVANCE_REJECT:367:288:317:450", 517),

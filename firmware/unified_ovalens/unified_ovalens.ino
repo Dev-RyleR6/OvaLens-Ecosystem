@@ -499,7 +499,10 @@ void command(char *line) {
   if (settling) { reply(id, "ERROR:SYSTEM_BUSY"); return; }
 
   if (!strcmp(cmd, "RESET")) {
-    if (rejectReturnMs) {
+    if (angle == neutral && !resetPending && !rejectReturnMs) {
+      reply(id, "OK:SERVO_DONE");
+      report(id);
+    } else if (rejectReturnMs) {
       resetPending = resetCompletionPending = false;
       startGateSweep(neutral, rejectReturnMs, id);
       rejectReturnMs = 0;
