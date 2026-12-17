@@ -158,6 +158,15 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       color: #ffffff;
     }
     button.btn-primary:hover { background: #640000; border-color: #640000; }
+    button.btn-danger-outline {
+      border-color: var(--red-border);
+      color: var(--red);
+      background: var(--surface);
+    }
+    button.btn-danger-outline:hover {
+      background: var(--red-bg);
+      border-color: var(--red);
+    }
 
     .kpi-grid {
       display: grid;
@@ -546,8 +555,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         <div class="meta" id="run-meta"></div>
       </div>
       <div class="actions">
-        <button class="btn btn-primary" id="run-all-btn" type="button" style="display:none">&#9654; Run All</button>
-        <button class="btn" id="purge-data-btn" type="button" style="display:none">Delete Test Data</button>
+        __INTERACTIVE_ACTIONS__
         <button class="btn" id="toggle-all-btn" type="button">Expand All</button>
         <button class="btn" id="reset-manual-btn" type="button">Reset Manual Checks</button>
         <button class="btn" onclick="window.print()" type="button">Print / Save PDF</button>
@@ -600,11 +608,6 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     const IS_LIVE_UI = Boolean(DATA.meta && DATA.meta.interactive && window.location.protocol.startsWith("http"));
     let overrides = {};
     try { overrides = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"); } catch (_) {}
-
-    if (IS_LIVE_UI) {
-      document.getElementById("run-all-btn").style.display = "inline-flex";
-      document.getElementById("purge-data-btn").style.display = "inline-flex";
-    }
 
     function showBanner(msg, isError = false) {
       const el = document.getElementById("status-banner");
@@ -988,7 +991,17 @@ def render_html_scorecard(
         "cases": case_list,
     }
     raw_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
-    html_text = _HTML_TEMPLATE.replace("__REPORT_JSON__", raw_json)
+    interactive_buttons = (
+        '<button class="btn btn-primary" id="run-all-btn" type="button">&#9654; Run All</button>\n'
+        '        <button class="btn btn-danger-outline" id="purge-data-btn" type="button">Delete Test Data</button>'
+        if interactive
+        else ""
+    )
+    html_text = (
+        _HTML_TEMPLATE
+        .replace("__INTERACTIVE_ACTIONS__", interactive_buttons)
+        .replace("__REPORT_JSON__", raw_json)
+    )
     if output_path is not None:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_text(html_text, encoding="utf-8")
