@@ -547,11 +547,13 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       </div>
       <div class="actions">
         <button class="btn btn-primary" id="run-all-btn" type="button" style="display:none">&#9654; Run All</button>
+        <button class="btn" id="purge-data-btn" type="button" style="display:none">Delete Test Data</button>
         <button class="btn" id="toggle-all-btn" type="button">Expand All</button>
         <button class="btn" id="reset-manual-btn" type="button">Reset Manual Checks</button>
         <button class="btn" onclick="window.print()" type="button">Print / Save PDF</button>
       </div>
     </header>
+    <div id="status-banner" style="display:none;margin:-10px 0 16px;padding:10px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font-size:13px;color:var(--text);"></div>
 
     <div class="kpi-grid">
       <div class="kpi-card"><div class="kpi-label">Total Scenarios</div><div class="kpi-value" id="kpi-total">0</div></div>
@@ -601,6 +603,17 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
 
     if (IS_LIVE_UI) {
       document.getElementById("run-all-btn").style.display = "inline-flex";
+      document.getElementById("purge-data-btn").style.display = "inline-flex";
+    }
+
+    function showBanner(msg, isError = false) {
+      const el = document.getElementById("status-banner");
+      if (!el) return;
+      el.style.display = "block";
+      el.style.borderColor = isError ? "var(--red-border)" : "var(--green-border)";
+      el.style.background = isError ? "var(--red-bg)" : "var(--green-bg)";
+      el.style.color = isError ? "var(--red)" : "var(--green)";
+      el.textContent = msg;
     }
 
     function saveOverrides() {
@@ -898,6 +911,27 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     const runAllEl = document.getElementById("run-all-btn");
     if (runAllEl) {
       runAllEl.addEventListener("click", () => triggerRun({ openOnComplete: false }));
+    }
+
+    const purgeEl = document.getElementById("purge-data-btn");
+    if (purgeEl) {
+      purgeEl.addEventListener("click", async () => {
+        if (isRunning) return;
+        purgeEl.disabled = true;
+        try {
+          const res = await fetch("/api/purge", { method: "POST" });
+          const body = await res.json();
+          if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+          const d = body.deleted || {};
+          showBanner(
+            `Deleted QA test data — batches: ${d.batches || 0}, sessions: ${d.sessions || 0}, scans: ${d.scans || 0}, scan images: ${d.scan_images || 0}, devices: ${d.devices || 0}, models: ${d.models || 0}, users: ${d.users || 0}, backups: ${d.backups || 0}.`
+          );
+        } catch (err) {
+          showBanner(`Failed to delete test data: ${err.message}`, true);
+        } finally {
+          purgeEl.disabled = false;
+        }
+      });
     }
 
     document.getElementById("search-input").addEventListener("input", (e) => {

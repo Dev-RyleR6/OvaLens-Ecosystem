@@ -42,7 +42,7 @@ def main(argv=None) -> int:
         forwarded.append("--auto")
     if not include_lockout and "--skip-lockout" not in forwarded:
         forwarded.append("--skip-lockout")
-    if not batch_mode and "--serve" not in forwarded:
+    if not batch_mode and "--serve" not in forwarded and "--purge-test-data" not in forwarded:
         forwarded.append("--serve")
 
     return run_blackbox_suite.main(forwarded)

@@ -147,6 +147,11 @@ def test_interactive_serve_streams_per_case_triggers(tmp_path: Path):
         assert '"status": "PASS"' in raw
         assert "event: done" in raw
         assert out_file.is_file()
+
+        purge_resp = requests.post(base + "/api/purge", timeout=10.0)
+        assert purge_resp.status_code == 200
+        assert purge_resp.json()["status"] == "ok"
+        assert "batches" in purge_resp.json()["deleted"]
     finally:
         proc.terminate()
         try:

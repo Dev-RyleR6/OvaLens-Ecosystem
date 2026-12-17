@@ -173,6 +173,7 @@ class RunContext:
     operator_password: str
     edge_url: str
     skip_lockout: bool = False
+    keep_test_data: bool = False
     catalog_only: bool = False
     on_result: Optional[Callable[[BlackBoxCaseResult], None]] = None
     admin_token: Optional[str] = None
@@ -1863,39 +1864,199 @@ def run_security_cases(ctx: RunContext, selected: Optional[Set[str]]) -> List[Bl
     return results
 
 
+def purge_blackbox_test_data(
+    *,
+    extra_batch_ids: Optional[List[str]] = None,
+    extra_device_ids: Optional[List[str]] = None,
+    extra_model_ids: Optional[List[str]] = None,
+    extra_user_ids: Optional[List[str]] = None,
+    backup_files: Optional[List[str]] = None,
+) -> Dict[str, int]:
+    """Delete QA-generated batches, sessions, scans, images, devices, models, users, logs, and backups."""
+    from sqlalchemy import or_
+    from app.core.config import settings as be_settings
+    from app.core.database import SessionLocal
+    from app.models.audit import AuditLogModel
+    from app.models.batch import BatchModel
+    from app.models.device import DeviceModel
+    from app.models.model_release import ModelReleaseModel
+    from app.models.notification import NotificationReadModel
+    from app.models.scan import EggScanModel
+    from app.models.session import CandlingSessionModel
+    from app.models.user import UserModel
+    from app.services.backup_service import BACKUP_DIR
+    from app.services.model_service import get_model_releases_dir
+
+    counts: Dict[str, int] = {
+        "scans": 0,
+        "scan_images": 0,
+        "sessions": 0,
+        "batches": 0,
+        "devices": 0,
+        "models": 0,
+        "users": 0,
+        "audit_logs": 0,
+        "backups": 0,
+    }
+    extra_batches = list(extra_batch_ids or [])
+    extra_devices = list(extra_device_ids or [])
+    extra_models = [uuid.UUID(str(m)) for m in (extra_model_ids or [])]
+    extra_users = [uuid.UUID(str(u)) for u in (extra_user_ids or [])]
+    clean_backups = [os.path.basename(f) for f in (backup_files or []) if os.path.basename(f).endswith(".json.gz")]
+
+    with SessionLocal() as db:
+        try:
+            batch_filters = [BatchModel.batch_id.like("BB-%"), BatchModel.batch_code.like("BB-%")]
+            if extra_batches:
+                batch_filters.append(BatchModel.batch_id.in_(extra_batches))
+            batch_ids = [r[0] for r in db.query(BatchModel.batch_id).filter(or_(*batch_filters)).all()]
+
+            if batch_ids:
+                scan_rows = db.query(EggScanModel.scan_id).filter(EggScanModel.batch_id.in_(batch_ids)).all()
+                storage_dir = Path(be_settings.STORAGE_DIR)
+                for (sid,) in scan_rows:
+                    img_path = storage_dir / f"{sid}.jpg"
+                    if img_path.is_file():
+                        try:
+                            img_path.unlink()
+                            counts["scan_images"] += 1
+                        except OSError:
+                            pass
+                counts["scans"] = (
+                    db.query(EggScanModel)
+                    .filter(EggScanModel.batch_id.in_(batch_ids))
+                    .delete(synchronize_session=False)
+                )
+                counts["sessions"] = (
+                    db.query(CandlingSessionModel)
+                    .filter(CandlingSessionModel.batch_id.in_(batch_ids))
+                    .delete(synchronize_session=False)
+                )
+                counts["batches"] = (
+                    db.query(BatchModel)
+                    .filter(BatchModel.batch_id.in_(batch_ids))
+                    .delete(synchronize_session=False)
+                )
+
+            dev_filters = [DeviceModel.device_id.like("BB-STATION-%"), DeviceModel.device_id == "SSRF-QA"]
+            if extra_devices:
+                dev_filters.append(DeviceModel.device_id.in_(extra_devices))
+            candidate_devs = [r[0] for r in db.query(DeviceModel.device_id).filter(or_(*dev_filters)).all()]
+            deletable_devs = [
+                did for did in candidate_devs
+                if db.query(CandlingSessionModel.session_id)
+                .filter(CandlingSessionModel.device_id == did)
+                .first() is None
+            ]
+            if deletable_devs:
+                counts["devices"] = (
+                    db.query(DeviceModel)
+                    .filter(DeviceModel.device_id.in_(deletable_devs))
+                    .delete(synchronize_session=False)
+                )
+
+            model_filters = [ModelReleaseModel.version_tag.like("bb-qa-%")]
+            if extra_models:
+                model_filters.append(ModelReleaseModel.release_id.in_(extra_models))
+            model_rows = (
+                db.query(ModelReleaseModel.release_id, ModelReleaseModel.stored_filename)
+                .filter(or_(*model_filters))
+                .all()
+            )
+            model_ids = [r[0] for r in model_rows]
+            if model_ids:
+                rel_dir = Path(get_model_releases_dir())
+                for _, fname in model_rows:
+                    if fname:
+                        fpath = rel_dir / os.path.basename(fname)
+                        if fpath.is_file():
+                            try:
+                                fpath.unlink()
+                            except OSError:
+                                pass
+                counts["models"] = (
+                    db.query(ModelReleaseModel)
+                    .filter(ModelReleaseModel.release_id.in_(model_ids))
+                    .delete(synchronize_session=False)
+                )
+
+            user_filters = [UserModel.email.like("bb.%@example.test")]
+            if extra_users:
+                user_filters.append(UserModel.user_id.in_(extra_users))
+            user_ids = [r[0] for r in db.query(UserModel.user_id).filter(or_(*user_filters)).all()]
+            if user_ids:
+                db.query(NotificationReadModel).filter(NotificationReadModel.user_id.in_(user_ids)).delete(
+                    synchronize_session=False
+                )
+
+            entity_ids = (
+                batch_ids
+                + deletable_devs
+                + [str(m) for m in model_ids]
+                + [str(u) for u in user_ids]
+                + clean_backups
+            )
+            audit_filters = [
+                (AuditLogModel.entity_type == "AUTH") & AuditLogModel.entity_id.like("bb.%@example.test"),
+                (AuditLogModel.entity_type == "BATCH") & AuditLogModel.entity_id.like("BB-%"),
+                (AuditLogModel.entity_type == "DEVICE") & AuditLogModel.entity_id.like("BB-STATION-%"),
+            ]
+            if user_ids:
+                audit_filters.append(AuditLogModel.user_id.in_(user_ids))
+            if entity_ids:
+                audit_filters.append(AuditLogModel.entity_id.in_(entity_ids))
+            counts["audit_logs"] = (
+                db.query(AuditLogModel).filter(or_(*audit_filters)).delete(synchronize_session=False)
+            )
+
+            if user_ids:
+                counts["users"] = (
+                    db.query(UserModel).filter(UserModel.user_id.in_(user_ids)).delete(synchronize_session=False)
+                )
+
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+
+    backup_root = Path(BACKUP_DIR)
+    for fname in clean_backups:
+        bpath = backup_root / fname
+        if bpath.is_file():
+            try:
+                bpath.unlink()
+                counts["backups"] += 1
+            except OSError:
+                pass
+    return counts
+
+
 def _cleanup_context(ctx: RunContext) -> None:
-    hdr = _bearer(ctx.admin_token or ctx.manager_token)
-    if not hdr:
+    if ctx.keep_test_data:
         return
-    # Remove unused empty batches
-    for bid in ctx.cleanup_batch_ids:
-        try:
-            ctx.transport.request("DELETE", f"/api/v1/batches/{bid}", headers=hdr)
-        except Exception:
-            pass
-    # Archive batches that contain QA scan/session audit history so active screens stay clean
-    for bid in ctx.archive_batch_ids:
-        try:
-            ctx.transport.request("PUT", f"/api/v1/batches/{bid}", headers=hdr, json_body={"status": "ARCHIVED"})
-        except Exception:
-            pass
-    # Delete temporary uploaded model releases (Admin)
-    if ctx.admin_token:
-        for mid in ctx.cleanup_model_ids:
+    hdr = _bearer(ctx.admin_token or ctx.manager_token)
+    if hdr:
+        for bid in ctx.cleanup_batch_ids:
             try:
-                ctx.transport.request("DELETE", f"/api/v1/models/{mid}", headers=_bearer(ctx.admin_token))
+                ctx.transport.request("DELETE", f"/api/v1/batches/{bid}", headers=hdr)
             except Exception:
                 pass
-        for uid in ctx.disposable_user_ids:
-            try:
-                # Ensure disposable users created during QA remain suspended/deactivated
-                u = ctx.transport.request("GET", "/api/v1/users", headers=_bearer(ctx.admin_token))
-                if u.status_code == 200:
-                    match = next((x for x in u.json() if x["user_id"] == uid), None)
-                    if match and match.get("is_active"):
-                        ctx.transport.request("PATCH", f"/api/v1/users/{uid}/status", headers=_bearer(ctx.admin_token))
-            except Exception:
-                pass
+        if ctx.admin_token:
+            for mid in ctx.cleanup_model_ids:
+                try:
+                    ctx.transport.request("DELETE", f"/api/v1/models/{mid}", headers=_bearer(ctx.admin_token))
+                except Exception:
+                    pass
+    try:
+        purge_blackbox_test_data(
+            extra_batch_ids=ctx.cleanup_batch_ids + ctx.archive_batch_ids,
+            extra_device_ids=[ctx.primary_device_id] if ctx.primary_device_id else None,
+            extra_model_ids=ctx.cleanup_model_ids,
+            extra_user_ids=ctx.disposable_user_ids,
+            backup_files=ctx.disposable_backup_files,
+        )
+    except Exception:
+        pass
 
 
 def _parse_case_selection(case_arg: Optional[str]) -> Optional[Set[str]]:
@@ -1951,6 +2112,7 @@ def _execute_selection(
     operator_email: str,
     operator_password: str,
     skip_lockout: bool,
+    keep_test_data: bool = False,
     sections: Set[str],
     selected_ids: Optional[Set[str]],
     catalog_only: bool = False,
@@ -1968,6 +2130,7 @@ def _execute_selection(
         operator_password=operator_password,
         edge_url=edge_url,
         skip_lockout=skip_lockout,
+        keep_test_data=keep_test_data,
         catalog_only=catalog_only,
         on_result=on_result,
     )
@@ -2032,6 +2195,18 @@ def _serve_interactive_scorecard(
             self.end_headers()
             self.wfile.write(payload)
 
+        def do_POST(self) -> None:
+            parsed = urlparse(self.path)
+            if parsed.path == "/api/purge":
+                try:
+                    with run_lock:
+                        deleted = purge_blackbox_test_data()
+                    self._write_bytes(200, "application/json", json.dumps({"status": "ok", "deleted": deleted}).encode("utf-8"))
+                except Exception as exc:
+                    self._write_bytes(500, "application/json", json.dumps({"error": str(exc)}).encode("utf-8"))
+                return
+            self._write_bytes(404, "text/plain; charset=utf-8", b"Not Found")
+
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
             if parsed.path in ("/", "/index.html"):
@@ -2093,6 +2268,7 @@ def _serve_interactive_scorecard(
                         operator_email=args.operator_email,
                         operator_password=args.operator_password,
                         skip_lockout=args.skip_lockout,
+                        keep_test_data=args.keep_test_data,
                         sections=sections,
                         selected_ids=selected,
                         catalog_only=False,
@@ -2179,6 +2355,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--operator-password", default="Operator@123")
     parser.add_argument("--api-key", default=None, help="Machine X-API-Key (defaults to backend settings API_KEY)")
     parser.add_argument("--skip-lockout", action="store_true", help="Skip triggering 429 rate limit lockout in S03")
+    parser.add_argument("--keep-test-data", action="store_true", help="Retain QA-created batches/scans after completion")
+    parser.add_argument("--purge-test-data", action="store_true", help="Delete leftover QA-generated records and exit")
     parser.add_argument("--output", default=str(REPO_ROOT / "reports" / "blackbox_scorecard.html"), help="HTML report output path")
     parser.add_argument("--json-output", default=None, help="Optional JSON results output path")
     parser.add_argument("--no-open", action="store_true", help="Do not open HTML report in default browser")
@@ -2189,6 +2367,11 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     api_key = args.api_key or be_settings.API_KEY
     out_path = Path(args.output)
+
+    if args.purge_test_data:
+        deleted = purge_blackbox_test_data()
+        print("Purged QA test records:", json.dumps(deleted))
+        return 0
 
     if args.auto and not args.in_process:
         if _backend_is_reachable(args.base_url):
@@ -2227,6 +2410,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         operator_email=args.operator_email,
         operator_password=args.operator_password,
         skip_lockout=args.skip_lockout,
+        keep_test_data=args.keep_test_data,
         sections=sections,
         selected_ids=selected_ids,
         catalog_only=False,
