@@ -68,7 +68,18 @@ export const apiClient = {
     return res.data;
   },
 
-  logout: () => {
+  logout: async () => {
+    const token = localStorage.getItem('ovalens_auth_token');
+    if (token) {
+      try {
+        await api.post('/auth/logout', undefined, {
+          headers: { Authorization: `Bearer ${token}` },
+          timeout: 3000,
+        });
+      } catch {
+        // Proceed with local token cleanup even if the session was already expired or offline.
+      }
+    }
     localStorage.removeItem('ovalens_auth_token');
     localStorage.removeItem('ovalens_user');
   },

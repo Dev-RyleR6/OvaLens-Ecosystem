@@ -9,7 +9,7 @@ from app.core.database import get_db
 from app.models.session import CandlingSessionModel, CandlingStage
 from app.models.batch import BatchModel, BatchStage, BatchStatus
 from app.schemas.session import SessionCreate, SessionEnd, SessionResponse
-from app.api.deps import verify_api_key, get_current_user
+from app.api.deps import verify_api_key, get_current_user, verify_user_or_api_key
 from app.core.exceptions import OvaLensAPIException
 from app.models.audit import AuditLogModel
 from app.models.user import UserModel
@@ -25,7 +25,8 @@ def list_sessions(
     stage: Optional[CandlingStage] = None,
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(verify_user_or_api_key),
 ):
     query = db.query(CandlingSessionModel)
     if batch_id:
@@ -103,7 +104,11 @@ def create_session(
 
 
 @router.get("/{session_id}", response_model=SessionResponse, summary="Get session metrics by ID")
-def get_session(session_id: UUID, db: Session = Depends(get_db)):
+def get_session(
+    session_id: UUID,
+    db: Session = Depends(get_db),
+    current_user=Depends(verify_user_or_api_key),
+):
     session = db.query(CandlingSessionModel).filter(CandlingSessionModel.session_id == session_id).first()
     if not session:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Session '{session_id}' not found.")

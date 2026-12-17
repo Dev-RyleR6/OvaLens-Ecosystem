@@ -18,6 +18,7 @@ from app.models.audit import AuditLogModel
 from app.models.notification import NotificationReadModel
 
 BACKUP_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "backups")
+MAX_BACKUP_DECOMPRESSED_BYTES = 100 * 1024 * 1024  # 100 MB decompressed safety limit
 
 
 def _iso(dt):
@@ -244,8 +245,11 @@ class BackupService:
     @staticmethod
     def restore_database_snapshot(db: Session, filepath: str) -> Dict[str, Any]:
         """Restore missing records from a gzipped JSON backup inside a single database transaction."""
-        with gzip.open(filepath, "rt", encoding="utf-8") as gz_file:
-            payload = json.load(gz_file)
+        with gzip.open(filepath, "rb") as gz_file:
+            raw_bytes = gz_file.read(MAX_BACKUP_DECOMPRESSED_BYTES + 1)
+        if len(raw_bytes) > MAX_BACKUP_DECOMPRESSED_BYTES:
+            raise ValueError("Backup archive exceeds maximum decompressed size limit.")
+        payload = json.loads(raw_bytes.decode("utf-8"))
 
         data = payload.get("data")
         if not isinstance(data, dict):

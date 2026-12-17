@@ -7,6 +7,7 @@ from app.models.audit import AuditLogModel
 from app.models.settings import HatcherySettingsModel
 from app.models.notification import NotificationReadModel, OperationalAlertModel
 from app.models.model_release import ModelReleaseModel
+from app.models.revoked_token import RevokedTokenModel
 
 __all__ = [
     "UserModel", "UserRole",
@@ -19,4 +20,5 @@ __all__ = [
     "NotificationReadModel",
     "OperationalAlertModel",
     "ModelReleaseModel",
+    "RevokedTokenModel",
 ]

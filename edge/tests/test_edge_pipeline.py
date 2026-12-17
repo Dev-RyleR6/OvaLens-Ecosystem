@@ -290,7 +290,8 @@ def test_edge_telemetry_server_and_heartbeat_payload(tmp_path):
         device_id="TEST-RIG-01",
         host="127.0.0.1",
         port=8099,
-        db=db
+        db=db,
+        api_key="",
     )
     try:
         server.start()
@@ -452,4 +453,58 @@ def test_update_session_set_number_cascades_offline_collisions_and_all_order(tmp
     all_rows = db.get_scans_by_batch("ALL")
     assert all_rows[0]["scan_id"] == newest_scan_id
     assert all_rows[0]["set_number"] == 1
+
+
+def test_edge_telemetry_requires_api_key_and_validates_server_urls(tmp_path):
+    """Edge telemetry server enforces X-API-Key when configured and sync worker blocks unsafe schemes."""
+    import json
+    import urllib.error
+    import urllib.request
+    from types import SimpleNamespace
+    from src.core.edge_server import EdgeTelemetryServer
+    from src.core.settings import EdgeSettings
+    from src.sync.sync_worker import BackgroundSyncWorker
+
+    db = LocalDatabaseManager(db_path=str(tmp_path / "sec_telemetry.db"))
+    station = SimpleNamespace(
+        device_id="TEST-SEC-01",
+        settings=EdgeSettings.unified_board(),
+        camera=None,
+        inference=None,
+        db=db,
+        boards=None,
+        cycle=None,
+        calibrated=False,
+        settings_error="",
+    )
+    server = EdgeTelemetryServer(
+        station=station,
+        device_id="TEST-SEC-01",
+        host="127.0.0.1",
+        port=8115,
+        db=db,
+        api_key="edge-secret-123",
+    )
+    try:
+        server.start()
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with pytest.raises(urllib.error.HTTPError) as unauth:
+            opener.open(f"http://127.0.0.1:{server.port}/api/device", timeout=2.0)
+        assert unauth.value.code == 401
+
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{server.port}/api/device",
+            headers={"X-API-Key": "edge-secret-123"},
+        )
+        with opener.open(req, timeout=2.0) as resp:
+            assert resp.status == 200
+            assert json.loads(resp.read().decode("utf-8"))["device"]["device_id"] == "TEST-SEC-01"
+    finally:
+        server.stop()
+
+    worker = BackgroundSyncWorker(db, api_key="edge-secret-123", device_id="TEST-SEC-01")
+    with pytest.raises(ValueError, match="http:// or https://"):
+        worker.configure_server("file:///etc/passwd")
+    assert BackgroundSyncWorker.probe_server_health("ftp://example.com")["ok"] is False
+    assert BackgroundSyncWorker.probe_operator_auth("javascript:alert(1)", "edge-secret-123")["ok"] is False
 

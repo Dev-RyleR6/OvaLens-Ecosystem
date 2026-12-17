@@ -60,7 +60,7 @@ def test_registered_operator_offline_history_and_batch_audit_preserve_snapshot(e
         with SessionLocal() as db:
             audit = db.query(AuditLogModel).filter_by(entity_id=payload["batch_id"], action="BATCH_CREATED").one()
             assert audit.details["operator_id"] == str(identity)
-        assert client.get(f"/api/v1/sessions/{session_id}").json()["operator_name"] == original_name
+        assert client.get(f"/api/v1/sessions/{session_id}", headers=headers).json()["operator_name"] == original_name
     finally:
         with SessionLocal() as db:
             db.query(CandlingSessionModel).filter_by(session_id=session_id).delete()
@@ -91,30 +91,30 @@ def test_session_throughput_survives_duplicate_upload_and_completion(image_scan)
     scan = payload["scans"][0]
     session_id = scan["session_id"]
     url = f"/api/v1/sessions/{session_id}"
-    assert client.get(url).json()["duration_seconds"] is None
+    assert client.get(url, headers=headers).json()["duration_seconds"] is None
     more = [{**scan, "scan_id": str(uuid4()), "sequence_number": index + 2} for index in range(119)]
     for _ in range(2):
         assert client.post("/api/v1/scans/sync", headers=headers, json={"scans": more}).status_code == 200
-    start = datetime.fromisoformat(client.get(url).json()["started_at"])
+    start = datetime.fromisoformat(client.get(url, headers=headers).json()["started_at"])
     for _ in range(2):
         response = client.put(url + "/end", headers=headers, json={"ended_at": (start + timedelta(seconds=600)).isoformat()})
         assert response.status_code == 200
         assert response.json()["total_scanned"] == 120
         assert response.json()["duration_seconds"] == 600
         assert response.json()["eggs_per_minute"] == 12
-    listed = client.get("/api/v1/sessions", params={"batch_id": scan["batch_id"], "limit": 200}).json()
+    listed = client.get("/api/v1/sessions", params={"batch_id": scan["batch_id"], "limit": 200}, headers=headers).json()
     assert next(item for item in listed if item["session_id"] == session_id)["eggs_per_minute"] == 12
-    analytics = client.get(f"/api/v1/batches/{scan['batch_id']}/analytics").json()
+    analytics = client.get(f"/api/v1/batches/{scan['batch_id']}/analytics", headers=headers).json()
     expected_total = sum(item["duration_seconds"] for item in analytics["sessions"] if item["duration_seconds"] is not None)
     assert analytics["total_scan_duration_seconds"] == expected_total
-    batches = client.get("/api/v1/batches").json()
+    batches = client.get("/api/v1/batches", headers=headers).json()
     assert next(item for item in batches if item["batch_id"] == scan["batch_id"])["total_scan_duration_seconds"] == expected_total
     summary = next(item for item in analytics["sessions"] if item["session_id"] == session_id)
     assert summary["duration_seconds"] == 600 and summary["eggs_per_minute"] == 12
     for invalid in ((start - timedelta(seconds=1)).isoformat(), start.replace(tzinfo=None).isoformat()):
         rejected = client.put(url + "/end", headers=headers, json={"ended_at": invalid})
         assert rejected.status_code == 422 and rejected.json()["error"] == "INVALID_SESSION_END"
-        assert client.get(url).json()["duration_seconds"] == 600
+        assert client.get(url, headers=headers).json()["duration_seconds"] == 600
 
 
 @pytest.fixture
@@ -209,7 +209,7 @@ def test_edge_batch_conflicts_never_overwrite_saved_inventory(edge_batch, field,
     assert client.post("/api/v1/batches/register", headers=headers, json=payload).status_code == 200
     rejected = client.post("/api/v1/batches/register", headers=headers, json={**payload, field: value})
     assert rejected.status_code == 409
-    assert client.get(f"/api/v1/batches/{payload['batch_id']}").json()["initial_egg_count"] == 100
+    assert client.get(f"/api/v1/batches/{payload['batch_id']}", headers=headers).json()["initial_egg_count"] == 100
 
 
 def test_edge_batch_duplicate_code_and_concurrent_replay_create_one_record(edge_batch):
@@ -297,7 +297,7 @@ def test_offline_batch_to_real_backend_replays_lost_ack_then_session_scan_and_en
     restarted._perform_sync()
     assert db.get_pending_batch_count() == db.get_unsynced_count() == 0, restarted.last_error
     assert db.get_session_stats(session_id)["end_synced_at"]
-    assert client.get(f"/api/v1/scans/{scan_id}").json()["batch_id"] == payload["batch_id"]
+    assert client.get(f"/api/v1/scans/{scan_id}", headers=headers).json()["batch_id"] == payload["batch_id"]
 
 
 def test_scan_photo_upload_replay_detail_and_public_image(image_scan):
@@ -314,9 +314,9 @@ def test_scan_photo_upload_replay_detail_and_public_image(image_scan):
         assert (storage / f"{scan_id}.jpg").read_bytes() == data
     assert client.get(ack["image_url"]).content == data
     assert client.post("/api/v1/scans/sync", headers=headers, json=payload).json()["duplicates_ignored"] == 1
-    detail = client.get(f"/api/v1/scans/{scan_id}").json()
+    detail = client.get(f"/api/v1/scans/{scan_id}", headers=headers).json()
     assert detail["image_url"] == detail["thumbnail_url"] == ack["image_url"]
-    items = client.get("/api/v1/scans/search", params={"q": scan_id}).json()["items"]
+    items = client.get("/api/v1/scans/search", params={"q": scan_id}, headers=headers).json()["items"]
     assert len(items) == 1 and items[0]["image_url"] == ack["image_url"]
 
 
@@ -331,7 +331,7 @@ def test_scan_photo_invalid_unknown_and_unauthenticated_uploads(image_scan):
         assert client.post(url, headers=headers, data={"scan_id": scan_id},
             files={"file": ("x.jpg", data, "image/jpeg")}).status_code == 422
     assert not list(storage.iterdir())
-    assert client.get(f"/api/v1/scans/{scan_id}").json()["image_url"] is None
+    assert client.get(f"/api/v1/scans/{scan_id}", headers=headers).json()["image_url"] is None
 
 
 def test_scan_photo_size_limit_and_conflicting_retry_preserve_evidence(image_scan, monkeypatch):
@@ -358,7 +358,7 @@ def test_scan_photo_storage_failure_is_atomic_and_retryable(image_scan, monkeypa
     response = client.post("/api/v1/scans/upload-image", headers=headers, data={"scan_id": scan_id},
         files={"file": ("photo.jpg", data, "image/jpeg")})
     assert response.status_code == 503 and not list(storage.iterdir())
-    assert client.get(f"/api/v1/scans/{scan_id}").json()["image_url"] is None
+    assert client.get(f"/api/v1/scans/{scan_id}", headers=headers).json()["image_url"] is None
     monkeypatch.setattr(scan_images.os, "replace", replace)
     assert client.post("/api/v1/scans/upload-image", headers=headers, data={"scan_id": scan_id},
         files={"file": ("photo.jpg", data, "image/jpeg")}).status_code == 200
@@ -391,7 +391,7 @@ def test_saved_edge_photo_syncs_end_to_end_through_backend(image_scan, tmp_path,
     monkeypatch.setattr("src.sync.sync_worker.requests.post", post)
     worker._perform_sync()
     assert local.get_unsynced_count() == 0 and worker.last_error is None
-    detail = client.get(f"/api/v1/scans/{scan_id}").json()
+    detail = client.get(f"/api/v1/scans/{scan_id}", headers=headers).json()
     assert client.get(detail["image_url"]).content == Path(photo).read_bytes()
     assert (storage / f"{scan_id}.jpg").is_file()
 
@@ -431,36 +431,38 @@ def test_edge_heartbeat_authentication_and_persistence():
 
 
 def test_scan_history_pagination_search_and_confidence_bands():
-    first = client.get("/api/v1/scans/search", params={"limit": 2, "sort": "scanned_at", "order": "asc"})
+    from app.core.config import settings
+    headers = {"X-API-Key": settings.API_KEY}
+    first = client.get("/api/v1/scans/search", params={"limit": 2, "sort": "scanned_at", "order": "asc"}, headers=headers)
     assert first.status_code == 200
     page = first.json()
     assert page["total"] > 100  # The seeded history must remain reachable beyond the old UI cap.
     assert len(page["items"]) == 2
-    second = client.get("/api/v1/scans/search", params={"limit": 2, "offset": 2, "sort": "scanned_at", "order": "asc"}).json()
+    second = client.get("/api/v1/scans/search", params={"limit": 2, "offset": 2, "sort": "scanned_at", "order": "asc"}, headers=headers).json()
     assert second["total"] == page["total"]
     assert not ({item["scan_id"] for item in page["items"]} & {item["scan_id"] for item in second["items"]})
-    older = client.get("/api/v1/scans/search", params={"limit": 2, "offset": 100}).json()
+    older = client.get("/api/v1/scans/search", params={"limit": 2, "offset": 100}, headers=headers).json()
     assert older["items"]
     totals = []
     for band, lower, upper in [("LOW", 0, .75), ("MID", .75, .90), ("HIGH", .90, 1.01)]:
-        response = client.get("/api/v1/scans/search", params={"confidence": band, "limit": 200})
+        response = client.get("/api/v1/scans/search", params={"confidence": band, "limit": 200}, headers=headers)
         assert response.status_code == 200
         result = response.json()
         totals.append(result["total"])
         assert all(lower <= item["confidence"] < upper for item in result["items"])
     assert sum(totals) == page["total"]
-    reviews = client.get("/api/v1/scans/search", params={"confidence": "REVIEW", "limit": 200}).json()
+    reviews = client.get("/api/v1/scans/search", params={"confidence": "REVIEW", "limit": 200}, headers=headers).json()
     assert all(item["routing_action"] == "MANUAL_REVIEW" or
                (item["confidence"] < .70 and not item["is_overridden"]) for item in reviews["items"])
     scan = page["items"][0]
-    found = client.get("/api/v1/scans/search", params={"q": scan["scan_id"]}).json()
+    found = client.get("/api/v1/scans/search", params={"q": scan["scan_id"]}, headers=headers).json()
     assert found["total"] == 1
     assert found["items"][0]["scan_id"] == scan["scan_id"]
-    batch = client.get("/api/v1/scans/search", params={"batch_id": scan["batch_id"], "final_class": scan["final_class"]}).json()
+    batch = client.get("/api/v1/scans/search", params={"batch_id": scan["batch_id"], "final_class": scan["final_class"]}, headers=headers).json()
     assert all(item["batch_id"] == scan["batch_id"] and item["final_class"] == scan["final_class"] for item in batch["items"])
-    assert client.get("/api/v1/scans/search", params={"q": "%"}).json()["total"] == 0
-    assert client.get("/api/v1/scans/search", params={"sort": "unknown"}).status_code == 422
-    assert client.get("/api/v1/scans/search", params={"offset": -1}).status_code == 422
+    assert client.get("/api/v1/scans/search", params={"q": "%"}, headers=headers).json()["total"] == 0
+    assert client.get("/api/v1/scans/search", params={"sort": "unknown"}, headers=headers).status_code == 422
+    assert client.get("/api/v1/scans/search", params={"offset": -1}, headers=headers).status_code == 422
 
 
 def test_device_calibration_requires_authorization_and_persists():
@@ -509,14 +511,16 @@ def test_login_and_me():
 
 
 def test_list_batches():
-    response = client.get("/api/v1/batches")
+    from app.core.config import settings
+    response = client.get("/api/v1/batches", headers={"X-API-Key": settings.API_KEY})
     assert response.status_code == 200
     batches = response.json()
     assert len(batches) >= 4
 
 
 def test_analytics_overview():
-    response = client.get("/api/v1/analytics/overview")
+    from app.core.config import settings
+    response = client.get("/api/v1/analytics/overview", headers={"X-API-Key": settings.API_KEY})
     assert response.status_code == 200
     data = response.json()
     assert data["total_eggs_scanned"] >= 500
@@ -560,21 +564,23 @@ def test_graph_counts_ignore_drifted_session_counters():
 
 
 def test_analytics_scopes_and_chart_totals_reconcile():
-    batches = client.get('/api/v1/batches', params={'limit': 200}).json()
-    overview = client.get('/api/v1/analytics/overview').json()
+    from app.core.config import settings
+    headers = {"X-API-Key": settings.API_KEY}
+    batches = client.get('/api/v1/batches', params={'limit': 200}, headers=headers).json()
+    overview = client.get('/api/v1/analytics/overview', headers=headers).json()
     assert sum(batch['total_scanned'] for batch in batches) == overview['total_eggs_scanned']
     assert sum(batch['fertile_count'] for batch in batches) == overview['total_fertile']
     assert sum(batch['infertile_count'] for batch in batches) == overview['total_infertile']
     for breed in ('KAYUMANGGI', 'ITIM', 'KHAKI'):
         for status in ('INCUBATING', 'CANDLING_DUE', 'COMPLETED'):
             selected = [batch for batch in batches if batch['breed'] == breed and batch['status'] == status]
-            response = client.get('/api/v1/analytics/economic-yield', params={'breed': breed, 'status': status})
+            response = client.get('/api/v1/analytics/economic-yield', params={'breed': breed, 'status': status}, headers=headers)
             assert response.status_code == 200
             economics = response.json()
             expected = sum(batch['infertile_count'] for batch in selected)
             assert economics['penoy_culled_day_10'] == expected
             assert economics['estimated_penoy_salvage_value_php'] == round(expected * economics['penoy_unit_price_php'], 2)
-    assert client.get('/api/v1/analytics/economic-yield', params={'status': 'INVALID'}).status_code == 422
+    assert client.get('/api/v1/analytics/economic-yield', params={'status': 'INVALID'}, headers=headers).status_code == 422
 
 
 def test_forecast_with_scans_and_zero_fertile_never_uses_breed_baseline():
@@ -592,7 +598,8 @@ def test_forecast_with_scans_and_zero_fertile_never_uses_breed_baseline():
 
 
 def test_analytics_economic_yield():
-    response = client.get("/api/v1/analytics/economic-yield")
+    from app.core.config import settings
+    response = client.get("/api/v1/analytics/economic-yield", headers={"X-API-Key": settings.API_KEY})
     assert response.status_code == 200
     data = response.json()
     assert "penoy_culled_day_10" in data
@@ -634,8 +641,9 @@ def test_pdf_and_csv_reports():
 
 
 def test_settings_endpoint():
+    from app.core.config import settings
     # Get settings
-    resp = client.get("/api/v1/settings")
+    resp = client.get("/api/v1/settings", headers={"X-API-Key": settings.API_KEY})
     assert resp.status_code == 200
     data = resp.json()
     assert data["penoy_unit_price_php"] == 14.00
@@ -643,7 +651,8 @@ def test_settings_endpoint():
 
 
 def test_mortality_progression():
-    resp = client.get("/api/v1/analytics/mortality-progression")
+    from app.core.config import settings
+    resp = client.get("/api/v1/analytics/mortality-progression", headers={"X-API-Key": settings.API_KEY})
     assert resp.status_code == 200
     data = resp.json()
     assert data["day_10_outcome"]["day_marker"] == 10
@@ -672,14 +681,16 @@ def test_strict_day_10_two_class_contract():
 
 
 def test_batch_analytics_and_milestones():
+    from app.core.config import settings
+    headers = {"X-API-Key": settings.API_KEY}
     # Check milestones
-    ms_resp = client.post("/api/v1/batches/check-milestones")
+    ms_resp = client.post("/api/v1/batches/check-milestones", headers=headers)
     assert ms_resp.status_code == 200
     ms_data = ms_resp.json()
     assert "evaluated_batches" in ms_data
 
     # Batch Analytics
-    an_resp = client.get("/api/v1/batches/BATCH-2026-08-KAY-01/analytics")
+    an_resp = client.get("/api/v1/batches/BATCH-2026-08-KAY-01/analytics", headers=headers)
     assert an_resp.status_code == 200
     an_data = an_resp.json()
     assert an_data["batch_id"] == "BATCH-2026-08-KAY-01"
@@ -698,7 +709,7 @@ def test_human_in_the_loop_override_audit_logging():
     auth_headers = {"Authorization": f"Bearer {token}"}
 
     # 2. Fetch scans
-    scans_resp = client.get("/api/v1/scans?limit=5")
+    scans_resp = client.get("/api/v1/scans?limit=5", headers=auth_headers)
     assert scans_resp.status_code == 200
     scans = scans_resp.json()
     assert len(scans) > 0
@@ -769,7 +780,7 @@ def test_hatch_yield_forecast_and_backup_service():
     admin_headers = {"Authorization": f"Bearer {admin_token}"}
 
     # 2. Test Day 28 Biological Forecast Endpoint
-    forecast_resp = client.get("/api/v1/batches/BATCH-2026-08-KAY-01/forecast")
+    forecast_resp = client.get("/api/v1/batches/BATCH-2026-08-KAY-01/forecast", headers=admin_headers)
     assert forecast_resp.status_code == 200
     forecast_data = forecast_resp.json()
     assert forecast_data["batch_id"] == "BATCH-2026-08-KAY-01"
@@ -933,7 +944,7 @@ def test_manual_review_routing_action_sync_and_metrics():
             assert session_record.fertile_count == 2
 
         # Verify individual scan attributes
-        scan_detail = client.get(f"/api/v1/scans/{scan_id_2}").json()
+        scan_detail = client.get(f"/api/v1/scans/{scan_id_2}", headers=headers).json()
         assert scan_detail["routing_action"] == "MANUAL_REVIEW"
         assert scan_detail["cradle_index"] == 2
         assert scan_detail["aspect_ratio"] == 0.81
@@ -974,7 +985,7 @@ def test_seventy_percent_automatic_scans_sync_without_false_review_counts():
             totals = scan_totals(db, session_id=session_id)
             assert totals.scanned == 4 and totals.manual_review == 2
         for scan, (_, _, action) in zip(scans, cases):
-            response = client.get("/api/v1/scans/search", params={"confidence": "REVIEW", "q": scan["scan_id"]})
+            response = client.get("/api/v1/scans/search", params={"confidence": "REVIEW", "q": scan["scan_id"]}, headers={"X-API-Key": settings.API_KEY})
             assert response.status_code == 200
             assert response.json()["total"] == int(action == "MANUAL_REVIEW")
     finally:
@@ -990,7 +1001,7 @@ def test_edge_session_end_replay_preserves_time_counts_and_incubation_state(imag
     scan_id, headers, _, payload = image_scan
     session_id = payload["scans"][0]["session_id"]
     batch_id = payload["scans"][0]["batch_id"]
-    before = client.get(f"/api/v1/batches/{batch_id}").json()
+    before = client.get(f"/api/v1/batches/{batch_id}", headers=headers).json()
     ended_at = (datetime.fromisoformat(payload["scans"][0]["scanned_at"]) + timedelta(seconds=1)).astimezone(
         timezone(timedelta(hours=8))).isoformat()
     for _ in range(2):
@@ -999,7 +1010,7 @@ def test_edge_session_end_replay_preserves_time_counts_and_incubation_state(imag
         body = response.json()
         assert datetime.fromisoformat(body["ended_at"]) == datetime.fromisoformat(ended_at)
         assert body["total_scanned"] == 1
-    after = client.get(f"/api/v1/batches/{batch_id}").json()
+    after = client.get(f"/api/v1/batches/{batch_id}", headers=headers).json()
     assert after["status"] == before["status"] and after["current_stage"] == before["current_stage"]
 
 
@@ -1033,7 +1044,7 @@ def test_offline_session_registration_never_regresses_incubation(stage, status, 
                 "operator_name": "Test", "stage": "DAY_10", "started_at": now.isoformat()})
             assert response.status_code == 200
             assert response.json()["session_id"] == session_id
-        batch = client.get(f"/api/v1/batches/{batch_id}").json()
+        batch = client.get(f"/api/v1/batches/{batch_id}", headers=headers).json()
         assert batch["current_stage"] == expected_stage and batch["status"] == status
     finally:
         with SessionLocal() as db:
@@ -1077,7 +1088,7 @@ def test_candling_partial_progress_notification_and_edge_confirmation():
             db.commit()
 
         # Before any scans: NOT_CANDLED and day10_due notification
-        list_0 = {b["batch_id"]: b for b in client.get("/api/v1/batches").json()}
+        list_0 = {b["batch_id"]: b for b in client.get("/api/v1/batches", headers=admin_headers).json()}
         assert list_0[batch_id]["candling_status"] == "NOT_CANDLED"
         feed_0 = {item["notification_id"]: item for item in client.get("/api/v1/notifications", headers=admin_headers).json()["items"]}
         assert f"milestone:day10_due:{batch_id}" in feed_0
@@ -1117,14 +1128,14 @@ def test_candling_partial_progress_notification_and_edge_confirmation():
         )
         assert partial_end.status_code == 200
 
-        list_1 = {b["batch_id"]: b for b in client.get("/api/v1/batches").json()}
+        list_1 = {b["batch_id"]: b for b in client.get("/api/v1/batches", headers=admin_headers).json()}
         summary_1 = list_1[batch_id]
         assert summary_1["current_stage"] == "SETTING"
         assert summary_1["status"] == "CANDLING_DUE"
         assert summary_1["total_scanned"] == 10
         assert summary_1["candling_status"] == "PARTIAL"
 
-        active_batches = {b["batch_id"]: b for b in client.get("/api/v1/batches/active").json()}
+        active_batches = {b["batch_id"]: b for b in client.get("/api/v1/batches/active", headers=api_headers).json()}
         assert active_batches[batch_id]["total_scanned"] == 10
 
         feed_1 = {item["notification_id"]: item for item in client.get("/api/v1/notifications", headers=admin_headers).json()["items"]}
@@ -1140,7 +1151,7 @@ def test_candling_partial_progress_notification_and_edge_confirmation():
         )
         assert confirm_end.status_code == 200
 
-        list_2 = {b["batch_id"]: b for b in client.get("/api/v1/batches").json()}
+        list_2 = {b["batch_id"]: b for b in client.get("/api/v1/batches", headers=admin_headers).json()}
         summary_2 = list_2[batch_id]
         assert summary_2["current_stage"] == "DAY_10"
         assert summary_2["status"] == "INCUBATING"
@@ -1209,7 +1220,7 @@ def test_scan_override_persists_is_overridden_and_reason():
         assert data["overridden_at"] is not None
 
         # Verify get_scan returns is_overridden
-        detail_resp = client.get(f"/api/v1/scans/{scan_id}")
+        detail_resp = client.get(f"/api/v1/scans/{scan_id}", headers=auth_headers)
         assert detail_resp.status_code == 200
         detail = detail_resp.json()
         assert detail["is_overridden"] is True
@@ -1672,8 +1683,8 @@ def test_database_integrity_and_multisession_sync_constraints():
             ]
         })
         assert multi_sync.status_code == 200
-        assert client.get(f"/api/v1/sessions/{session_1}").json()["total_scanned"] == 1
-        assert client.get(f"/api/v1/sessions/{session_2}").json()["total_scanned"] == 1
+        assert client.get(f"/api/v1/sessions/{session_1}", headers=api_headers).json()["total_scanned"] == 1
+        assert client.get(f"/api/v1/sessions/{session_2}", headers=api_headers).json()["total_scanned"] == 1
 
         mismatch = client.post("/api/v1/scans/sync", headers=api_headers, json={
             "scans": [{
@@ -1779,7 +1790,7 @@ def test_backup_snapshot_complete_and_transactional_restore():
         restored = client.post(f"/api/v1/settings/backups/{backup_filename}/restore", headers=admin_headers)
         assert restored.status_code == 200
         assert restored.json()["restored_counts"]["batches"] >= 1
-        assert client.get(f"/api/v1/batches/{batch_id}").status_code == 200
+        assert client.get(f"/api/v1/batches/{batch_id}", headers=admin_headers).status_code == 200
 
         # Active batch endpoint includes explicitly requested closed/cached IDs
         with SessionLocal() as db:
@@ -1787,7 +1798,7 @@ def test_backup_snapshot_complete_and_transactional_restore():
             row.status = BatchStatus.COMPLETED
             row.current_stage = BatchStage.COMPLETED
             db.commit()
-        active_with_id = client.get(f"/api/v1/batches/active?include_ids={batch_id}").json()
+        active_with_id = client.get(f"/api/v1/batches/active?include_ids={batch_id}", headers=admin_headers).json()
         assert any(b["batch_id"] == batch_id and b["status"] == "COMPLETED" for b in active_with_id)
     finally:
         with SessionLocal() as db:
@@ -2409,23 +2420,23 @@ def test_batch_reuse_allocates_unique_sets_and_resolves_offline_conflicts():
         })
         assert sync.status_code == 200
 
-        search = client.get(f"/api/v1/scans/search?batch_id={batch_id}")
+        search = client.get(f"/api/v1/scans/search?batch_id={batch_id}", headers=headers)
         assert search.status_code == 200
         returned_sets = sorted(item["set_number"] for item in search.json()["items"])
         assert returned_sets == [1, 2]
 
-        active = client.get("/api/v1/batches/active")
+        active = client.get("/api/v1/batches/active", headers=headers)
         assert active.status_code == 200
         row = next(item for item in active.json() if item["batch_id"] == batch_id)
         assert row["session_count"] == 3
         assert row["max_set_number"] == 3
 
         # Search supports 'Set N' and sorts sequence_number grouped cleanly by set_number
-        set2_search = client.get(f"/api/v1/scans/search?batch_id={batch_id}&q=Set+2")
+        set2_search = client.get(f"/api/v1/scans/search?batch_id={batch_id}&q=Set+2", headers=headers)
         assert set2_search.status_code == 200
         assert [item["set_number"] for item in set2_search.json()["items"]] == [2]
 
-        seq_sorted = client.get(f"/api/v1/scans/search?batch_id={batch_id}&sort=sequence_number&order=asc")
+        seq_sorted = client.get(f"/api/v1/scans/search?batch_id={batch_id}&sort=sequence_number&order=asc", headers=headers)
         assert seq_sorted.status_code == 200
         assert [item["set_number"] for item in seq_sorted.json()["items"]] == [1, 2]
 

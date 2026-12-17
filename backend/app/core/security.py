@@ -2,6 +2,8 @@ import hashlib
 import hmac
 import base64
 import json
+import secrets
+from uuid import uuid4
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Union, Any
 
@@ -44,8 +46,8 @@ def get_password_hash(password: str) -> str:
             return pwd_context.hash(password)
         except Exception:
             pass
-    # Fallback salted sha256
-    salt = "ovalens_salt"
+    # Fallback random-salted sha256
+    salt = secrets.token_hex(16)
     hash_val = hashlib.sha256((salt + password).encode("utf-8")).hexdigest()
     return f"sha256${salt}${hash_val}"
 
@@ -60,6 +62,7 @@ def create_access_token(subject: Union[str, Any], role: str, expires_delta: Opti
     to_encode = {
         "sub": str(subject),
         "role": role,
+        "jti": str(uuid4()),
         "exp": int(expire.timestamp()),
         "iat": int(datetime.now(timezone.utc).timestamp())
     }
@@ -92,6 +95,10 @@ def decode_access_token(token: str) -> Optional[dict]:
             if len(parts) != 3:
                 return None
             header_b64, payload_b64, sig_b64 = parts
+            header_padded = header_b64 + "=" * (-len(header_b64) % 4)
+            header = json.loads(base64.urlsafe_b64decode(header_padded).decode())
+            if not isinstance(header, dict) or header.get("alg") != "HS256":
+                return None
             expected_sig = hmac.new(
                 settings.JWT_SECRET.encode(),
                 f"{header_b64}.{payload_b64}".encode(),
@@ -102,8 +109,48 @@ def decode_access_token(token: str) -> Optional[dict]:
                 return None
             payload_padded = payload_b64 + "=" * (-len(payload_b64) % 4)
             payload = json.loads(base64.urlsafe_b64decode(payload_padded).decode())
-            if payload.get("exp") and payload["exp"] < datetime.now(timezone.utc).timestamp():
+            exp = payload.get("exp")
+            if not isinstance(exp, (int, float)) or exp < datetime.now(timezone.utc).timestamp():
                 return None
             return payload
         except Exception:
             return None
+
+
+def revoke_token(db, token: str) -> Optional[str]:
+    """Persist a revoked token JTI until its expiry so logged-out JWTs cannot be replayed."""
+    from sqlalchemy.dialects.postgresql import insert
+    from app.models.revoked_token import RevokedTokenModel
+
+    payload = decode_access_token(token)
+    if not payload or not payload.get("jti"):
+        return None
+    jti = str(payload["jti"])
+    exp_ts = payload.get("exp")
+    expires_at = (
+        datetime.fromtimestamp(float(exp_ts), tz=timezone.utc)
+        if isinstance(exp_ts, (int, float))
+        else datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    )
+    now = datetime.now(timezone.utc)
+    db.query(RevokedTokenModel).filter(RevokedTokenModel.expires_at < now).delete(synchronize_session=False)
+    stmt = insert(RevokedTokenModel).values(jti=jti, expires_at=expires_at, revoked_at=now).on_conflict_do_nothing(
+        index_elements=["jti"]
+    )
+    db.execute(stmt)
+    db.commit()
+    return jti
+
+
+def is_token_revoked(db, payload: Optional[dict]) -> bool:
+    """Return True when the decoded token JTI has been explicitly revoked."""
+    from app.models.revoked_token import RevokedTokenModel
+
+    if not payload or not payload.get("jti"):
+        return False
+    return (
+        db.query(RevokedTokenModel.jti)
+        .filter(RevokedTokenModel.jti == str(payload["jti"]))
+        .first()
+        is not None
+    )

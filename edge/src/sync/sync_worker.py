@@ -12,12 +12,20 @@ import hashlib
 from pathlib import Path
 from datetime import datetime
 from uuid import UUID
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 from typing import Optional, List, Dict, Any
 import requests
 
 from ..db.local_db import LocalDatabaseManager
 from ..core.batches import BATCH_FIELDS, same_batch
+
+
+def _validate_server_base_url(api_base_url: str) -> str:
+    target = str(api_base_url or "").strip().rstrip("/")
+    parsed = urlparse(target)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        raise ValueError("Server URL must start with http:// or https://")
+    return target
 
 
 class BackgroundSyncWorker:
@@ -65,7 +73,7 @@ class BackgroundSyncWorker:
         device_id: Optional[str] = None,
     ):
         """Switch backend target at runtime and force fresh session/device registration."""
-        self.api_base_url = api_base_url.strip().rstrip("/")
+        self.api_base_url = _validate_server_base_url(api_base_url)
         if api_key is not None:
             self.api_key = api_key.strip() or os.getenv("API_KEY", "")
         if device_id is not None and device_id.strip():
@@ -83,7 +91,16 @@ class BackgroundSyncWorker:
     @staticmethod
     def probe_server_health(api_base_url: str, timeout: float = 3.0) -> Dict[str, Any]:
         """Synchronously check backend /api/v1/health reachability (run off GUI thread)."""
-        target = api_base_url.strip().rstrip("/")
+        try:
+            target = _validate_server_base_url(api_base_url)
+        except ValueError as exc:
+            return {
+                "ok": False,
+                "status_code": None,
+                "latency_ms": None,
+                "url": str(api_base_url or "").strip(),
+                "error": str(exc),
+            }
         started = time.perf_counter()
         try:
             resp = requests.get(f"{target}/api/v1/health", timeout=timeout)
@@ -106,7 +123,10 @@ class BackgroundSyncWorker:
     @staticmethod
     def probe_operator_auth(api_base_url: str, api_key: str, timeout: float = 3.0) -> Dict[str, Any]:
         """Verify X-API-Key authentication against /api/v1/operators."""
-        target = api_base_url.strip().rstrip("/")
+        try:
+            target = _validate_server_base_url(api_base_url)
+        except ValueError as exc:
+            return {"ok": False, "status_code": None, "error": str(exc)}
         clean_key = (api_key or "").strip()
         if not clean_key:
             return {"ok": False, "status_code": None, "error": "Missing API_KEY (.env or Developer override)"}

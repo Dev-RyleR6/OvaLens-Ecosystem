@@ -1,7 +1,38 @@
+import ipaddress
+import re
 from datetime import datetime
 from typing import Optional, Dict, Any, Literal
+from urllib.parse import urlparse
 from pydantic import BaseModel, Field, ConfigDict, field_validator
 from app.models.device import DeviceStatus
+
+
+def validate_edge_url(value: Optional[str]) -> Optional[str]:
+    """Allow only http(s) URLs targeting non-metadata hosts without credentials or query strings."""
+    if value is None:
+        return None
+    cleaned = value.strip().rstrip("/")
+    if not cleaned:
+        return None
+    if len(cleaned) > 255:
+        raise ValueError("Edge URL must be 255 characters or fewer.")
+    parsed = urlparse(cleaned)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc or not parsed.hostname:
+        raise ValueError("Edge URL must use http:// or https:// with a valid hostname.")
+    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise ValueError("Edge URL must not include credentials, query strings, or fragments.")
+    host = parsed.hostname.strip().lower()
+    try:
+        addr = ipaddress.ip_address(host)
+        if addr.is_link_local or addr.is_multicast or addr.is_unspecified:
+            raise ValueError("Edge URL cannot target link-local, multicast, or unspecified addresses.")
+    except ValueError as exc:
+        if "cannot target" in str(exc):
+            raise
+        # Hostname: allow valid DNS/local hostnames, reject obvious metadata aliases
+        if host in {"metadata.google.internal", "metadata"} or not re.fullmatch(r"[a-z0-9.-]+", host):
+            raise ValueError("Edge URL hostname is invalid or restricted.")
+    return cleaned
 
 
 class DeviceRegister(BaseModel):
@@ -16,6 +47,11 @@ class DeviceRegister(BaseModel):
     conveyor_dist_cm: float = 25.00
     servo_pulse_ms: int = 250
 
+    @field_validator("edge_url")
+    @classmethod
+    def check_edge_url(cls, value: Optional[str]) -> Optional[str]:
+        return validate_edge_url(value)
+
 
 class DeviceHeartbeat(BaseModel):
     ip_address: Optional[str] = None
@@ -24,6 +60,11 @@ class DeviceHeartbeat(BaseModel):
     hardware_platform: Optional[str] = None
     model_version: Optional[str] = None
     telemetry: Optional[Dict[str, Any]] = None
+
+    @field_validator("edge_url")
+    @classmethod
+    def check_edge_url(cls, value: Optional[str]) -> Optional[str]:
+        return validate_edge_url(value)
 
 
 class EdgeCalibrationPatch(BaseModel):

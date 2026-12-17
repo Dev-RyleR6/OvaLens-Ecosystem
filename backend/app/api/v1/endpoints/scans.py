@@ -13,7 +13,7 @@ from app.schemas.scan import ScanSyncPayload, ScanSyncResponse, ScanListItem, Sc
 from app.services.scan_service import ScanService
 from app.services.scan_images import store_scan_image
 from app.services.scan_metrics import review_condition
-from app.api.deps import verify_api_key, get_current_user
+from app.api.deps import verify_api_key, get_current_user, verify_user_or_api_key
 
 router = APIRouter(prefix="/scans", tags=["Egg Scans & Ingestion"])
 
@@ -53,7 +53,8 @@ def list_scans(
     final_class: Optional[FertilityClass] = None,
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(verify_user_or_api_key),
 ):
     query = db.query(EggScanModel).options(joinedload(EggScanModel.session))
     if batch_id:
@@ -76,6 +77,7 @@ def search_scans(
     limit: int = Query(20, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
+    current_user=Depends(verify_user_or_api_key),
 ):
     query = db.query(EggScanModel).options(joinedload(EggScanModel.session))
     if batch_id:
@@ -134,7 +136,7 @@ def search_scans(
 
 
 @router.get("/{scan_id}", response_model=ScanDetailResponse, summary="Get full scan record with bounding boxes")
-def get_scan(scan_id: UUID, db: Session = Depends(get_db)):
+def get_scan(scan_id: UUID, db: Session = Depends(get_db), current_user=Depends(verify_user_or_api_key)):
     scan = db.query(EggScanModel).options(joinedload(EggScanModel.session)).filter(EggScanModel.scan_id == scan_id).first()
     if not scan:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Scan '{scan_id}' not found.")

@@ -4,6 +4,7 @@ import hashlib
 import io
 import math
 import os
+import re
 import shutil
 import tempfile
 import time
@@ -40,6 +41,8 @@ except Exception:
 
 
 MAX_MODEL_UPLOAD_BYTES = 100 * 1024 * 1024  # 100 MB safety ceiling
+MAX_RESULTS_CSV_BYTES = 5 * 1024 * 1024  # 5 MB ceiling for training CSV logs
+VERSION_TAG_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 ALLOWED_EXTENSIONS = {".onnx", ".pt"}
 CLASS_MAP = {
     "0": "FERTILE",
@@ -108,6 +111,16 @@ def _parse_optional_epochs_form(raw: Optional[str]) -> tuple[bool, Optional[int]
             detail="Epochs must be between 1 and 5000.",
         )
     return True, parsed
+
+
+def _validate_version_tag(raw: str) -> str:
+    clean_tag = raw.strip()
+    if not clean_tag or not VERSION_TAG_PATTERN.fullmatch(clean_tag) or ".." in clean_tag:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Version tag must start with a letter or digit and contain only letters, digits, '.', '_' or '-'.",
+        )
+    return clean_tag
 
 
 def _validate_optional_url(raw: Optional[str], label: str) -> Optional[str]:
@@ -372,9 +385,7 @@ class ModelService:
         results_csv: Optional[UploadFile] = None,
         client_ip: Optional[str] = None,
     ) -> ModelReleaseModel:
-        clean_tag = version_tag.strip()
-        if not clean_tag:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Version tag is required.")
+        clean_tag = _validate_version_tag(version_tag)
         clean_artifacts_url = _validate_optional_url(artifacts_url, "Google Drive / artifacts link")
         clean_notebook_url = _validate_optional_url(notebook_url, "Training notebook link")
         if db.query(ModelReleaseModel).filter(ModelReleaseModel.version_tag == clean_tag).first():
@@ -402,7 +413,12 @@ class ModelService:
 
         csv_metrics: Dict[str, Any] = {}
         if results_csv and results_csv.filename:
-            csv_bytes = await results_csv.read()
+            csv_bytes = await results_csv.read(MAX_RESULTS_CSV_BYTES + 1)
+            if len(csv_bytes) > MAX_RESULTS_CSV_BYTES:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail="Training results CSV exceeds the 5 MB limit.",
+                )
             if csv_bytes:
                 csv_metrics = _parse_results_csv(csv_bytes)
 
@@ -520,12 +536,7 @@ class ModelService:
         record = ModelService.get_release(db, release_id)
 
         if version_tag is not None:
-            clean_tag = version_tag.strip()
-            if not clean_tag:
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    detail="Version tag is required.",
-                )
+            clean_tag = _validate_version_tag(version_tag)
             if clean_tag != record.version_tag:
                 dup = (
                     db.query(ModelReleaseModel)
@@ -551,7 +562,12 @@ class ModelService:
 
         merged_metrics: Dict[str, Any] = dict(record.metrics or {})
         if results_csv and results_csv.filename:
-            csv_bytes = await results_csv.read()
+            csv_bytes = await results_csv.read(MAX_RESULTS_CSV_BYTES + 1)
+            if len(csv_bytes) > MAX_RESULTS_CSV_BYTES:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail="Training results CSV exceeds the 5 MB limit.",
+                )
             if csv_bytes:
                 csv_metrics = _parse_results_csv(csv_bytes)
                 merged_metrics.update(csv_metrics)

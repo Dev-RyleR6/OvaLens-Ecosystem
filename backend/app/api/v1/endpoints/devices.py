@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status, Response
 from sqlalchemy.orm import Session
 import requests
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.models.audit import AuditLogModel
 from app.models.device import DeviceModel, DeviceStatus
@@ -15,6 +16,7 @@ from app.schemas.device import (
     DeviceCalibrationUpdate,
     CalibrationDecisionPayload,
     ModelDecisionPayload,
+    validate_edge_url,
 )
 from app.services.model_service import ModelService
 from app.api.deps import verify_api_key, get_current_user, require_admin, require_manager_or_admin
@@ -49,13 +51,24 @@ def get_device_live(
     if not device:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Device '{device_id}' not found.")
 
-    edge_url = device.edge_url or (f"http://{device.ip_address}:8008" if device.ip_address else "http://localhost:8008")
+    raw_edge_url = device.edge_url or (f"http://{device.ip_address}:8008" if device.ip_address else "http://localhost:8008")
+    try:
+        edge_url = validate_edge_url(raw_edge_url)
+    except ValueError:
+        edge_url = None
     # Release any read transaction snapshot before probing Edge over HTTP.
     db.rollback()
     
-    # Actively probe the Edge App's real HTTP server
+    # Actively probe the Edge App's real HTTP server (no redirects to guard against SSRF)
     try:
-        resp = requests.get(f"{edge_url}/api/device", timeout=2.0)
+        if not edge_url:
+            raise ValueError("Invalid Edge URL")
+        resp = requests.get(
+            f"{edge_url}/api/device",
+            headers={"X-API-Key": settings.API_KEY},
+            timeout=2.0,
+            allow_redirects=False,
+        )
         if resp.status_code == 200:
             payload = resp.json()
             live_data = payload.get("device", payload)
@@ -117,9 +130,20 @@ def get_device_camera_preview(
     if not device:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found.")
 
-    edge_url = device.edge_url or (f"http://{device.ip_address}:8008" if device.ip_address else "http://localhost:8008")
+    raw_edge_url = device.edge_url or (f"http://{device.ip_address}:8008" if device.ip_address else "http://localhost:8008")
     try:
-        resp = requests.get(f"{edge_url}/camera/snapshot", timeout=2.5)
+        edge_url = validate_edge_url(raw_edge_url)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid Edge station URL.")
+    try:
+        if not edge_url:
+            raise ValueError("Invalid Edge URL")
+        resp = requests.get(
+            f"{edge_url}/camera/snapshot",
+            headers={"X-API-Key": settings.API_KEY},
+            timeout=2.5,
+            allow_redirects=False,
+        )
         if resp.status_code == 200:
             return Response(content=resp.content, media_type="image/jpeg")
     except Exception:

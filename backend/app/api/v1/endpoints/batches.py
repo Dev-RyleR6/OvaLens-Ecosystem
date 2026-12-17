@@ -15,7 +15,7 @@ from app.schemas.batch import (
 )
 from app.services.batch_service import BatchService
 from app.services.forecast_service import ForecastService
-from app.api.deps import get_current_user, require_manager_or_admin, verify_api_key
+from app.api.deps import get_current_user, require_manager_or_admin, verify_api_key, verify_user_or_api_key
 
 router = APIRouter(prefix="/batches", tags=["Incubation Batches"])
 
@@ -26,7 +26,8 @@ def list_batches(
     breed: Optional[DuckBreed] = None,
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(verify_user_or_api_key),
 ):
     return BatchService.list_batch_summaries(db, status=status, breed=breed, limit=limit, offset=offset)
 
@@ -35,6 +36,7 @@ def list_batches(
 def list_active_batches(
     include_ids: Optional[List[str]] = Query(None),
     db: Session = Depends(get_db),
+    current_user=Depends(verify_user_or_api_key),
 ):
     filters = [BatchModel.status.in_([BatchStatus.INCUBATING, BatchStatus.CANDLING_DUE])]
     if include_ids:
@@ -82,7 +84,10 @@ def register_edge_batch(payload: EdgeBatchRegister, db: Session = Depends(get_db
 
 
 @router.post("/check-milestones", response_model=MilestoneCheckResponse, summary="Evaluate elapsed incubation days and flag due candling/transfer milestones")
-def check_milestones(db: Session = Depends(get_db)):
+def check_milestones(
+    db: Session = Depends(get_db),
+    current_user=Depends(verify_user_or_api_key),
+):
     return BatchService.check_due_milestones(db)
 
 
@@ -96,17 +101,17 @@ def create_batch(
 
 
 @router.get("/{batch_id}", response_model=BatchResponse, summary="Get batch details by ID")
-def get_batch(batch_id: str, db: Session = Depends(get_db)):
+def get_batch(batch_id: str, db: Session = Depends(get_db), current_user=Depends(verify_user_or_api_key)):
     return BatchService.get_batch(db, batch_id)
 
 
 @router.get("/{batch_id}/analytics", response_model=BatchAnalyticsResponse, summary="Get deep batch analytics and embryo mortality breakdown")
-def get_batch_analytics(batch_id: str, db: Session = Depends(get_db)):
+def get_batch_analytics(batch_id: str, db: Session = Depends(get_db), current_user=Depends(verify_user_or_api_key)):
     return BatchService.get_batch_deep_analytics(db, batch_id)
 
 
 @router.get("/{batch_id}/forecast", response_model=BatchForecastResponse, summary="Predict Day 28 hatch yield, revenue forecast, and biological anomalies")
-def get_batch_forecast(batch_id: str, db: Session = Depends(get_db)):
+def get_batch_forecast(batch_id: str, db: Session = Depends(get_db), current_user=Depends(verify_user_or_api_key)):
     return ForecastService.get_batch_forecast(db, batch_id)
 
 
@@ -177,12 +182,12 @@ def finalize_hatch(
 
 
 @router.get("/{batch_id}/summary", response_model=BatchSummaryResponse, summary="Get comprehensive batch metrics summary")
-def get_batch_summary(batch_id: str, db: Session = Depends(get_db)):
+def get_batch_summary(batch_id: str, db: Session = Depends(get_db), current_user=Depends(verify_user_or_api_key)):
     return BatchService.get_batch_summary(db, batch_id)
 
 
 @router.get("/{batch_id}/inventory", response_model=BatchInventoryResponse, summary="Get egg & Penoy inventory reconciliation and proof metrics")
-def get_batch_inventory(batch_id: str, db: Session = Depends(get_db)):
+def get_batch_inventory(batch_id: str, db: Session = Depends(get_db), current_user=Depends(verify_user_or_api_key)):
     return BatchService.get_batch_inventory(db, batch_id)
 
 

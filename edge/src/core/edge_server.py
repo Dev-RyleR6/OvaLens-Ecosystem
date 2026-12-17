@@ -4,6 +4,7 @@ Lightweight daemon server exposing real-time station diagnostics, hardware metri
 and live camera snapshots to the web dashboard and backend without blocking edge sorting.
 """
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+import hmac
 import json
 import os
 import platform
@@ -33,37 +34,54 @@ class EdgeTelemetryHandler(BaseHTTPRequestHandler):
         # Suppress verbose terminal HTTP access logs
         pass
 
-    def send_cors_headers(self):
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key")
+    def send_security_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Cache-Control", "no-store")
+
+    def _is_authorized(self) -> bool:
+        expected = getattr(self.server, "api_key", "") or ""
+        if not expected:
+            return True
+        provided = self.headers.get("X-API-Key", "")
+        return bool(provided) and hmac.compare_digest(provided, expected)
 
     def do_OPTIONS(self):
-        self.send_response(200)
-        self.send_cors_headers()
+        self.send_response(204)
+        self.send_security_headers()
         self.end_headers()
 
     def do_GET(self):
         server: "EdgeTelemetryServer" = self.server  # type: ignore
 
-        if self.path in ("/", "/api/device", "/status", "/api/telemetry"):
-            telemetry = server.get_telemetry()
-            body = json.dumps({"status": "ok", "device": telemetry}, indent=2).encode("utf-8")
+        if self.path == "/health":
+            body = json.dumps({
+                "status": "ONLINE",
+                "timestamp": time.time(),
+            }).encode("utf-8")
             self.send_response(200)
-            self.send_cors_headers()
+            self.send_security_headers()
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+            return
 
-        elif self.path == "/health":
-            body = json.dumps({
-                "status": "ONLINE",
-                "device_id": server.device_id,
-                "timestamp": time.time(),
-            }).encode("utf-8")
+        if not self._is_authorized():
+            body = json.dumps({"error": "Invalid or missing X-API-Key"}).encode("utf-8")
+            self.send_response(401)
+            self.send_security_headers()
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        if self.path in ("/", "/api/device", "/status", "/api/telemetry"):
+            telemetry = server.get_telemetry()
+            body = json.dumps({"status": "ok", "device": telemetry}, indent=2).encode("utf-8")
             self.send_response(200)
-            self.send_cors_headers()
+            self.send_security_headers()
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -73,16 +91,15 @@ class EdgeTelemetryHandler(BaseHTTPRequestHandler):
             jpeg_bytes = server.get_snapshot_jpeg()
             if jpeg_bytes:
                 self.send_response(200)
-                self.send_cors_headers()
+                self.send_security_headers()
                 self.send_header("Content-Type", "image/jpeg")
-                self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
                 self.send_header("Content-Length", str(len(jpeg_bytes)))
                 self.end_headers()
                 self.wfile.write(jpeg_bytes)
             else:
                 body = json.dumps({"error": "No camera frame available"}).encode("utf-8")
                 self.send_response(503)
-                self.send_cors_headers()
+                self.send_security_headers()
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -90,13 +107,13 @@ class EdgeTelemetryHandler(BaseHTTPRequestHandler):
 
         else:
             self.send_response(404)
-            self.send_cors_headers()
+            self.send_security_headers()
             self.end_headers()
 
 
 class EdgeTelemetryServer:
     def __init__(self, station=None, device_id: Optional[str] = None, host: str = "0.0.0.0",
-                 port: int = 8008, camera=None, inference=None, db=None):
+                 port: int = 8008, camera=None, inference=None, db=None, api_key: Optional[str] = None):
         self.station = station
         self.device_id = device_id or (station.device_id if station else os.getenv("DEVICE_ID", "STATION-01-RP5"))
         self.host = host
@@ -104,6 +121,11 @@ class EdgeTelemetryServer:
         self.camera = camera or (station.camera if station else None)
         self.inference = inference or (station.inference if station else None)
         self.db = db or (station.db if station else None)
+        if api_key is not None:
+            self.api_key = api_key.strip()
+        else:
+            station_key = getattr(getattr(getattr(station, "settings", None), "server", None), "api_key", "")
+            self.api_key = (station_key or os.getenv("API_KEY", "")).strip()
         self.start_time = time.time()
         self._httpd: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
@@ -131,6 +153,7 @@ class EdgeTelemetryServer:
         self._httpd.get_telemetry = self.get_telemetry  # type: ignore
         self._httpd.get_snapshot_jpeg = self.get_snapshot_jpeg  # type: ignore
         self._httpd.device_id = self.device_id  # type: ignore
+        self._httpd.api_key = self.api_key  # type: ignore
 
         self._is_running = True
         self._thread = threading.Thread(target=self._serve, daemon=True, name="OvaLens-EdgeTelemetryServer")

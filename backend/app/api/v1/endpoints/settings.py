@@ -8,7 +8,7 @@ from app.models.settings import HatcherySettingsModel
 from app.models.audit import AuditLogModel
 from app.models.user import UserModel
 from app.schemas.settings import HatcherySettingsResponse, HatcherySettingsUpdate
-from app.api.deps import get_current_user, require_admin, require_manager_or_admin
+from app.api.deps import get_current_user, require_admin, require_manager_or_admin, verify_user_or_api_key
 
 router = APIRouter()
 
@@ -35,7 +35,7 @@ def _get_or_create_settings(db: Session) -> HatcherySettingsModel:
 
 
 @router.get("", response_model=HatcherySettingsResponse, summary="Get facility configuration and economic parameters")
-def get_settings(db: Session = Depends(get_db)):
+def get_settings(db: Session = Depends(get_db), current_user=Depends(verify_user_or_api_key)):
     """Fetch current institutional settings, candling thresholds, and economic price rates."""
     return _get_or_create_settings(db)
 

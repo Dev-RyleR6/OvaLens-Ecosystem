@@ -19,6 +19,13 @@ except ImportError:
     _HAVE_REPORTLAB = False
 
 
+def _safe_csv_cell(value) -> str:
+    text = "" if value is None else str(value)
+    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return f"'{text}"
+    return text
+
+
 class ReportService:
     @staticmethod
     def generate_batch_csv(db: Session, batch_id: str) -> str:
@@ -40,16 +47,16 @@ class ReportService:
 
         for scan in scans:
             writer.writerow([
-                str(scan.scan_id),
-                scan.batch_id,
-                str(scan.session_id),
+                _safe_csv_cell(str(scan.scan_id)),
+                _safe_csv_cell(scan.batch_id),
+                _safe_csv_cell(str(scan.session_id)),
                 scan.sequence_number,
-                scan.final_class.value,
+                _safe_csv_cell(scan.final_class.value),
                 float(scan.confidence),
                 scan.inference_ms,
-                scan.routing_action.value,
-                scan.scanned_at.isoformat(),
-                scan.synced_at.isoformat()
+                _safe_csv_cell(scan.routing_action.value),
+                _safe_csv_cell(scan.scanned_at.isoformat()),
+                _safe_csv_cell(scan.synced_at.isoformat()),
             ])
 
         return output.getvalue()
