@@ -1,17 +1,19 @@
+import re
 from typing import List, Optional, Literal
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form, status, Request
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import desc, or_, cast, String
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.scan import EggScanModel, FertilityClass
+from app.models.session import CandlingSessionModel
 from app.models.user import UserModel
 from app.schemas.scan import ScanSyncPayload, ScanSyncResponse, ScanListItem, ScanDetailResponse, ScanOverridePayload, ScanPage
 from app.services.scan_service import ScanService
 from app.services.scan_images import store_scan_image
 from app.services.scan_metrics import review_condition
-from app.api.deps import verify_api_key, get_current_user
+from app.api.deps import verify_api_key, get_current_user, verify_user_or_api_key
 
 router = APIRouter(prefix="/scans", tags=["Egg Scans & Ingestion"])
 
@@ -51,9 +53,10 @@ def list_scans(
     final_class: Optional[FertilityClass] = None,
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user=Depends(verify_user_or_api_key),
 ):
-    query = db.query(EggScanModel)
+    query = db.query(EggScanModel).options(joinedload(EggScanModel.session))
     if batch_id:
         query = query.filter(EggScanModel.batch_id == batch_id)
     if session_id:
@@ -74,8 +77,9 @@ def search_scans(
     limit: int = Query(20, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
+    current_user=Depends(verify_user_or_api_key),
 ):
-    query = db.query(EggScanModel)
+    query = db.query(EggScanModel).options(joinedload(EggScanModel.session))
     if batch_id:
         query = query.filter(EggScanModel.batch_id == batch_id)
     if final_class:
@@ -90,22 +94,50 @@ def search_scans(
         query = query.filter(review_condition())
     if q.strip():
         # Treat user search text literally, including SQL LIKE wildcards.
-        pattern = "%" + q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        query = query.filter(or_(
+        cleaned_q = q.strip()
+        pattern = "%" + cleaned_q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        filters = [
             cast(EggScanModel.scan_id, String).ilike(pattern, escape="\\"),
             EggScanModel.batch_id.ilike(pattern, escape="\\"),
             cast(EggScanModel.sequence_number, String).ilike(pattern, escape="\\"),
-        ))
+        ]
+        set_match = re.fullmatch(r"(?:set\s*|s)#?(\d+)", cleaned_q, re.IGNORECASE)
+        if set_match:
+            set_num = int(set_match.group(1))
+            filters.append(EggScanModel.session.has(CandlingSessionModel.set_number == set_num))
+        seq_match = re.fullmatch(r"#(\d+)", cleaned_q)
+        if seq_match:
+            filters.append(EggScanModel.sequence_number == int(seq_match.group(1)))
+        query = query.filter(or_(*filters))
     total = query.count()
-    column = getattr(EggScanModel, sort)
-    ordering = column.asc() if order == "asc" else column.desc()
-    items = query.order_by(ordering, EggScanModel.scan_id.asc()).offset(offset).limit(limit).all()
+    if sort == "sequence_number":
+        query = query.outerjoin(EggScanModel.session)
+        order_clauses = (
+            [
+                CandlingSessionModel.set_number.asc(),
+                EggScanModel.sequence_number.asc(),
+                EggScanModel.scanned_at.asc(),
+                EggScanModel.scan_id.asc(),
+            ]
+            if order == "asc"
+            else [
+                CandlingSessionModel.set_number.desc(),
+                EggScanModel.sequence_number.desc(),
+                EggScanModel.scanned_at.desc(),
+                EggScanModel.scan_id.asc(),
+            ]
+        )
+        items = query.order_by(*order_clauses).offset(offset).limit(limit).all()
+    else:
+        column = getattr(EggScanModel, sort)
+        ordering = column.asc() if order == "asc" else column.desc()
+        items = query.order_by(ordering, EggScanModel.scan_id.asc()).offset(offset).limit(limit).all()
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 
 
 @router.get("/{scan_id}", response_model=ScanDetailResponse, summary="Get full scan record with bounding boxes")
-def get_scan(scan_id: UUID, db: Session = Depends(get_db)):
-    scan = db.query(EggScanModel).filter(EggScanModel.scan_id == scan_id).first()
+def get_scan(scan_id: UUID, db: Session = Depends(get_db), current_user=Depends(verify_user_or_api_key)):
+    scan = db.query(EggScanModel).options(joinedload(EggScanModel.session)).filter(EggScanModel.scan_id == scan_id).first()
     if not scan:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Scan '{scan_id}' not found.")
     return scan

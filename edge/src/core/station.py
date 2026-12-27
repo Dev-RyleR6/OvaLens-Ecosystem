@@ -1,6 +1,7 @@
 """Application service shared by the operator UI and idle settings UI."""
 import threading
 import time
+from typing import Any, Dict
 import uuid
 from .settings import EdgeSettings, SettingsStore
 from .sorting_cycle import SortingCycle
@@ -68,8 +69,14 @@ class EdgeStation:
                         link.stop()
                         self._manual_light_link = link = None
                 if link is None:
-                    link = self._manual_light_link = BoardLink("LIGHT_CONTROLLER",
-                        self.settings.light_port or "COM9", lambda reason: self._manual_light_cancel.set(), protocol=3)
+                    if self.settings.rig_profile == "unified_v4":
+                        link_role = "UNIFIED"
+                        link_port = self.settings.conveyor_port or "COM5"
+                    else:
+                        link_role = "LIGHT_CONTROLLER"
+                        link_port = self.settings.light_port or "COM9"
+                    link = self._manual_light_link = BoardLink(
+                        link_role, link_port, lambda reason: self._manual_light_cancel.set(), protocol=3)
                     link.start()
                     deadline = time.monotonic() + 5
                     while not link._status_complete:
@@ -187,6 +194,75 @@ class EdgeStation:
                 self.store.save(settings)
             self.settings_error = ""
             return report
+
+    def apply_server_settings(self, server_settings, save: bool = True):
+        """Validate and persist server/developer endpoint settings without invalidating calibration."""
+        with self._lock:
+            snapshot = self.settings.snapshot()
+            snapshot["server"] = dict(server_settings) if isinstance(server_settings, dict) else vars(server_settings)
+            updated = EdgeSettings.from_dict(snapshot)
+            self.settings = updated
+            if save:
+                self.store.save(updated)
+            return updated.server
+
+    def apply_model_update(
+        self,
+        onnx_path: str,
+        *,
+        version_tag: Optional[str] = None,
+        expected_sha256: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Hot-swap an approved ONNX model release when idle and invalidate station readiness."""
+        with self._lock:
+            self.require_idle()
+            identity = self.inference.reload_model(
+                onnx_path,
+                version_tag=version_tag,
+                expected_sha256=expected_sha256,
+            )
+            self.readiness.invalidate("New AI model installed. Inspect and Prepare station before sorting.")
+            return identity
+
+    def apply_calibration_update(self, requested: Dict[str, Any]) -> Dict[str, Any]:
+        """Validate and persist an operator-accepted calibration update when idle."""
+        with self._lock:
+            self.require_idle()
+            settings = EdgeSettings.from_dict(self.settings.snapshot())
+            int_fields = (
+                "holder_steps", "sorter_steps", "gate_clearance_steps", "speed_us",
+                "settle_ms", "hold_ms", "passage_ms", "neutral_angle",
+                "fertile_angle", "infertile_angle", "reject_lead_ms", "reject_sweep_ms",
+            )
+            for field in int_fields:
+                if field in requested and requested[field] is not None:
+                    setattr(settings.calibration, field, int(requested[field]))
+            if "sort_confidence" in requested and requested["sort_confidence"] is not None:
+                settings.detection.sort_confidence = float(requested["sort_confidence"])
+            settings.validate()
+            self.calibrated = False
+            self.settings = settings
+            self.store.save(settings)
+            self.settings_error = ""
+            applied = {
+                "holder_steps": settings.calibration.holder_steps,
+                "sorter_steps": settings.calibration.sorter_steps,
+                "gate_clearance_steps": settings.calibration.gate_clearance_steps,
+                "speed_us": settings.calibration.speed_us,
+                "settle_ms": settings.calibration.settle_ms,
+                "hold_ms": settings.calibration.hold_ms,
+                "passage_ms": settings.calibration.passage_ms,
+                "neutral_angle": settings.calibration.neutral_angle,
+                "fertile_angle": settings.calibration.fertile_angle,
+                "infertile_angle": settings.calibration.infertile_angle,
+                "reject_lead_ms": settings.calibration.reject_lead_ms,
+                "reject_sweep_ms": settings.calibration.reject_sweep_ms,
+                "sort_confidence": settings.detection.sort_confidence,
+            }
+            for legacy_key in ("conveyor_speed_cm_s", "conveyor_dist_cm", "servo_pulse_ms"):
+                if legacy_key in requested and requested[legacy_key] is not None:
+                    applied[legacy_key] = requested[legacy_key]
+            return applied
 
     def apply_camera_controls(self, camera_settings, save=False, live_preview=False):
         """Tune only the current camera; no serial commands or model reconfiguration."""
@@ -375,7 +451,7 @@ class EdgeStation:
                 for link, command in commands:
                     self._check_setup_cancel(cancel)
                     self._check_setup_cancel(self._setup_cancel)
-                    link.command(command).result(3.5)
+                    link.command(command, timeout=4.0).result(4.5)
                 self.validate_calibration(True, cancel=self._setup_cancel, other_cancel=cancel)
                 self._check_setup_cancel(cancel)
                 self._check_setup_cancel(self._setup_cancel)

@@ -290,7 +290,8 @@ def test_edge_telemetry_server_and_heartbeat_payload(tmp_path):
         device_id="TEST-RIG-01",
         host="127.0.0.1",
         port=8099,
-        db=db
+        db=db,
+        api_key="",
     )
     try:
         server.start()
@@ -307,18 +308,203 @@ def test_edge_telemetry_server_and_heartbeat_payload(tmp_path):
         assert telemetry["iot_rig"]["sorter_steps"] == 367
         assert telemetry["iot_rig"]["silent_idle_enabled"] is True
 
-        # Probe the HTTP server
+        # Probe the HTTP server directly on loopback (bypassing system HTTP proxy if configured)
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         url = f"http://127.0.0.1:{server.port}/api/device"
-        req = urllib.request.urlopen(url, timeout=2.0)
+        req = opener.open(url, timeout=2.0)
         assert req.status == 200
         data = json.loads(req.read().decode("utf-8"))
         assert data["status"] == "ok"
         assert data["device"]["device_id"] == "TEST-RIG-01"
 
         # Check health endpoint
-        health_req = urllib.request.urlopen(f"http://127.0.0.1:{server.port}/health", timeout=2.0)
+        health_req = opener.open(f"http://127.0.0.1:{server.port}/health", timeout=2.0)
         assert health_req.status == 200
         health_data = json.loads(health_req.read().decode("utf-8"))
         assert health_data["status"] == "ONLINE"
+
+        # Prepared idle station must report ONLINE (backend DeviceStatus valid) and is_prepared=True
+        assert telemetry["status"] == "ONLINE"
+        assert telemetry["iot_rig"]["is_prepared"] is True
+
+        # Active cycle must use cycle.active (not cycle.is_running) without AttributeError
+        import uuid
+        from src.core.batches import new_batch_record
+        op_id = str(uuid.uuid4())
+        db.cache_operators([{"user_id": op_id, "full_name": "Pedro Penduko", "role": "OPERATOR"}])
+        db.select_operator(op_id)
+        batch = new_batch_record("KAYUMANGGI", "INC-1", 10, "2026-11-10", batch_code="BATCH-TEL-01")
+        db.save_local_batch(batch, "TEST-RIG-01", "Pedro Penduko", op_id)
+        db.remember_batch_selection(batch["batch_id"], "Pedro Penduko", 5)
+        unified_station.cycle = SimpleNamespace(active=True)
+        unified_station.inference = SimpleNamespace(
+            engine=SimpleNamespace(engine_type="ONNX Runtime FP16", onnx_path="edge/models/weights/best_v3.onnx", warmup_complete=True)
+        )
+        active_tel = server.get_telemetry()
+        assert active_tel["status"] == "SCANNING"
+        assert active_tel["ai_model"]["model_version"] == "best_v3.onnx (ONNX Runtime FP16)"
+        assert active_tel["active_operator"] == "Pedro Penduko"
+        assert active_tel["active_batch_code"] == "BATCH-TEL-01"
     finally:
         server.stop()
+
+
+def test_batch_reuse_assigns_second_set_and_prevents_conflicts(tmp_path):
+    """Reusing a batch creates a numbered Set (Set 1, Set 2, ...) and enforces session/set locks."""
+    import sqlite3
+    from src.core.batches import new_batch_record
+
+    db = LocalDatabaseManager(db_path=str(tmp_path / "edge_seq_lock.db"))
+    op_id = str(uuid.uuid4())
+    db.cache_operators([{"user_id": op_id, "full_name": "Tester", "role": "OPERATOR"}])
+    batch = new_batch_record("KAYUMANGGI", "INC-1", 50, "2026-11-10", batch_code="BATCH-SEQ-01")
+    batch_id = batch["batch_id"]
+    db.save_local_batch(batch, "TEST-RIG-01", "Tester", op_id)
+
+    assert db.next_batch_set_number(batch_id) == 1
+    session_1 = str(uuid.uuid4())
+    s1_info = db.create_session(session_1, batch_id, "TEST-RIG-01", "DAY_10", "Tester", op_id, defer_sync=True)
+    assert s1_info["set_number"] == 1
+    rec_1 = db.record_scan(str(uuid.uuid4()), session_1, batch_id, None, "FERTILE", 0.95, 12, "ACCEPT", [])
+    rec_2 = db.record_scan(str(uuid.uuid4()), session_1, batch_id, None, "INFERTILE", 0.91, 14, "REJECT", [])
+    assert rec_1["sequence_number"] == 1 and rec_1["set_number"] == 1
+    assert rec_2["sequence_number"] == 2 and rec_2["set_number"] == 1
+
+    # Reusing the same batch locally starts Set 2 with #001 inside Set 2
+    assert db.next_batch_set_number(batch_id) == 2
+    session_2 = str(uuid.uuid4())
+    s2_info = db.create_session(session_2, batch_id, "TEST-RIG-01", "DAY_10", "Tester", op_id, defer_sync=True)
+    assert s2_info["set_number"] == 2
+    rec_3 = db.record_scan(str(uuid.uuid4()), session_2, batch_id, None, "FERTILE", 0.96, 11, "ACCEPT", [])
+    assert rec_3["sequence_number"] == 1 and rec_3["set_number"] == 2
+
+    # Filtering & Set labels distinguish Set 1 from Set 2
+    set2_scans = db.get_scans_by_batch(batch_id, search_query="Set 2")
+    assert len(set2_scans) == 1 and set2_scans[0]["set_number"] == 2
+
+    # Remote backend telemetry reporting 3 existing sets raises local floor to Set 4
+    db.mark_batch_attempt(batch_id, synced=True)
+    db.cache_batches([{
+        "batch_id": batch_id,
+        "batch_code": "BATCH-SEQ-01",
+        "breed": "KAYUMANGGI",
+        "incubator_id": "INC-1",
+        "initial_egg_count": 50,
+        "set_date": "2026-11-10T00:00:00Z",
+        "total_scanned": 5,
+        "session_count": 3,
+        "max_set_number": 3,
+    }])
+    assert db.next_batch_set_number(batch_id) == 4
+    s4_info = db.create_session(str(uuid.uuid4()), batch_id, "TEST-RIG-01", "DAY_10", "Tester", op_id, defer_sync=True)
+    assert s4_info["set_number"] == 4
+
+    # Explicit duplicate (session_id, sequence_number) is blocked by uq_local_scans_session_seq
+    with pytest.raises(sqlite3.IntegrityError):
+        db.record_scan(str(uuid.uuid4()), session_2, batch_id, 1, "FERTILE", 0.92, 13, "ACCEPT", [])
+
+    # Explicit duplicate (batch_id, set_number) is blocked by uq_local_sessions_batch_set
+    with pytest.raises(sqlite3.IntegrityError):
+        db.create_session(str(uuid.uuid4()), batch_id, "TEST-RIG-01", "DAY_10", "Tester", op_id, set_number=2)
+
+
+def test_update_session_set_number_cascades_offline_collisions_and_all_order(tmp_path):
+    """Server promotion of an offline session cascades subsequent unsynced sets cleanly."""
+    from src.core.batches import new_batch_record
+
+    db = LocalDatabaseManager(db_path=str(tmp_path / "edge_cascade.db"))
+    op_id = str(uuid.uuid4())
+    db.cache_operators([{"user_id": op_id, "full_name": "Tester", "role": "OPERATOR"}])
+    batch = new_batch_record("ITIM", "INC-2", 60, "2026-11-10", batch_code="BATCH-CASC-01")
+    batch_id = batch["batch_id"]
+    db.save_local_batch(batch, "TEST-RIG-01", "Tester", op_id)
+
+    s1, s2, s3, s4 = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+    db.create_session(s1, batch_id, "TEST-RIG-01", "DAY_10", "Tester", op_id)
+    scan_s1 = str(uuid.uuid4())
+    db.record_scan(scan_s1, s1, batch_id, None, "FERTILE", 0.94, 10, "ACCEPT", [])
+    db.mark_scans_synced([scan_s1])
+    db.complete_session(s1)
+    db.mark_session_end_synced(s1, db.get_session_stats(s1)["ended_at"])
+
+    assert db.create_session(s2, batch_id, "TEST-RIG-01", "DAY_10", "Tester", op_id)["set_number"] == 2
+    assert db.create_session(s3, batch_id, "TEST-RIG-01", "DAY_10", "Tester", op_id)["set_number"] == 3
+    assert db.create_session(s4, batch_id, "TEST-RIG-01", "DAY_10", "Tester", op_id)["set_number"] == 4
+
+    # Suppose another station took Sets 2 & 3 on backend, so s2 is promoted from 2 -> 4.
+    db.update_session_set_number(s2, 4)
+
+    assert db.get_session_stats(s1)["set_number"] == 1
+    assert db.get_session_stats(s2)["set_number"] == 4
+    assert db.get_session_stats(s3)["set_number"] == 5
+    assert db.get_session_stats(s4)["set_number"] == 6
+    assert db.next_batch_set_number(batch_id) == 7
+
+    # Also verify 'ALL' batch scan history remains chronological rather than grouping all Set 2+ above newer Set 1
+    db.record_scan(str(uuid.uuid4()), s4, batch_id, None, "FERTILE", 0.92, 11, "ACCEPT", [])
+    other_batch = new_batch_record("KHAKI", "INC-3", 20, "2026-11-12", batch_code="BATCH-CASC-02")
+    other_id = other_batch["batch_id"]
+    db.save_local_batch(other_batch, "TEST-RIG-01", "Tester", op_id)
+    s_new = str(uuid.uuid4())
+    db.create_session(s_new, other_id, "TEST-RIG-01", "DAY_10", "Tester", op_id)
+    newest_scan_id = str(uuid.uuid4())
+    db.record_scan(newest_scan_id, s_new, other_id, None, "INFERTILE", 0.91, 12, "REJECT", [])
+
+    all_rows = db.get_scans_by_batch("ALL")
+    assert all_rows[0]["scan_id"] == newest_scan_id
+    assert all_rows[0]["set_number"] == 1
+
+
+def test_edge_telemetry_requires_api_key_and_validates_server_urls(tmp_path):
+    """Edge telemetry server enforces X-API-Key when configured and sync worker blocks unsafe schemes."""
+    import json
+    import urllib.error
+    import urllib.request
+    from types import SimpleNamespace
+    from src.core.edge_server import EdgeTelemetryServer
+    from src.core.settings import EdgeSettings
+    from src.sync.sync_worker import BackgroundSyncWorker
+
+    db = LocalDatabaseManager(db_path=str(tmp_path / "sec_telemetry.db"))
+    station = SimpleNamespace(
+        device_id="TEST-SEC-01",
+        settings=EdgeSettings.unified_board(),
+        camera=None,
+        inference=None,
+        db=db,
+        boards=None,
+        cycle=None,
+        calibrated=False,
+        settings_error="",
+    )
+    server = EdgeTelemetryServer(
+        station=station,
+        device_id="TEST-SEC-01",
+        host="127.0.0.1",
+        port=8115,
+        db=db,
+        api_key="edge-secret-123",
+    )
+    try:
+        server.start()
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with pytest.raises(urllib.error.HTTPError) as unauth:
+            opener.open(f"http://127.0.0.1:{server.port}/api/device", timeout=2.0)
+        assert unauth.value.code == 401
+
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{server.port}/api/device",
+            headers={"X-API-Key": "edge-secret-123"},
+        )
+        with opener.open(req, timeout=2.0) as resp:
+            assert resp.status == 200
+            assert json.loads(resp.read().decode("utf-8"))["device"]["device_id"] == "TEST-SEC-01"
+    finally:
+        server.stop()
+
+    worker = BackgroundSyncWorker(db, api_key="edge-secret-123", device_id="TEST-SEC-01")
+    with pytest.raises(ValueError, match="http:// or https://"):
+        worker.configure_server("file:///etc/passwd")
+    assert BackgroundSyncWorker.probe_server_health("ftp://example.com")["ok"] is False
+    assert BackgroundSyncWorker.probe_operator_auth("javascript:alert(1)", "edge-secret-123")["ok"] is False
+

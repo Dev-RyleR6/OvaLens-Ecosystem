@@ -19,6 +19,7 @@ import {
   Moon,
   Clock,
   Layers,
+  RotateCcw,
 } from 'lucide-react';
 import { apiClient } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -37,6 +38,7 @@ interface BackupArchive {
 export const SettingsPage: React.FC = () => {
   const { user, updateUser } = useAuth();
   const canManage = user?.role === 'ADMIN' || user?.role === 'MANAGER';
+  const isAdmin = user?.role === 'ADMIN';
   const [saveError, setSaveError] = useState<string | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
   const [backupListError, setBackupListError] = useState<string | null>(null);
@@ -77,8 +79,10 @@ export const SettingsPage: React.FC = () => {
   const [ducklingPrice, setDucklingPrice] = useState(40.00);
   const [kwhRate, setKwhRate] = useState(12.50);
   const [kwhSavedPerEgg, setKwhSavedPerEgg] = useState(0.20);
-  const [conveyorSpeed, setConveyorSpeed] = useState(10.0);
-  const [conveyorDistance, setConveyorDistance] = useState(25.0);
+  const [deviceOfflineTimeoutSeconds, setDeviceOfflineTimeoutSeconds] = useState(90);
+  const [lowFertilityAlertThreshold, setLowFertilityAlertThreshold] = useState(60.0);
+  const [highReviewRateAlertThreshold, setHighReviewRateAlertThreshold] = useState(20.0);
+  const [overdueGraceDays, setOverdueGraceDays] = useState(1);
 
   const [originalFacility, setOriginalFacility] = useState<any>(null);
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
@@ -108,6 +112,10 @@ export const SettingsPage: React.FC = () => {
   const [isLoadingBackups, setIsLoadingBackups] = useState(false);
   const [isCreatingBackup, setIsCreatingBackup] = useState(false);
   const [backupSuccess, setBackupSuccess] = useState(false);
+  const [restoreTarget, setRestoreTarget] = useState<string | null>(null);
+  const [isRestoringBackup, setIsRestoringBackup] = useState(false);
+  const [restoreMessage, setRestoreMessage] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
 
   // --- Preferences State ---
   const [pollingInterval, setPollingInterval] = useState<number>(() => {
@@ -116,6 +124,7 @@ export const SettingsPage: React.FC = () => {
   const [tableDensity, setTableDensity] = useState<'compact' | 'comfortable'>(() => {
     return (localStorage.getItem('ovalens_table_density') as 'compact' | 'comfortable') || 'comfortable';
   });
+  const [defaultPageSize, setDefaultPageSize] = useState<10 | 20 | 50>(() => readPreferences().defaultPageSize);
   const [prefSaved, setPrefSaved] = useState(false);
 
   useEffect(() => {
@@ -139,21 +148,25 @@ export const SettingsPage: React.FC = () => {
         if (data.duckling_unit_price_php !== undefined) setDucklingPrice(data.duckling_unit_price_php);
         else if (data.duckling_unit_price !== undefined) setDucklingPrice(data.duckling_unit_price);
         if (data.electricity_kwh_rate_php !== undefined) setKwhRate(data.electricity_kwh_rate_php);
-        else if (data.kwh_rate_php !== undefined) setKwhRate(data.kwh_rate_php);
+        else if ((data as any).kwh_rate_php !== undefined) setKwhRate((data as any).kwh_rate_php);
         if (data.kwh_saved_per_culled_egg !== undefined) setKwhSavedPerEgg(data.kwh_saved_per_culled_egg);
-        if (data.conveyor_speed_cm_s !== undefined) setConveyorSpeed(data.conveyor_speed_cm_s);
-        if (data.conveyor_distance_cm !== undefined) setConveyorDistance(data.conveyor_distance_cm);
+        if (data.device_offline_timeout_seconds !== undefined) setDeviceOfflineTimeoutSeconds(data.device_offline_timeout_seconds);
+        if (data.low_fertility_alert_threshold !== undefined) setLowFertilityAlertThreshold(data.low_fertility_alert_threshold);
+        if (data.high_review_rate_alert_threshold !== undefined) setHighReviewRateAlertThreshold(data.high_review_rate_alert_threshold);
+        if (data.overdue_grace_days !== undefined) setOverdueGraceDays(data.overdue_grace_days);
 
         setOriginalFacility({
           facility_name: data.facility_name || 'Foundation University Automated Hatchery',
           institution: data.institution || 'Foundation University - Dumaguete City',
           confidence_threshold: data.confidence_threshold ?? 0.85,
-          penoy_unit_price_php: data.penoy_unit_price_php ?? data.penoy_unit_price ?? 14.00,
-          duckling_unit_price_php: data.duckling_unit_price_php ?? data.duckling_unit_price ?? 40.00,
-          electricity_kwh_rate_php: data.electricity_kwh_rate_php ?? data.kwh_rate_php ?? 12.50,
+          penoy_unit_price_php: data.penoy_unit_price_php ?? (data as any).penoy_unit_price ?? 14.00,
+          duckling_unit_price_php: data.duckling_unit_price_php ?? (data as any).duckling_unit_price ?? 40.00,
+          electricity_kwh_rate_php: data.electricity_kwh_rate_php ?? (data as any).kwh_rate_php ?? 12.50,
           kwh_saved_per_culled_egg: data.kwh_saved_per_culled_egg ?? 0.20,
-          conveyor_speed_cm_s: data.conveyor_speed_cm_s ?? 10.0,
-          conveyor_distance_cm: data.conveyor_distance_cm ?? 25.0,
+          device_offline_timeout_seconds: data.device_offline_timeout_seconds ?? 90,
+          low_fertility_alert_threshold: data.low_fertility_alert_threshold ?? 60.0,
+          high_review_rate_alert_threshold: data.high_review_rate_alert_threshold ?? 20.0,
+          overdue_grace_days: data.overdue_grace_days ?? 1,
         });
       }
     } catch (err) {
@@ -243,11 +256,17 @@ export const SettingsPage: React.FC = () => {
     if (originalFacility.institution !== institution) {
       diffs.push({ label: 'Institution Affiliation', oldValue: originalFacility.institution, newValue: institution });
     }
-    if (originalFacility.conveyor_speed_cm_s !== conveyorSpeed) {
-      diffs.push({ label: 'Conveyor Belt Speed', oldValue: `${originalFacility.conveyor_speed_cm_s} cm/s`, newValue: `${conveyorSpeed} cm/s` });
+    if (originalFacility.device_offline_timeout_seconds !== deviceOfflineTimeoutSeconds) {
+      diffs.push({ label: 'Device Offline Timeout', oldValue: `${originalFacility.device_offline_timeout_seconds}s`, newValue: `${deviceOfflineTimeoutSeconds}s` });
     }
-    if (originalFacility.conveyor_distance_cm !== conveyorDistance) {
-      diffs.push({ label: 'Sensor to chute distance', oldValue: `${originalFacility.conveyor_distance_cm} cm`, newValue: `${conveyorDistance} cm` });
+    if (originalFacility.low_fertility_alert_threshold !== lowFertilityAlertThreshold) {
+      diffs.push({ label: 'Low Fertility Alert Threshold', oldValue: `${originalFacility.low_fertility_alert_threshold}%`, newValue: `${lowFertilityAlertThreshold}%` });
+    }
+    if (originalFacility.high_review_rate_alert_threshold !== highReviewRateAlertThreshold) {
+      diffs.push({ label: 'High Review Rate Alert Threshold', oldValue: `${originalFacility.high_review_rate_alert_threshold}%`, newValue: `${highReviewRateAlertThreshold}%` });
+    }
+    if (originalFacility.overdue_grace_days !== overdueGraceDays) {
+      diffs.push({ label: 'Overdue Task Grace Days', oldValue: `${originalFacility.overdue_grace_days}d`, newValue: `${overdueGraceDays}d` });
     }
     return diffs;
   };
@@ -265,8 +284,10 @@ export const SettingsPage: React.FC = () => {
         duckling_unit_price_php: ducklingPrice,
         electricity_kwh_rate_php: kwhRate,
         kwh_saved_per_culled_egg: kwhSavedPerEgg,
-        conveyor_speed_cm_s: conveyorSpeed,
-        conveyor_distance_cm: conveyorDistance,
+        device_offline_timeout_seconds: deviceOfflineTimeoutSeconds,
+        low_fertility_alert_threshold: lowFertilityAlertThreshold,
+        high_review_rate_alert_threshold: highReviewRateAlertThreshold,
+        overdue_grace_days: overdueGraceDays,
       });
       setOriginalFacility({
         facility_name: facilityName,
@@ -276,8 +297,10 @@ export const SettingsPage: React.FC = () => {
         duckling_unit_price_php: ducklingPrice,
         electricity_kwh_rate_php: kwhRate,
         kwh_saved_per_culled_egg: kwhSavedPerEgg,
-        conveyor_speed_cm_s: conveyorSpeed,
-        conveyor_distance_cm: conveyorDistance,
+        device_offline_timeout_seconds: deviceOfflineTimeoutSeconds,
+        low_fertility_alert_threshold: lowFertilityAlertThreshold,
+        high_review_rate_alert_threshold: highReviewRateAlertThreshold,
+        overdue_grace_days: overdueGraceDays,
       });
       setIsConfirmOpen(false);
       setSaveSuccess(true);
@@ -357,15 +380,41 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
+  const handleConfirmRestoreBackup = async () => {
+    if (!restoreTarget) return;
+    setIsRestoringBackup(true);
+    setRestoreError(null);
+    setRestoreMessage(null);
+    try {
+      const res = await apiClient.restoreBackup(restoreTarget);
+      const summary = Object.entries(res.restored_counts || {})
+        .filter(([, count]) => count > 0)
+        .map(([table, count]) => `${table}: ${count}`)
+        .join(', ');
+      setRestoreMessage(
+        summary
+          ? `Restored snapshot ${restoreTarget} (${summary}).`
+          : `Checked snapshot ${restoreTarget} — all archived records are already present.`
+      );
+      setRestoreTarget(null);
+      await fetchSettings();
+    } catch (err: any) {
+      setRestoreError(err?.response?.data?.detail || `Could not restore snapshot ${restoreTarget}.`);
+      setRestoreTarget(null);
+    } finally {
+      setIsRestoringBackup(false);
+    }
+  };
+
   const handleSavePreferences = (e: React.FormEvent) => {
     e.preventDefault();
-    savePreferences({ pollingInterval, tableDensity, theme });
+    savePreferences({ pollingInterval, tableDensity, theme, defaultPageSize });
     setPrefSaved(true);
     setTimeout(() => setPrefSaved(false), 3000);
   };
 
   return (
-    <div className="space-y-6 min-w-0 pb-10">
+    <div className="space-y-6 min-w-0 pb-8">
       {/* Page Header */}
       <div className="page-header">
         <div>
@@ -435,9 +484,9 @@ export const SettingsPage: React.FC = () => {
         />
       )}
       {canManage && activeTab === 'facility' && isLoading && !originalFacility && (
-        <div role="status" aria-busy="true" className="fu-card p-6 space-y-4">
+        <div role="status" aria-busy="true" className="fu-card p-5 sm:p-6 space-y-4">
           <p className="text-slate-600">Loading facility settings…</p>
-          <div aria-hidden="true" className="h-24 bg-slate-100 dark:bg-slate-800 rounded animate-pulse" />
+          <div aria-hidden="true" className="h-24 bg-slate-100 rounded animate-pulse" />
         </div>
       )}
       {canManage && activeTab === 'facility' && isError && originalFacility && (
@@ -457,13 +506,13 @@ export const SettingsPage: React.FC = () => {
         <form onSubmit={(e) => { e.preventDefault(); setIsConfirmOpen(true); }} className="space-y-6">
           {saveError && <p role="alert" className="p-4 bg-red-50 text-red-800 border border-red-300 rounded-xl">{saveError}</p>}
           {saveSuccess && (
-            <div role="status" className="p-3.5 bg-emerald-500/10 border border-emerald-500/20 rounded-lg flex items-center gap-2.5 text-emerald-800 dark:text-emerald-300 text-sm font-medium">
-              <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <div role="status" className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center gap-2.5 text-emerald-800 text-sm font-medium">
+              <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>Facility settings successfully saved to PostgreSQL database!</span>
             </div>
           )}
 
-          <section aria-labelledby="facility-profile-heading" className="fu-card p-4 sm:p-6">
+          <section aria-labelledby="facility-profile-heading" className="fu-card p-5 sm:p-6">
             <header className="mb-5 space-y-1 border-b border-border pb-4">
               <h2 id="facility-profile-heading" className="section-heading">Institution &amp; Facility Profile</h2>
               <p className="max-w-prose text-sm text-muted-foreground">Primary hatchery identification printed on session records and official certificates.</p>
@@ -498,7 +547,7 @@ export const SettingsPage: React.FC = () => {
             </div>
           </section>
 
-          <section aria-labelledby="facility-economics-heading" className="fu-card p-4 sm:p-6">
+          <section aria-labelledby="facility-economics-heading" className="fu-card p-5 sm:p-6">
             <header className="mb-5 space-y-1 border-b border-border pb-4">
               <h2 id="facility-economics-heading" className="section-heading">Economic Valuation &amp; Utility Tariffs</h2>
               <p className="max-w-prose text-sm text-muted-foreground">Prices for Penoy and ducklings, plus inputs for estimating incubator energy savings.</p>
@@ -597,12 +646,12 @@ export const SettingsPage: React.FC = () => {
             </div>
           </section>
 
-          <section aria-labelledby="facility-sorter-heading" className="fu-card p-4 sm:p-6">
+          <section aria-labelledby="facility-sorter-heading" className="fu-card p-5 sm:p-6">
             <header className="mb-5 space-y-1 border-b border-border pb-4">
-              <h2 id="facility-sorter-heading" className="section-heading">AI Vision &amp; Conveyor Sorter Parameters</h2>
-              <p className="max-w-prose text-sm text-muted-foreground">Real-time classification confidence cutoff and physical actuator timing offsets.</p>
+              <h2 id="facility-sorter-heading" className="section-heading">AI Vision Baseline Parameters</h2>
+              <p className="max-w-prose text-sm text-muted-foreground">Facility-wide minimum confidence cutoff. Station-specific stepper timing and servo angles are calibrated per sorter in Device configuration.</p>
             </header>
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-5">
+            <div className="max-w-md">
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <label htmlFor="settingspage-yolov8-confidence-threshold" className="text-sm font-medium text-foreground">
@@ -632,57 +681,91 @@ export const SettingsPage: React.FC = () => {
                   Scans below this score trigger <strong className="font-semibold text-foreground">Manual Review</strong> diverter routing.
                 </p>
               </div>
+            </div>
+          </section>
 
+          <section aria-labelledby="facility-status-thresholds-heading" className="fu-card p-5 sm:p-6">
+            <header className="mb-5 space-y-1 border-b border-border pb-4">
+              <h2 id="facility-status-thresholds-heading" className="section-heading">Status &amp; Alert Thresholds</h2>
+              <p className="max-w-prose text-sm text-muted-foreground">Control device offline timing, unusual defect triggers, and overdue accountability reminders.</p>
+            </header>
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-5">
               <div className="space-y-1.5">
-                <label htmlFor="settingspage-field-3" className="block text-sm font-medium text-foreground">
-                  Conveyor belt speed
+                <label htmlFor="settings-device-offline-timeout" className="block text-sm font-medium text-foreground">
+                  Device offline timeout (sec)
                 </label>
-                <div className="relative">
-                  <input
-                    id="settingspage-field-3"
-                    type="number"
-                    step="0.5"
-                    min="1"
-                    value={conveyorSpeed}
-                    onChange={(e) => setConveyorSpeed(Number(e.target.value))}
-                    className="w-full min-h-11 pl-3.5 pr-14 py-2.5 text-sm bg-card border border-border rounded-lg text-foreground font-medium tabular-nums hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-colors shadow-xs"
-                  />
-                  <div aria-hidden="true" className="absolute inset-y-0 right-0 pr-3.5 flex items-center pointer-events-none text-xs text-muted-foreground font-medium">
-                    cm/s
-                  </div>
-                </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  Linear sorting belt translation speed for servo optical synchronization.
-                </p>
+                <input
+                  id="settings-device-offline-timeout"
+                  type="number"
+                  min={15}
+                  max={3600}
+                  step={5}
+                  value={deviceOfflineTimeoutSeconds}
+                  onChange={(e) => setDeviceOfflineTimeoutSeconds(Number(e.target.value))}
+                  className="w-full min-h-11 px-3.5 py-2.5 text-sm bg-card border border-border rounded-lg text-foreground font-medium tabular-nums hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-colors shadow-xs"
+                  required
+                />
+                <p className="text-xs text-muted-foreground">Marks station Offline when heartbeat stalls (15–3600s).</p>
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="settingspage-field-4" className="block text-sm font-medium text-foreground">
-                  Optical sensor to chute
+                <label htmlFor="settings-low-fertility-threshold" className="block text-sm font-medium text-foreground">
+                  Low fertility alert (%)
                 </label>
-                <div className="relative">
-                  <input
-                    id="settingspage-field-4"
-                    type="number"
-                    step="1.0"
-                    min="5"
-                    value={conveyorDistance}
-                    onChange={(e) => setConveyorDistance(Number(e.target.value))}
-                    className="w-full min-h-11 pl-3.5 pr-12 py-2.5 text-sm bg-card border border-border rounded-lg text-foreground font-medium tabular-nums hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-colors shadow-xs"
-                  />
-                  <div aria-hidden="true" className="absolute inset-y-0 right-0 pr-3.5 flex items-center pointer-events-none text-xs text-muted-foreground font-medium">
-                    cm
-                  </div>
-                </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  Distance from optical trip-beam to physical penoy diverter chute flap.
-                </p>
+                <input
+                  id="settings-low-fertility-threshold"
+                  type="number"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={lowFertilityAlertThreshold}
+                  onChange={(e) => setLowFertilityAlertThreshold(Number(e.target.value))}
+                  className="w-full min-h-11 px-3.5 py-2.5 text-sm bg-card border border-border rounded-lg text-foreground font-medium tabular-nums hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-colors shadow-xs"
+                  required
+                />
+                <p className="text-xs text-muted-foreground">Flags batch defect alert when Day 10 fertility falls below cutoff.</p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="settings-high-review-threshold" className="block text-sm font-medium text-foreground">
+                  High manual review alert (%)
+                </label>
+                <input
+                  id="settings-high-review-threshold"
+                  type="number"
+                  min={1}
+                  max={100}
+                  step={1}
+                  value={highReviewRateAlertThreshold}
+                  onChange={(e) => setHighReviewRateAlertThreshold(Number(e.target.value))}
+                  className="w-full min-h-11 px-3.5 py-2.5 text-sm bg-card border border-border rounded-lg text-foreground font-medium tabular-nums hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-colors shadow-xs"
+                  required
+                />
+                <p className="text-xs text-muted-foreground">Flags lighting/camera review alerts above this Manual Review share.</p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="settings-overdue-grace-days" className="block text-sm font-medium text-foreground">
+                  Overdue grace window (days)
+                </label>
+                <input
+                  id="settings-overdue-grace-days"
+                  type="number"
+                  min={0}
+                  max={14}
+                  step={1}
+                  value={overdueGraceDays}
+                  onChange={(e) => setOverdueGraceDays(Number(e.target.value))}
+                  className="w-full min-h-11 px-3.5 py-2.5 text-sm bg-card border border-border rounded-lg text-foreground font-medium tabular-nums hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-colors shadow-xs"
+                  required
+                />
+                <p className="text-xs text-muted-foreground">Escalates unstarted Day 10/28 batches into Accountability alerts.</p>
               </div>
             </div>
           </section>
 
           {/* Action Footer */}
-          <div className="fu-card p-4 flex flex-wrap items-center justify-between gap-4 border border-border shadow-xs">
+          <div className="fu-card p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 border border-border shadow-xs">
             <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
               {calculateDiffs().length > 0 ? (
                 <>
@@ -728,7 +811,7 @@ export const SettingsPage: React.FC = () => {
       {activeTab === 'account' && (
         <div className="space-y-6">
           {/* Account Details Card */}
-          <div className="fu-card p-6">
+          <div className="fu-card p-5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-border mb-5">
               <div className="flex items-center gap-3.5 min-w-0">
                 <div aria-hidden="true" className="shrink-0 w-12 h-12 rounded-xl bg-brand/10 border border-brand/20 flex items-center justify-center text-brand font-bold text-lg shadow-xs">
@@ -761,7 +844,7 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           {/* Edit Profile Name Form */}
-          <div className="fu-card p-6">
+          <div className="fu-card p-5 sm:p-6">
             <div className="flex items-start justify-between gap-4 pb-4 mb-5 border-b border-border">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-lg bg-brand/10 border border-brand/20 flex items-center justify-center text-brand shrink-0">
@@ -775,15 +858,15 @@ export const SettingsPage: React.FC = () => {
             </div>
 
             {profileSuccess && (
-              <div role="status" className="mb-4 p-3.5 bg-emerald-500/10 border border-emerald-500/20 rounded-lg flex items-center gap-2.5 text-emerald-800 dark:text-emerald-300 text-sm font-medium">
-                <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <div role="status" className="mb-4 p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center gap-2.5 text-emerald-800 text-sm font-medium">
+                <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>Profile name updated successfully!</span>
               </div>
             )}
 
             {profileError && (
-              <div role="alert" className="mb-4 p-3.5 bg-red-500/10 border border-red-500/20 rounded-lg flex items-center gap-2.5 text-red-800 dark:text-red-300 text-sm font-medium">
-                <AlertTriangle aria-hidden="true" className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
+              <div role="alert" className="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg flex items-center gap-2.5 text-red-800 text-sm font-medium">
+                <AlertTriangle aria-hidden="true" className="w-4 h-4 text-red-600 shrink-0" />
                 <span>{profileError}</span>
               </div>
             )}
@@ -819,10 +902,10 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           {/* Change Password Form */}
-          <div className="fu-card p-6">
+          <div className="fu-card p-5 sm:p-6">
             <div className="flex items-start justify-between gap-4 pb-4 mb-5 border-b border-border">
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
+                <div className="w-9 h-9 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700 shrink-0">
                   <Key aria-hidden="true" className="w-4 h-4" />
                 </div>
                 <div>
@@ -833,15 +916,15 @@ export const SettingsPage: React.FC = () => {
             </div>
 
             {passwordSuccess && (
-              <div role="status" className="mb-4 p-3.5 bg-emerald-500/10 border border-emerald-500/20 rounded-lg flex items-center gap-2.5 text-emerald-800 dark:text-emerald-300 text-sm font-medium">
-                <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <div role="status" className="mb-4 p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center gap-2.5 text-emerald-800 text-sm font-medium">
+                <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>Password changed successfully! Keep your new credentials secure.</span>
               </div>
             )}
 
             {passwordError && (
-              <div role="alert" className="mb-4 p-3.5 bg-red-500/10 border border-red-500/20 rounded-lg flex items-center gap-2.5 text-red-800 dark:text-red-300 text-sm font-medium">
-                <AlertTriangle aria-hidden="true" className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
+              <div role="alert" className="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg flex items-center gap-2.5 text-red-800 text-sm font-medium">
+                <AlertTriangle aria-hidden="true" className="w-4 h-4 text-red-600 shrink-0" />
                 <span>{passwordError}</span>
               </div>
             )}
@@ -937,7 +1020,7 @@ export const SettingsPage: React.FC = () => {
       {/* ========================================================================= */}
       {canManage && activeTab === 'backups' && (
         <div className="space-y-6">
-          <div className="fu-card p-6">
+          <div className="fu-card p-5 sm:p-6">
             <div className="section-header pb-4 mb-5 border-b border-border">
               <div className="flex items-start gap-3 min-w-0">
                 <div className="w-9 h-9 rounded-lg bg-brand/10 border border-brand/20 flex items-center justify-center text-brand shrink-0 mt-0.5">
@@ -983,9 +1066,20 @@ export const SettingsPage: React.FC = () => {
             )}
             {downloadingBackup && <p role="status" className="mt-4 text-slate-600 [overflow-wrap:anywhere]">Downloading {downloadingBackup}…</p>}
             {backupSuccess && (
-              <div role="status" className="mt-4 p-3 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center gap-2 text-emerald-800 text-sm font-medium">
+              <div role="status" className="mt-4 p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center gap-2.5 text-emerald-800 text-sm font-medium">
                 <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>New database backup snapshot created successfully!</span>
+              </div>
+            )}
+            {restoreError && (
+              <div role="alert" className="mt-4 p-4 bg-red-50 text-red-800 border border-red-300 rounded-xl [overflow-wrap:anywhere]">
+                <p>{restoreError}</p>
+              </div>
+            )}
+            {restoreMessage && (
+              <div role="status" className="mt-4 p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center gap-2.5 text-emerald-800 text-sm font-medium [overflow-wrap:anywhere]">
+                <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>{restoreMessage}</span>
               </div>
             )}
 
@@ -1007,7 +1101,7 @@ export const SettingsPage: React.FC = () => {
                 </div>
               )}
               {hasLoadedBackups && backups.length === 0 ? (
-                <div className="py-8 text-center text-slate-600 bg-slate-50 dark:bg-slate-800/50 rounded-lg border border-slate-200 dark:border-slate-700">
+                <div className="py-8 text-center text-slate-600 bg-slate-50 rounded-lg border border-border">
                   No backup archives found. Click "Create Backup Snapshot" to generate the first archive.
                 </div>
               ) : hasLoadedBackups && backups.length > 0 ? (
@@ -1024,27 +1118,45 @@ export const SettingsPage: React.FC = () => {
                     <tbody className="divide-y divide-border">
                       {backups.map((b) => (
                         <tr key={b.filename} className="hover:bg-muted/30 transition-colors">
-                          <td className="px-4 py-3 font-mono text-foreground font-medium max-w-80 [overflow-wrap:anywhere]">
+                          <td className="px-4 font-mono text-foreground font-medium max-w-80 [overflow-wrap:anywhere]">
                             <div className="flex items-center gap-2">
-                              <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-brand/10 text-brand uppercase border border-brand/20">
+                              <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-maroon-50 text-brand uppercase border border-maroon-200">
                                 JSON.GZ
                               </span>
                               <span>{b.filename}</span>
                             </div>
                           </td>
-                          <td className="px-4 py-3 text-muted-foreground tabular-nums">{b.file_size_kb} KB</td>
-                          <td className="px-4 py-3 text-muted-foreground tabular-nums">{new Date(b.created_at).toLocaleString()}</td>
-                          <td className="px-4 py-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => { void handleDownloadBackup(b.filename); }}
-                              disabled={Boolean(downloadingBackup)}
-                              aria-label={`Download archive ${b.filename}`}
-                              className="secondary-action"
-                            >
-                              <Download aria-hidden="true" />
-                              <span>{downloadingBackup === b.filename ? 'Downloading…' : 'Download .gz'}</span>
-                            </button>
+                          <td className="px-4 text-muted-foreground tabular-nums">{b.file_size_kb} KB</td>
+                          <td className="px-4 text-muted-foreground tabular-nums">{new Date(b.created_at).toLocaleString()}</td>
+                          <td className="px-4 text-right">
+                            <div className="inline-flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => { void handleDownloadBackup(b.filename); }}
+                                disabled={Boolean(downloadingBackup) || isRestoringBackup}
+                                aria-label={`Download archive ${b.filename}`}
+                                className="secondary-action"
+                              >
+                                <Download aria-hidden="true" />
+                                <span>{downloadingBackup === b.filename ? 'Downloading…' : 'Download .gz'}</span>
+                              </button>
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRestoreError(null);
+                                    setRestoreMessage(null);
+                                    setRestoreTarget(b.filename);
+                                  }}
+                                  disabled={Boolean(downloadingBackup) || isRestoringBackup}
+                                  aria-label={`Restore archive ${b.filename}`}
+                                  className="secondary-action"
+                                >
+                                  <RotateCcw aria-hidden="true" />
+                                  <span>Restore</span>
+                                </button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -1063,14 +1175,14 @@ export const SettingsPage: React.FC = () => {
       {activeTab === 'preferences' && (
         <form onSubmit={handleSavePreferences} className="space-y-6">
           {prefSaved && (
-            <div role="status" className="p-3.5 bg-emerald-500/10 border border-emerald-500/20 rounded-lg flex items-center gap-2.5 text-emerald-800 dark:text-emerald-300 text-sm font-medium">
-              <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <div role="status" className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center gap-2.5 text-emerald-800 text-sm font-medium">
+              <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>Display and notification preferences saved to browser storage!</span>
             </div>
           )}
 
-          <div className="fu-card p-6 space-y-6">
-            <div className="flex items-start justify-between gap-4 pb-4 border-b border-border">
+          <div className="fu-card p-5 sm:p-6">
+            <div className="flex items-start justify-between gap-4 pb-4 mb-5 border-b border-border">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-lg bg-brand/10 border border-brand/20 flex items-center justify-center text-brand shrink-0">
                   <Sliders aria-hidden="true" className="w-4 h-4" />
@@ -1082,6 +1194,7 @@ export const SettingsPage: React.FC = () => {
               </div>
             </div>
 
+            <div className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {/* Polling Interval */}
               <div className="p-4 rounded-lg bg-muted/30 border border-border/80 space-y-2.5">
@@ -1128,6 +1241,29 @@ export const SettingsPage: React.FC = () => {
                   Dark slate reduces glare during darkroom candling operations; Light slate optimizes contrast for daytime administrative work.
                 </p>
               </div>
+
+              {/* Default Pagination Size */}
+              <div className="p-4 rounded-lg bg-muted/30 border border-border/80 space-y-2.5 md:col-span-2">
+                <div className="flex items-center gap-2">
+                  <Layers aria-hidden="true" className="w-4 h-4 text-brand" />
+                  <label htmlFor="dashboard-default-page-size" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    Default Pagination Size
+                  </label>
+                </div>
+                <select
+                  id="dashboard-default-page-size"
+                  value={defaultPageSize}
+                  onChange={(e) => setDefaultPageSize(Number(e.target.value) as 10 | 20 | 50)}
+                  className="w-full sm:max-w-xs text-sm pl-3.5 pr-9 py-2.5 border border-border rounded-lg bg-card text-foreground font-medium hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-colors cursor-pointer shadow-xs"
+                >
+                  <option value={10}>10 items per page (Default)</option>
+                  <option value={20}>20 items per page</option>
+                  <option value={50}>50 items per page</option>
+                </select>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Sets the initial rows or cards shown per page across Batches, Candling Scans, Users, and Audit Logs.
+                </p>
+              </div>
             </div>
 
             {/* Table Density */}
@@ -1136,7 +1272,7 @@ export const SettingsPage: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <Layers aria-hidden="true" className="w-4 h-4 text-brand" />
                   <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block">
-                    Scan Explorer Table Density
+                    Table Row Density
                   </span>
                 </div>
                 <p className="text-xs text-muted-foreground leading-relaxed">
@@ -1162,6 +1298,7 @@ export const SettingsPage: React.FC = () => {
                 </button>
               </div>
             </div>
+            </div>
           </div>
 
           <div className="page-actions justify-end">
@@ -1175,6 +1312,19 @@ export const SettingsPage: React.FC = () => {
           </div>
         </form>
       )}
+
+      {/* Confirmation Modal for Backup Snapshot Restore */}
+      <ConfirmationModal
+        isOpen={Boolean(restoreTarget)}
+        onClose={() => { if (!isRestoringBackup) setRestoreTarget(null); }}
+        onConfirm={handleConfirmRestoreBackup}
+        title="Restore Database Snapshot?"
+        description={`Missing records from ${restoreTarget ?? 'this archive'} will be inserted transactionally into PostgreSQL without overwriting existing rows.`}
+        confirmText="Restore Archive"
+        cancelText="Cancel"
+        variant="warning"
+        isLoading={isRestoringBackup}
+      />
 
       {/* Confirmation Modal for Facility Parameters */}
       <ConfirmationModal

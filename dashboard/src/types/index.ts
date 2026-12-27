@@ -39,8 +39,62 @@ export interface Batch {
   hatched_count: number;
   unhatched_count: number;
   notes?: string;
+  recheck_requested?: boolean;
+  recheck_reason?: string | null;
+  recheck_requested_by?: string | null;
+  recheck_requested_at?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface BatchInventory {
+  batch_id: string;
+  batch_code: string;
+  breed: DuckBreed;
+  incubator_id: string;
+  current_stage: BatchStage;
+  status: BatchStatus;
+  initial_egg_count: number;
+  total_scanned: number;
+  fertile_count: number;
+  infertile_count: number;
+  manual_review_count: number;
+  overridden_count: number;
+  photos_recorded_count: number;
+  proof_coverage_pct: number;
+  unscanned_or_variance: number;
+  repeat_scan_excess: number;
+  penoy_salvaged_count: number;
+  fertile_retained_count: number;
+  hatched_count: number;
+  unhatched_count: number;
+  hatch_unaccounted_variance: number;
+  session_count: number;
+  recheck_requested: boolean;
+  recheck_reason?: string | null;
+  recheck_requested_by?: string | null;
+  recheck_requested_at?: string | null;
+}
+
+export interface HatcherySettings {
+  setting_id?: string;
+  facility_name: string;
+  institution: string;
+  penoy_unit_price_php: number;
+  penoy_unit_price?: number;
+  duckling_unit_price_php: number;
+  duckling_unit_price?: number;
+  electricity_kwh_rate_php: number;
+  kwh_rate_php?: number;
+  kwh_saved_per_culled_egg: number;
+  confidence_threshold: number;
+  conveyor_speed_cm_s: number;
+  conveyor_distance_cm: number;
+  device_offline_timeout_seconds: number;
+  low_fertility_alert_threshold: number;
+  high_review_rate_alert_threshold: number;
+  overdue_grace_days: number;
+  updated_at?: string;
 }
 
 export interface BatchSummary extends Batch {
@@ -53,12 +107,14 @@ export interface BatchSummary extends Batch {
   total_scan_duration_seconds?: number | null;
   elapsed_days?: number;
   milestone_alert?: string;
+  candling_status?: 'NOT_CANDLED' | 'PARTIAL' | 'COMPLETED';
 }
 
 export interface SessionSummaryItem {
   operator_id?: string | null;
   session_id: string;
   stage: string;
+  set_number?: number;
   operator_name: string;
   started_at: string;
   ended_at?: string | null;
@@ -165,6 +221,7 @@ export interface CandlingSession {
   batch_id: string;
   device_id: string;
   stage: 'DAY_10';
+  set_number?: number;
   operator_name: string;
   started_at: string;
   ended_at?: string | null;
@@ -182,6 +239,7 @@ export interface EggScan {
   scan_id: string;
   session_id: string;
   batch_id: string;
+  set_number?: number;
   sequence_number: number;
   final_class: FertilityClass;
   confidence: number;
@@ -282,6 +340,98 @@ export interface DeviceTelemetry {
   timestamp?: number;
 }
 
+export interface EdgeCalibrationPatch {
+  holder_steps?: number;
+  sorter_steps?: number;
+  gate_clearance_steps?: number;
+  speed_us?: number;
+  settle_ms?: number;
+  hold_ms?: number;
+  passage_ms?: number;
+  neutral_angle?: number;
+  fertile_angle?: number;
+  infertile_angle?: number;
+  reject_lead_ms?: number;
+  reject_sweep_ms?: number;
+  sort_confidence?: number;
+}
+
+export interface CalibrationSyncState {
+  revision: number;
+  status: 'PENDING' | 'ACCEPTED' | 'DECLINED';
+  requested: Record<string, any>;
+  requested_by?: string | null;
+  requested_at?: string | null;
+  responded_by?: string | null;
+  responded_at?: string | null;
+  response_reason?: string | null;
+  applied_calibration?: Record<string, any> | null;
+}
+
+export interface ModelTrainingPoint {
+  epoch: number;
+  map50?: number;
+  map50_95?: number;
+  precision?: number;
+  recall?: number;
+  train_box_loss?: number;
+  val_box_loss?: number;
+  train_cls_loss?: number;
+  val_cls_loss?: number;
+}
+
+export interface ModelMetrics {
+  map50?: number;
+  map50_95?: number;
+  precision?: number;
+  recall?: number;
+  f1?: number;
+  epochs?: number;
+  dataset_summary?: string;
+  benchmark_ms?: number;
+  training_history?: ModelTrainingPoint[];
+}
+
+export interface ModelRelease {
+  release_id: string;
+  version_tag: string;
+  original_filename: string;
+  stored_filename: string;
+  source_format: 'ONNX' | 'PT_EXPORTED' | string;
+  sha256: string;
+  file_size_bytes: number;
+  input_shape: string;
+  precision: string;
+  class_names: Record<string, string>;
+  metrics: ModelMetrics;
+  notes?: string | null;
+  artifacts_url?: string | null;
+  notebook_url?: string | null;
+  uploaded_by?: string | null;
+  created_at: string;
+}
+
+export interface ModelSyncState {
+  revision: number;
+  status: 'PENDING' | 'ACCEPTED' | 'DECLINED';
+  release_id: string;
+  version_tag: string;
+  original_filename?: string;
+  source_format?: string;
+  sha256?: string;
+  file_size_bytes?: number;
+  precision?: string;
+  input_shape?: string;
+  metrics?: ModelMetrics;
+  notes?: string | null;
+  download_path?: string;
+  requested_by?: string | null;
+  requested_at?: string | null;
+  responded_by?: string | null;
+  responded_at?: string | null;
+  response_reason?: string | null;
+}
+
 export interface Device {
   device_id: string;
   device_name: string;
@@ -295,6 +445,8 @@ export interface Device {
   servo_pulse_ms: number;
   edge_url?: string;
   telemetry?: DeviceTelemetry;
+  calibration_sync?: CalibrationSyncState | null;
+  model_sync?: ModelSyncState | null;
   created_at: string;
 }
 
@@ -323,21 +475,6 @@ export interface EconomicYield {
   projected_duckling_revenue_php?: number;
 }
 
-export interface MortalityTrends {
-  day_10_cull_rate: number;
-  total_culled_eggs: number;
-}
-
-export interface BreedMetricItem {
-  breed: string;
-  total_eggs: number;
-  fertile_count: number;
-  infertile_count: number;
-  fertility_rate: number;
-  hatched_count: number;
-  hatchability_rate: number;
-}
-
 export interface AuditLog {
   log_id: number;
   user_id?: string;
@@ -351,80 +488,30 @@ export interface AuditLog {
   created_at: string;
 }
 
-export interface HatcherySettings {
-  facility_name: string;
-  institution: string;
-  location: string;
-  min_confidence_threshold: number;
-  aspect_ratio_min: number;
-  aspect_ratio_max: number;
-  hsv_luminance_min: number;
-  penoy_unit_price: number;
-  duckling_unit_price: number;
-  kwh_rate_php: number;
-  sqlite_retention_days: number;
-  optical_debounce_ms: number;
-}
+export type NotificationCategory =
+  | 'MILESTONE'
+  | 'REVIEW'
+  | 'DEVICE'
+  | 'DEFECT'
+  | 'ACCOUNTABILITY'
+  | 'ADAPT';
+export type NotificationSeverity = 'info' | 'warning' | 'error';
 
-export interface ModelCheckpoint {
-  model_id: string;
-  version_tag: string;
-  format: 'ONNX_FP16' | 'ONNX_FP32' | 'PYTORCH_PT';
-  architecture: string;
-  file_size_mb: number;
-  map50: number;
-  map50_95: number;
-  precision: number;
-  recall: number;
-  avg_latency_ms: number;
-  is_active: boolean;
-  deployed_stations: string[];
+export interface NotificationItem {
+  notification_id: string;
+  category: NotificationCategory;
+  severity: NotificationSeverity;
+  title: string;
+  message: string;
+  href: string;
+  entity_id?: string | null;
   created_at: string;
+  is_read: boolean;
 }
 
-export interface TrainingLossEpoch {
-  epoch: number;
-  train_box_loss: number;
-  val_box_loss: number;
-  train_cls_loss: number;
-  val_cls_loss: number;
-  map50: number;
-}
-
-export interface ModelOpsSummary {
-  active_model_version: string;
-  total_training_images: number;
-  dataset_distribution: {
-    fertile: number;
-    infertile: number;
-  };
-  overall_map50: number;
-  overall_precision: number;
-  overall_recall: number;
-  avg_latency_ms: number;
-  confusion_matrix: {
-    classes: string[];
-    matrix: number[][];
-    raw_counts: number[][];
-  };
-}
-
-export interface PenoySalvageRecord {
-  record_id: string;
-  batch_id: string;
-  breed: DuckBreed;
-  culled_date: string;
-  egg_count: number;
-  unit_price: number;
-  total_salvage_php: number;
-  buyer_destination: string;
-  recorded_by: string;
-}
-
-export interface HistoricalRecordSummary {
-  total_lifetime_batches: number;
-  total_lifetime_eggs_candled: number;
-  total_lifetime_penoy_salvaged_php: number;
-  avg_historical_fertility_rate: number;
-  avg_historical_hatchability_rate: number;
+export interface NotificationFeedResponse {
+  items: NotificationItem[];
+  unread_count: number;
+  total_count: number;
+  generated_at: string;
 }

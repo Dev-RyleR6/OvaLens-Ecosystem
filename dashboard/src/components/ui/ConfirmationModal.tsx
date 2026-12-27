@@ -55,7 +55,7 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
         return 'bg-amber-600 hover:bg-amber-700 text-white';
       case 'primary':
       default:
-        return 'bg-[#800000] hover:bg-[#6B0000] text-white';
+        return 'bg-primary hover:bg-[var(--primary-dark)] text-white';
     }
   };
 

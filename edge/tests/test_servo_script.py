@@ -261,6 +261,9 @@ def test_stop_during_boot_closes_port_without_startup_or_motion_commands(monkeyp
 @pytest.mark.parametrize("when", ["handshake", "move"])
 def test_invalid_line_after_startup_is_fatal_without_motion_retry(when):
     wire = ServoWire()
+    if when == "handshake":
+        while not wire.inbox.empty():
+            wire.inbox.get_nowait()
     original = wire.write
     def write(data):
         if (when == "handshake" and data == b"HELLO\n") or (when == "move" and b" SERVO:" in data):

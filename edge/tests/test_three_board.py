@@ -262,10 +262,11 @@ class FakeLink:
                     if rig.duplicate:
                         rig.egg.events.put(("EGG_DETECTED", seq))
                 if parts[0] == "ADVANCE_REJECT":
-                    if arrivals:
-                        raise RuntimeError("ERROR:REJECT_INTERRUPTED")
                     strike = start + (1 if destination > start else -1) * int(parts[2])
-                    self.values.update(ANGLE="135", REJECT_AT=str(strike))
+                    if not arrivals or rig.position >= strike:
+                        self.values.update(ANGLE="135", REJECT_AT=str(strike))
+                    else:
+                        self.values["REJECT_AT"] = "0"
             elif command.startswith("SORT:") or command == "RESET":
                 self.values["ANGLE"] = "180" if command == "SORT:FERTILE" else "135" if command == "SORT:INFERTILE" else "90"
             elif command == "RESUME":
@@ -332,14 +333,28 @@ def test_fifty_egg_cycle_orders_gates_and_persists_every_decision(tmp_path):
 def test_next_egg_does_not_overwrite_previous_gate(tmp_path):
     cycle, db, rig = fixture(tmp_path, arrivals=[100, 250])
     cycle._run()
-    assert cycle.status["state"] == "RECOVERY_REQUIRED"
-    assert "increase feed spacing" in cycle.status["reason"]
+    assert cycle.status["state"] == "COMPLETE", cycle.status
+    assert cycle.count == cycle.routed == 2
     assert [(command, position) for _, command, position, _ in rig.trace
-            if command.startswith("SORT:") or command == "RESET"] == [("SORT:FERTILE", 100)]
-    assert cycle.count == 1 and cycle.routed == 0
-    pending = db.load_machine_state("station")["pending_capture"]
-    assert pending["egg_seq"] == 2 and pending["position"] == 250
+            if command.startswith("SORT:") or command == "RESET"] == [
+        ("SORT:FERTILE", 100), ("RESET", 517), ("SORT:INFERTILE", 517), ("RESET", 667),
+    ]
+    assert db.get_unsynced_count() == 2
     assert rig.egg.values["PAUSED"] == "1"
+
+
+def test_continuous_three_egg_pipeline_sorts_in_order(tmp_path):
+    cycle, db, rig = fixture(tmp_path, count=3, arrivals=[100, 250, 400])
+    cycle._run()
+    assert cycle.status["state"] == "COMPLETE", cycle.status
+    assert cycle.count == cycle.routed == 3
+    assert [(command, position) for _, command, position, _ in rig.trace
+            if command.startswith("SORT:") or command == "RESET"] == [
+        ("SORT:FERTILE", 100), ("RESET", 517),
+        ("SORT:INFERTILE", 517), ("RESET", 667),
+        ("SORT:FERTILE", 667), ("RESET", 817),
+    ]
+    assert db.get_unsynced_count() == 3
 
 
 @pytest.mark.parametrize("failure", ["storage", "duplicate", "lamp", "camera", "overlap", "extra"])

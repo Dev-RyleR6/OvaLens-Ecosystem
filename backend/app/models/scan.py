@@ -1,6 +1,6 @@
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Integer, DateTime, Enum, ForeignKey, Numeric, Text, Index, Boolean
+from sqlalchemy import Column, String, Integer, DateTime, Enum, ForeignKey, ForeignKeyConstraint, Numeric, Text, Index, Boolean, CheckConstraint
 from sqlalchemy.dialects.postgresql import UUID as PGUUID, JSONB
 from sqlalchemy.orm import relationship
 from app.core.database import Base
@@ -40,13 +40,28 @@ class EggScanModel(Base):
     scanned_at = Column(DateTime(timezone=True), nullable=False)
     synced_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
-    session = relationship("CandlingSessionModel", back_populates="scans")
-    batch = relationship("BatchModel", back_populates="scans")
+    session = relationship("CandlingSessionModel", back_populates="scans", foreign_keys="[EggScanModel.session_id]")
+    batch = relationship("BatchModel", back_populates="scans", foreign_keys="[EggScanModel.batch_id]")
+
+    @property
+    def set_number(self):
+        return self.session.set_number if self.session is not None else None
 
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["session_id", "batch_id"],
+            ["candling_sessions.session_id", "candling_sessions.batch_id"],
+            ondelete="CASCADE",
+            name="fk_scans_session_batch",
+        ),
         Index("idx_scans_batch_scanned", "batch_id", "scanned_at"),
         Index("idx_scans_session_class", "session_id", "final_class"),
+        Index("idx_scans_session_seq", "session_id", "sequence_number"),
+        Index("uq_scans_session_seq", "session_id", "sequence_number", unique=True),
         Index("idx_scans_class_conf", "final_class", "confidence"),
         Index("idx_scans_routing_action", "routing_action"),
         Index("idx_scans_is_overridden", "is_overridden"),
+        CheckConstraint("confidence >= 0 AND confidence <= 1", name="ck_scans_confidence_range"),
+        CheckConstraint("inference_ms >= 0", name="ck_scans_inference_nonnegative"),
+        CheckConstraint("sequence_number >= 1", name="ck_scans_sequence_positive"),
     )

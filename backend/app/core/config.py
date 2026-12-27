@@ -1,7 +1,7 @@
 import os
 from typing import List, Union
 from urllib.parse import quote_plus
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 # pyrefly: ignore [missing-import]
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -45,6 +45,15 @@ class Settings(BaseSettings):
         if isinstance(v, str):
             return [origin.strip() for origin in v.split(",") if origin.strip()]
         return v
+
+    @model_validator(mode="after")
+    def validate_production_secrets(self):
+        if str(self.ENVIRONMENT).strip().lower() == "production":
+            if not self.API_KEY or self.API_KEY == "dev-api-key-123":
+                raise ValueError("API_KEY must be overridden with a strong secret in production.")
+            if not self.JWT_SECRET or self.JWT_SECRET == "super-secret-jwt-key-ovalens-capstone-2026" or len(self.JWT_SECRET) < 32:
+                raise ValueError("JWT_SECRET must be overridden with a >=32-char secret in production.")
+        return self
 
     @property
     def database_url(self) -> str:

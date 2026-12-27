@@ -1,5 +1,6 @@
 """Idle camera tuning alongside the main preview, using background requests."""
 import math
+import sys
 import threading
 from dataclasses import replace
 import customtkinter as ctk
@@ -32,9 +33,9 @@ class CameraControlsPanel(ctk.CTkFrame):
         self.base = app.station.settings.camera
         header = ctk.CTkFrame(self, fg_color="transparent")
         header.pack(fill="x", padx=18, pady=(12, 4))
-        self.done = ctk.CTkButton(header, text="Done", width=65, height=34,
-            font=(FUTheme.FONT_FAMILY, 13), fg_color=FUTheme.PANEL_LIGHT_ALT, text_color=FUTheme.TEXT_PRIMARY,
-            hover_color=FUTheme.PANEL_ACCENT, command=self.close, text_color_disabled=FUTheme.TEXT_MUTED, border_color=FUTheme.BORDER_CONTROL, border_width=1)
+        self.done = ctk.CTkButton(header, text="Done", width=66, height=36,
+            font=(FUTheme.FONT_FAMILY, 13, "bold"), fg_color=FUTheme.PANEL_LIGHT_ALT, text_color=FUTheme.TEXT_PRIMARY,
+            hover_color=FUTheme.PANEL_ACCENT, corner_radius=8, border_width=0, command=self.close, text_color_disabled=FUTheme.TEXT_MUTED)
         self.done.pack(side="right")
         ctk.CTkLabel(header, text="Camera controls", font=(FUTheme.FONT_FAMILY, 20, "bold"),
                      text_color=FUTheme.TEXT_PRIMARY).pack(side="left")
@@ -45,19 +46,19 @@ class CameraControlsPanel(ctk.CTkFrame):
         actions.pack(side="bottom", fill="x", padx=18, pady=(4, 10))
         actions.grid_columnconfigure((0, 1), weight=1)
         for column, (label, save) in enumerate((("Apply now", False), ("Save as default", True))):
-            button = ctk.CTkButton(actions, text=label, height=34, width=155,
+            button = ctk.CTkButton(actions, text=label, height=44, width=148,
                 font=(FUTheme.FONT_FAMILY, 13, "bold"),
                 fg_color=FUTheme.PRIMARY_MAROON if not save else FUTheme.PANEL_LIGHT_ALT,
                 text_color=FUTheme.TEXT_WHITE if not save else FUTheme.TEXT_PRIMARY,
                 hover_color=FUTheme.HOVER_MAROON if not save else FUTheme.PANEL_ACCENT,
-                border_width=0 if not save else 1, border_color=FUTheme.BORDER_CONTROL,
+                corner_radius=8, border_width=0,
                 command=lambda save=save: self.apply(save),
                 text_color_disabled=FUTheme.TEXT_MUTED if save else FUTheme.TEXT_DISABLED_ON_ACCENT)
             button.grid(row=0, column=column, padx=3, pady=4, sticky="ew")
             self.controls.append(button)
-        restore = ctk.CTkButton(actions, text="Load saved settings", height=28,
-            font=(FUTheme.FONT_FAMILY, 13), fg_color=FUTheme.PANEL_LIGHT_ALT, text_color=FUTheme.TEXT_PRIMARY,
-            hover_color=FUTheme.PANEL_ACCENT, command=self.restore, text_color_disabled=FUTheme.TEXT_MUTED, border_color=FUTheme.BORDER_CONTROL, border_width=1)
+        restore = ctk.CTkButton(actions, text="Load saved settings", height=36,
+            font=(FUTheme.FONT_FAMILY, 13, "bold"), fg_color=FUTheme.PANEL_LIGHT_ALT, text_color=FUTheme.TEXT_PRIMARY,
+            hover_color=FUTheme.PANEL_ACCENT, corner_radius=8, border_width=0, command=self.restore, text_color_disabled=FUTheme.TEXT_MUTED)
         restore.grid(row=1, column=0, columnspan=2, sticky="ew", padx=3, pady=4)
         self.controls.append(restore)
         self.notice = ctk.CTkLabel(self, text="Changes update the preview automatically.", height=18,
@@ -85,35 +86,50 @@ class CameraControlsPanel(ctk.CTkFrame):
         self.lighting_status.pack(fill="x", padx=10, pady=(0, 6))
         lighting_btns = ctk.CTkFrame(lighting_box, fg_color="transparent")
         lighting_btns.pack(fill="x", padx=10, pady=(0, 8))
-        lighting_btns.grid_columnconfigure((0, 1, 2), weight=1)
-        self.check_lighting_btn = ctk.CTkButton(lighting_btns, text="Check", height=30,
-            font=(FUTheme.FONT_FAMILY, 12), fg_color=FUTheme.PANEL_LIGHT, text_color=FUTheme.TEXT_PRIMARY,
-            hover_color=FUTheme.PANEL_ACCENT, border_width=1, border_color=FUTheme.BORDER_CONTROL,
+        lighting_btns.grid_columnconfigure((0, 1), weight=1)
+        self.check_lighting_btn = ctk.CTkButton(lighting_btns, text="Check lighting", height=36,
+            font=(FUTheme.FONT_FAMILY, 12, "bold"), fg_color=FUTheme.PANEL_LIGHT, text_color=FUTheme.TEXT_PRIMARY,
+            hover_color=FUTheme.PANEL_ACCENT, corner_radius=8, border_width=0,
             text_color_disabled=FUTheme.TEXT_MUTED, command=self.check_lighting)
-        self.check_lighting_btn.grid(row=0, column=0, padx=(0, 3), sticky="ew")
-        self.balance_exposure_btn = ctk.CTkButton(lighting_btns, text="Auto exposure", height=30,
+        self.check_lighting_btn.grid(row=0, column=0, padx=(0, 3), pady=(0, 4), sticky="ew")
+        self.auto_preset_btn = ctk.CTkButton(lighting_btns, text="Candling preset", height=36,
             font=(FUTheme.FONT_FAMILY, 12, "bold"), fg_color=FUTheme.PANEL_LIGHT, text_color=FUTheme.TEXT_PRIMARY,
-            hover_color=FUTheme.PANEL_ACCENT, border_width=1, border_color=FUTheme.BORDER_CONTROL,
+            hover_color=FUTheme.PANEL_ACCENT, corner_radius=8, border_width=0,
+            text_color_disabled=FUTheme.TEXT_MUTED, command=self.apply_candling_preset)
+        self.auto_preset_btn.grid(row=0, column=1, padx=(3, 0), pady=(0, 4), sticky="ew")
+        self.balance_exposure_btn = ctk.CTkButton(lighting_btns, text="Auto exposure", height=36,
+            font=(FUTheme.FONT_FAMILY, 12, "bold"), fg_color=FUTheme.PANEL_LIGHT, text_color=FUTheme.TEXT_PRIMARY,
+            hover_color=FUTheme.PANEL_ACCENT, corner_radius=8, border_width=0,
             text_color_disabled=FUTheme.TEXT_MUTED, command=self.balance_exposure)
-        self.balance_exposure_btn.grid(row=0, column=1, padx=3, sticky="ew")
-        self.auto_focus_btn = ctk.CTkButton(lighting_btns, text="Auto focus", height=30,
+        self.balance_exposure_btn.grid(row=1, column=0, padx=(0, 3), sticky="ew")
+        self.auto_focus_btn = ctk.CTkButton(lighting_btns, text="Auto focus", height=36,
             font=(FUTheme.FONT_FAMILY, 12, "bold"), fg_color=FUTheme.PANEL_LIGHT, text_color=FUTheme.TEXT_PRIMARY,
-            hover_color=FUTheme.PANEL_ACCENT, border_width=1, border_color=FUTheme.BORDER_CONTROL,
+            hover_color=FUTheme.PANEL_ACCENT, corner_radius=8, border_width=0,
             text_color_disabled=FUTheme.TEXT_MUTED, command=self.auto_focus)
-        self.auto_focus_btn.grid(row=0, column=2, padx=(3, 0), sticky="ew")
-        self.controls.extend((self.check_lighting_btn, self.balance_exposure_btn, self.auto_focus_btn))
+        self.auto_focus_btn.grid(row=1, column=1, padx=(3, 0), sticky="ew")
+        self.low_light_var = ctk.BooleanVar(master=self, value=bool(getattr(self.base, "low_light_compensation", True)))
+        self.low_light_toggle = ctk.CTkCheckBox(
+            lighting_box,
+            text="Low-light & tint stabilization",
+            variable=self.low_light_var,
+            font=(FUTheme.FONT_FAMILY, 12),
+            text_color=FUTheme.TEXT_PRIMARY,
+            command=self._queue_live,
+        )
+        self.low_light_toggle.pack(anchor="w", padx=10, pady=(0, 8))
+        self.controls.extend((self.check_lighting_btn, self.auto_preset_btn, self.balance_exposure_btn, self.auto_focus_btn, self.low_light_toggle))
         order = ("autofocus", "focus", "auto_exposure", "exposure", "gain",
                  "auto_white_balance", "white_balance", "brightness", "contrast",
                  "saturation", "sharpness")
         for name in order:
             row = self._row(body, name, (AUTO_CONTROLS | NUMERIC_CONTROLS)[name])
             if name in AUTO_CONTROLS:
-                control = SelectField(row, values=['Unchanged', 'On', 'Off', 'Saved value'], width=140, height=34, font=(FUTheme.FONT_FAMILY, 13), command=self._mode_changed)
+                control = SelectField(row, values=['Unchanged', 'On', 'Off', 'Saved value'], width=140, height=36, font=(FUTheme.FONT_FAMILY, 13), command=self._mode_changed)
                 self.modes[name] = control
             else:
-                control = ctk.CTkEntry(row, width=92, height=34, font=(FUTheme.FONT_FAMILY, 13),
-                    fg_color=FUTheme.BG_LIGHT, border_color=FUTheme.BORDER_DARK,
-                    placeholder_text="")
+                control = ctk.CTkEntry(row, width=92, height=36, font=(FUTheme.FONT_FAMILY, 13),
+                    fg_color=FUTheme.INPUT_BG, border_color=FUTheme.BORDER_CONTROL,
+                    corner_radius=8, border_width=0, text_color=FUTheme.TEXT_PRIMARY, placeholder_text="")
                 self.entries[name] = control
                 self._slider(row.master, row, name)
                 control.bind("<KeyRelease>", lambda _, name=name: self._entry_changed(name))
@@ -131,9 +147,11 @@ class CameraControlsPanel(ctk.CTkFrame):
         self.lift()
 
     def _slider(self, group, row, name):
-        button = ctk.CTkButton(row, text="Range", width=52, height=30,
+        button = ctk.CTkButton(row, text="Range", width=56, height=36,
+            font=(FUTheme.FONT_FAMILY, 12, "bold"),
             fg_color=FUTheme.PANEL_LIGHT_ALT, hover_color=FUTheme.PANEL_ACCENT, text_color=FUTheme.TEXT_PRIMARY,
-            command=lambda: self._toggle_range(name), text_color_disabled=FUTheme.TEXT_MUTED, border_color=FUTheme.BORDER_CONTROL, border_width=1)
+            corner_radius=8, border_width=0,
+            command=lambda: self._toggle_range(name), text_color_disabled=FUTheme.TEXT_MUTED)
         button.pack(side="right", padx=4)
         slider = ctk.CTkSlider(group, from_=0, to=255, number_of_steps=255,
             progress_color=FUTheme.BRAND_TEXT, button_color=FUTheme.TEXT_PRIMARY,
@@ -143,11 +161,14 @@ class CameraControlsPanel(ctk.CTkFrame):
         fields = []
         for label in ("Min", "Max"):
             ctk.CTkLabel(editor, text=label, width=28, font=(FUTheme.FONT_FAMILY, 13)).pack(side="left")
-            field = ctk.CTkEntry(editor, width=75, height=30)
+            field = ctk.CTkEntry(editor, width=75, height=36, corner_radius=8, border_width=0,
+                fg_color=FUTheme.INPUT_BG, border_color=FUTheme.BORDER_CONTROL, text_color=FUTheme.TEXT_PRIMARY)
             field.pack(side="left", padx=(0, 5))
             fields.append(field)
-        set_button = ctk.CTkButton(editor, text="Set", width=48, height=30,
-            fg_color=FUTheme.PANEL_LIGHT_ALT, text_color=FUTheme.TEXT_PRIMARY, command=lambda: self._set_range(name), text_color_disabled=FUTheme.TEXT_MUTED, border_color=FUTheme.BORDER_CONTROL, border_width=1)
+        set_button = ctk.CTkButton(editor, text="Set", width=48, height=36,
+            font=(FUTheme.FONT_FAMILY, 12, "bold"),
+            fg_color=FUTheme.PANEL_LIGHT_ALT, hover_color=FUTheme.PANEL_ACCENT, text_color=FUTheme.TEXT_PRIMARY,
+            corner_radius=8, border_width=0, command=lambda: self._set_range(name), text_color_disabled=FUTheme.TEXT_MUTED)
         set_button.pack(side="left")
         self.sliders[name] = slider
         self.range_fields[name] = (editor, *fields)
@@ -216,6 +237,7 @@ class CameraControlsPanel(ctk.CTkFrame):
         camera = camera_values(self.base, {k: e.get() for k, e in self.entries.items()},
                                {k: m.get() for k, m in self.modes.items()}, self._exposure_modes())
         camera.slider_ranges = {k: list(v) for k, v in self.slider_ranges.items()}
+        camera.low_light_compensation = bool(self.low_light_var.get())
         return camera
 
     def _cancel_live(self):
@@ -298,14 +320,15 @@ class CameraControlsPanel(ctk.CTkFrame):
             font=(FUTheme.FONT_FAMILY, 13), command=self._alignment_states,
             fg_color=FUTheme.PRIMARY_MAROON, hover_color=FUTheme.HOVER_MAROON)
         check.pack(fill="x", pady=(6, 10))
-        self.connect_alignment = ctk.CTkButton(body, text="Connect for alignment", height=36,
+        self.connect_alignment = ctk.CTkButton(body, text="Connect for alignment", height=44,
             fg_color=FUTheme.PRIMARY_MAROON, hover_color=FUTheme.HOVER_MAROON,
+            corner_radius=10, border_width=0,
             command=self._prepare_alignment)
         self.connect_alignment.pack(fill="x", pady=4)
         row = ctk.CTkFrame(body, fg_color="transparent")
         row.pack(fill="x", pady=8)
         ctk.CTkLabel(row, text="Steps per click", font=(FUTheme.FONT_FAMILY, 13)).pack(side="left")
-        self.jog_steps = SelectField(row, values=['10', '25', '50', '100', '250', '500', '1000'], width=100)
+        self.jog_steps = SelectField(row, values=['10', '25', '50', '100', '250', '500', '1000'], width=96, height=36)
         self.jog_steps.set("25")
         self.jog_steps.pack(side="right")
         jogs = ctk.CTkFrame(body, fg_color="transparent")
@@ -313,9 +336,11 @@ class CameraControlsPanel(ctk.CTkFrame):
         jogs.grid_columnconfigure((0, 1), weight=1)
         self.jog_buttons = []
         for col, (label, direction) in enumerate((("Backward", -1), ("Forward", 1))):
-            button = ctk.CTkButton(jogs, text=label, width=140, height=38,
+            button = ctk.CTkButton(jogs, text=label, width=136, height=36,
+                font=(FUTheme.FONT_FAMILY, 13, "bold"),
                 fg_color=FUTheme.PANEL_LIGHT_ALT, hover_color=FUTheme.PANEL_ACCENT, text_color=FUTheme.TEXT_PRIMARY,
-                command=lambda direction=direction: self._jog(direction), text_color_disabled=FUTheme.TEXT_MUTED, border_color=FUTheme.BORDER_CONTROL, border_width=1)
+                corner_radius=8, border_width=0,
+                command=lambda direction=direction: self._jog(direction), text_color_disabled=FUTheme.TEXT_MUTED)
             button.grid(row=0, column=col, sticky="ew", padx=3)
             self.jog_buttons.append(button)
         ctk.CTkLabel(body, text="Connect opens the saved COM ports, acknowledges startup/STOP faults, holds the conveyor and turns the lamp on. Each click makes one slow move, then holds again. The IR sensor can stop it early. Done turns the lamp off; re-inspect before sorting. STOP [R] cancels movement.",
@@ -386,6 +411,8 @@ class CameraControlsPanel(ctk.CTkFrame):
     def fill(self, camera):
         self.base = camera
         self.slider_ranges = {k: list(v) for k, v in camera.slider_ranges.items()}
+        if hasattr(self, "low_light_var"):
+            self.low_light_var.set(bool(getattr(camera, "low_light_compensation", True)))
         for name, entry in self.entries.items():
             entry.configure(state="normal")
             entry.delete(0, "end")
@@ -476,6 +503,44 @@ class CameraControlsPanel(ctk.CTkFrame):
         self._job(self.app.camera.calibrate_optical_tunnel, self._show_lighting_result,
                   "Measuring candling aperture luminance...")
 
+    def apply_candling_preset(self):
+        if self.pending or not self.app._camera_tuning_allowed():
+            return
+        try:
+            current = self._values()
+        except ValueError:
+            current = self.base
+        ae_off = self._exposure_modes().get("Off")
+        identity = getattr(self.app.camera, "identity", "") or current.identity
+        dshow = identity.upper().endswith(":DSHOW") or (not identity and sys.platform == "win32")
+        preset = replace(
+            current,
+            auto_exposure=ae_off,
+            exposure=-5.0 if dshow else None,
+            gain=28.0,
+            autofocus=0.0,
+            focus=255.0,
+            auto_white_balance=1.0,
+            white_balance=None,
+            brightness=None,
+            contrast=None,
+            saturation=None,
+            sharpness=None,
+            low_light_compensation=True,
+        )
+        self.app._diagnostic_view = None
+        self.app.setup_inspected.set(False)
+        def done(report):
+            applied_cam = self.app.station.settings.camera
+            self._live_last = applied_cam
+            self.fill(applied_cam)
+            if isinstance(report, dict) and "properties" in report:
+                self.show_report(report["properties"])
+            self.notice.configure(text="Candling exposure preset & stabilizer active. Save as default to remember.")
+            self.app._log("[CAMERA] Candling preset applied (AE Off, Exp -5, Gain 28, Focus 255, Stabilizer On).")
+        self._job(lambda: self.app.station.apply_camera_controls(preset, live_preview=True),
+                  done, "Applying candling exposure preset...")
+
     def balance_exposure(self):
         if self.pending or not self.app._camera_tuning_allowed():
             return
@@ -495,7 +560,7 @@ class CameraControlsPanel(ctk.CTkFrame):
         def done(outcome):
             candidate, diag, report = outcome
             self._live_last = candidate
-            self.fill(self.app.station.settings.camera)
+            self.fill(candidate)
             if isinstance(report, dict) and "properties" in report:
                 self.show_report(report["properties"])
             self._show_lighting_result(diag)
@@ -521,7 +586,7 @@ class CameraControlsPanel(ctk.CTkFrame):
         def done(outcome):
             candidate, metrics, report = outcome
             self._live_last = candidate
-            self.fill(self.app.station.settings.camera)
+            self.fill(candidate)
             if isinstance(report, dict) and "properties" in report:
                 self.show_report(report["properties"])
             ok = metrics.get("status") == "OK"

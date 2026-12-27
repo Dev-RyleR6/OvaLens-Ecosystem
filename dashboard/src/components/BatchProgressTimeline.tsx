@@ -34,7 +34,7 @@ export const BatchProgressTimeline: React.FC<BatchProgressTimelineProps> = ({ cu
 
         {/* Active Track Line */}
         <div
-          className="absolute top-4 left-6 h-1 -translate-y-1/2 bg-[#800000] z-0 transition-all duration-300"
+          className="absolute top-4 left-6 h-1 -translate-y-1/2 bg-primary z-0 transition-all duration-300"
           style={{ width: `${(currentIndex / (stages.length - 1)) * 100}%` }}
         />
 
@@ -44,9 +44,9 @@ export const BatchProgressTimeline: React.FC<BatchProgressTimelineProps> = ({ cu
 
           let circleStyle = "bg-card text-slate-400 border-slate-300";
           if (isCompleted) {
-            circleStyle = "bg-[#800000] text-white border-[#800000]";
+            circleStyle = "bg-primary text-white border-primary";
           } else if (isCurrent) {
-            circleStyle = "bg-card text-brand border-[#800000] ring-4 ring-maroon-100";
+            circleStyle = "bg-card text-brand border-brand ring-4 ring-maroon-100";
           }
 
           return (

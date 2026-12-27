@@ -5,11 +5,26 @@ Connects to the single unified ESP32 controlling Stepper, Sorting Gate, IR, and 
 import time
 from serial.tools import list_ports
 import serial
-from .dual_board import BoardLink
+from .dual_board import BoardLink, open_serial_no_reset
 
 ROLE = "UNIFIED"
 EXPECTED_VERSION = "UNIFIED_V3:PROTOCOL=3"
 SerialException = getattr(serial, "SerialException", OSError)
+
+
+def _usb_candidate_ports(preferred=None):
+    detected = []
+    for port in list_ports.comports():
+        info = f"{getattr(port, 'description', '')} {getattr(port, 'hwid', '')}".upper()
+        if any(skip in info for skip in ("BTHENUM", "BLUETOOTH", "PNP050")):
+            continue
+        detected.append(port.device)
+    candidates = list(preferred or ("COM5", "COM7", "COM9", "COM3", "COM4")) + detected
+    unique = {}
+    for port in candidates:
+        if port:
+            unique.setdefault(port.casefold(), port)
+    return list(unique.values())
 
 
 def discover_unified_board(ports=None, serial_factory=None, timeout=4, cancel=None, preferred=None):
@@ -18,26 +33,25 @@ def discover_unified_board(ports=None, serial_factory=None, timeout=4, cancel=No
     if factory is None:
         raise RuntimeError("PySerial unavailable; install pyserial")
 
-    candidates = list(ports) if ports is not None else list(preferred or ("COM5", "COM7", "COM9", "COM3", "COM4")) + [p.device for p in list_ports.comports()]
-    unique_ports = {}
-    for port in candidates:
-        if port:
-            unique_ports.setdefault(port.casefold(), port)
+    if ports is not None:
+        unique_ports = {}
+        for port in ports:
+            if port:
+                unique_ports.setdefault(port.casefold(), port)
+        scan_ports = list(unique_ports.values())
+    else:
+        scan_ports = _usb_candidate_ports(preferred=preferred)
 
     port_errors = {}
-    for port in unique_ports.values():
+    for port in scan_ports:
         if cancel is not None and cancel.is_set():
             raise RuntimeError("Setup stopped. Retry detection when ready.")
         connection = None
         for attempt in range(3):
+            if cancel is not None and cancel.is_set():
+                raise RuntimeError("Setup stopped. Retry detection when ready.")
             try:
-                connection = factory(port, 115200, timeout=0.02, write_timeout=0.2)
-                if hasattr(connection, "dtr"):
-                    try:
-                        connection.dtr = False
-                        connection.rts = False
-                    except Exception:
-                        pass
+                connection = open_serial_no_reset(factory, port, timeout=0.02, write_timeout=0.2)
                 if hasattr(connection, "reset_input_buffer"):
                     try:
                         connection.reset_input_buffer()
@@ -46,8 +60,11 @@ def discover_unified_board(ports=None, serial_factory=None, timeout=4, cancel=No
                 break
             except Exception as exc:
                 err_msg = str(exc)
-                if attempt < 2 and ("denied" in err_msg.lower() or "busy" in err_msg.lower()):
-                    time.sleep(0.3)
+                if attempt < 2 and ("denied" in err_msg.lower() or "busy" in err_msg.lower() or "permission" in err_msg.lower()):
+                    if cancel is not None:
+                        cancel.wait(0.3)
+                    else:
+                        time.sleep(0.3)
                     continue
                 port_errors[port] = err_msg
                 break

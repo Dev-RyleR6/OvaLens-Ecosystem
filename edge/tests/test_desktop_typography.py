@@ -58,18 +58,26 @@ def test_default_theme_keeps_text_and_control_states_distinguishable():
 
 @pytest.mark.parametrize('platform, expected', [('win32', 'Segoe UI'), ('linux', 'DejaVu Sans')])
 def test_font_registration_failure_keeps_a_native_fallback(monkeypatch, platform, expected):
+    from src.ui import appearance as ui_appearance
+    from src.ui.theme import set_palette
+
+    previous_appearance = FUTheme.appearance
     monkeypatch.setattr(desktop_style, '_configured', False)
     monkeypatch.setattr(desktop_style, '_register_fonts', Mock(side_effect=OSError('font API unavailable')))
     monkeypatch.setattr(desktop_style, 'sys', SimpleNamespace(platform=platform))
+    monkeypatch.setattr(ui_appearance, 'load_appearance', lambda: previous_appearance)
     monkeypatch.setattr(FUTheme, 'FONT_FAMILY', 'Inter')
     monkeypatch.setattr(ctk, 'set_default_color_theme', Mock())
     monkeypatch.setattr(ctk, 'set_appearance_mode', Mock())
     monkeypatch.setattr(ctk.ThemeManager, 'theme', {'CTkFont': {}})
-    desktop_style.configure_desktop()
-    assert FUTheme.FONT_FAMILY == expected
-    assert ctk.ThemeManager.theme['CTkFont']['family'] == expected
-    desktop_style.configure_desktop()
-    assert desktop_style._register_fonts.call_count == 1
+    try:
+        desktop_style.configure_desktop()
+        assert FUTheme.FONT_FAMILY == expected
+        assert ctk.ThemeManager.theme['CTkFont']['family'] == expected
+        desktop_style.configure_desktop()
+        assert desktop_style._register_fonts.call_count == 1
+    finally:
+        set_palette(previous_appearance)
 
 
 def test_actual_control_fonts_placeholder_edges_and_keyboard_focus(hidden_ui, tmp_path):

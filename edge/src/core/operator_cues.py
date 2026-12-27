@@ -19,7 +19,7 @@ def cycle_cue(status):
     if state == "DISPLAYING":
         return "Egg classified", reason or "The gate is ready. Wait for the egg to pass.", "wait"
     if state == "INDEXING":
-        return "Wait — egg passing", "Feed the next egg when this message changes.", "wait"
+        return "Egg moving to gate", reason or "Conveyor will pause automatically at the chamber for the next egg.", "wait"
     if state == "MANUAL_REVIEW":
         return "Inspect this egg", reason or "Choose a review decision below.", "review"
     if state == "RECOVERY_REQUIRED":

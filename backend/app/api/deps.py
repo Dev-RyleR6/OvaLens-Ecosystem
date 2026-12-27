@@ -1,3 +1,4 @@
+import hmac
 from typing import Generator, Optional
 from uuid import UUID
 from fastapi import Depends, HTTPException, Security, status
@@ -5,19 +6,19 @@ from fastapi.security import APIKeyHeader, OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.security import decode_access_token
+from app.core.security import decode_access_token, is_token_revoked
 from app.models.user import UserModel, UserRole
 
 # Edge Station Header Auth
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
-# Web Dashboard Bearer Token Auth
+# Web Dashboard Bearer Token Auth 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_STR}/auth/login", auto_error=False)
 
 
 def verify_api_key(api_key: Optional[str] = Security(api_key_header)) -> str:
     """Verifies that an incoming machine request possesses the valid Edge API Key."""
-    if not api_key or api_key != settings.API_KEY:
+    if not api_key or not hmac.compare_digest(api_key, settings.API_KEY):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or missing X-API-Key header. Access denied."
@@ -37,7 +38,7 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"}
         )
     payload = decode_access_token(token)
-    if not payload or not payload.get("sub"):
+    if not payload or not payload.get("sub") or is_token_revoked(db, payload):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Could not validate credentials or token expired.",
@@ -62,7 +63,7 @@ def get_optional_current_user(
     if not token:
         return None
     payload = decode_access_token(token)
-    if not payload or not payload.get("sub"):
+    if not payload or not payload.get("sub") or is_token_revoked(db, payload):
         return None
     try:
         user_id = UUID(payload["sub"])
@@ -83,3 +84,41 @@ def require_manager_or_admin(current_user: UserModel = Depends(get_current_user)
     if current_user.role not in (UserRole.ADMIN, UserRole.MANAGER):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Requires Manager or Administrator privileges.")
     return current_user
+
+
+def verify_user_or_api_key(
+    db: Session = Depends(get_db),
+    api_key: Optional[str] = Security(api_key_header),
+    token: Optional[str] = Depends(oauth2_scheme),
+) -> Optional[UserModel]:
+    """Allows either a valid X-API-Key (Edge/Adapt) or an authenticated dashboard JWT user."""
+    if api_key and hmac.compare_digest(api_key, settings.API_KEY):
+        return None
+    if token:
+        return get_current_user(db=db, token=token)
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Provide a valid X-API-Key or Bearer token.",
+    )
+
+
+def require_manager_admin_or_api_key(
+    db: Session = Depends(get_db),
+    api_key: Optional[str] = Security(api_key_header),
+    token: Optional[str] = Depends(oauth2_scheme),
+) -> Optional[UserModel]:
+    """Allows either a valid X-API-Key (Edge/Adapt) or a Manager/Admin JWT user."""
+    if api_key and hmac.compare_digest(api_key, settings.API_KEY):
+        return None
+    if token:
+        user = get_current_user(db=db, token=token)
+        if user.role not in (UserRole.ADMIN, UserRole.MANAGER):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Requires Manager or Administrator privileges.",
+            )
+        return user
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Provide a valid X-API-Key or Manager/Administrator Bearer token.",
+    )

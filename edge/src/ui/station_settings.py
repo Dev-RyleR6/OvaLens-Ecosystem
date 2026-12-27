@@ -1,9 +1,13 @@
 """Idle-only station settings, applied through the operation worker."""
+import os
 import customtkinter as ctk
 from .select_field import SelectField
 from serial.tools import list_ports
+from ..core.camera import discover_cameras
 from ..core.settings import EdgeSettings
+from ..sync.sync_worker import BackgroundSyncWorker
 from .theme import FUTheme
+from .branding import apply_app_icon
 from .desktop_style import enable_button_keyboard, reveal_in_scroll_frame
 
 
@@ -21,25 +25,26 @@ class StationSettingsWindow(ctk.CTkToplevel):
         app._center_window(self, 1000, 800)
         self.minsize(min(800, app.winfo_width() - 24), min(640, app.winfo_height() - 32))
         self.configure(fg_color=FUTheme.BG_LIGHT)
+        apply_app_icon(self)
         self.transient(app)
         self.grab_set()
         self.pending = False
         self.entries = {}
         self.buttons = []
-        ctk.CTkLabel(self, text="Station settings", font=(FUTheme.FONT_FAMILY, 22, "bold")).pack(anchor="w", padx=24, pady=(18, 4))
-        ctk.CTkLabel(self, font=(FUTheme.FONT_FAMILY, 14), text="Configure the idle station. Use Maintenance for physical tests and alignment.", wraplength=850).pack(anchor="w", padx=24)
+        ctk.CTkLabel(self, text="Station settings", font=(FUTheme.FONT_FAMILY, 22, "bold"), text_color=FUTheme.TEXT_PRIMARY).pack(anchor="w", padx=24, pady=(18, 4))
+        ctk.CTkLabel(self, font=(FUTheme.FONT_FAMILY, 14), text="Configure the idle station. Use Maintenance for physical tests and alignment.", text_color=FUTheme.TEXT_SECONDARY, wraplength=850).pack(anchor="w", padx=24)
         from .appearance import appearance_picker
         appearance_row = ctk.CTkFrame(self, fg_color="transparent")
         appearance_row.pack(fill="x", padx=24, pady=(8, 0))
         ctk.CTkLabel(appearance_row, text="Appearance", text_color=FUTheme.TEXT_PRIMARY).pack(side="left")
         self.appearance = appearance_picker(appearance_row, app)
         self.appearance.pack(side="right")
-        workspace = ctk.CTkFrame(self, fg_color=FUTheme.PANEL_LIGHT, corner_radius=8,
+        workspace = ctk.CTkFrame(self, fg_color=FUTheme.PANEL_LIGHT, corner_radius=12,
                                  border_width=1, border_color=FUTheme.BORDER)
         workspace.pack(fill="both", expand=True, padx=20, pady=12)
         workspace.grid_columnconfigure(1, weight=1)
         workspace.grid_rowconfigure(0, weight=1)
-        navigation = ctk.CTkFrame(workspace, width=164, fg_color=FUTheme.PANEL_LIGHT_ALT, corner_radius=0)
+        navigation = ctk.CTkFrame(workspace, width=156, fg_color=FUTheme.PANEL_LIGHT_ALT, corner_radius=0)
         navigation.grid(row=0, column=0, sticky="ns", padx=1, pady=1)
         navigation.grid_propagate(False)
         navigation.grid_columnconfigure(0, weight=1)
@@ -48,14 +53,15 @@ class StationSettingsWindow(ctk.CTkToplevel):
         content.grid_rowconfigure(0, weight=1)
         content.grid_columnconfigure(0, weight=1)
         self.sections, self.section_buttons = {}, {}
-        for index, name in enumerate(("Connections", "Camera", "Detection", "Calibration", "Maintenance")):
+        for index, name in enumerate(("Connections", "Camera", "Detection", "Calibration", "Maintenance", "Developer")):
             frame = ctk.CTkFrame(content, fg_color="transparent")
             self.sections[name] = frame
-            button = ctk.CTkButton(navigation, text=name, anchor="w", height=40, width=144,
-                font=(FUTheme.FONT_FAMILY, 13), fg_color="transparent",
+            button = ctk.CTkButton(navigation, text=name, anchor="w", height=36, width=136,
+                font=(FUTheme.FONT_FAMILY, 13, "bold"), fg_color="transparent",
                 text_color=FUTheme.TEXT_SECONDARY, hover_color=FUTheme.PANEL_ACCENT,
+                corner_radius=8, border_width=0,
                 command=lambda name=name: self._show_section(name))
-            button.grid(row=index, column=0, sticky="ew", padx=8, pady=(12 if index == 0 else 2, 2))
+            button.grid(row=index, column=0, sticky="ew", padx=10, pady=(12 if index == 0 else 3, 3))
             self.section_buttons[name] = button
             enable_button_keyboard(button)
         recovery = getattr(self.station, "recovery", None)
@@ -65,6 +71,8 @@ class StationSettingsWindow(ctk.CTkToplevel):
         self.notice.pack(fill="x", padx=24, pady=6)
         self.confirm_camera = ctk.BooleanVar(value=False)
         self.inspected = ctk.BooleanVar(value=False)
+        self.dev_mode = ctk.BooleanVar(value=False)
+        self.low_light_compensation = ctk.BooleanVar(value=True)
 
         connection = ctk.CTkScrollableFrame(self.sections.get("Connections"), fg_color="transparent")
         connection.pack(fill="both", expand=True)
@@ -88,6 +96,24 @@ class StationSettingsWindow(ctk.CTkToplevel):
         camera = ctk.CTkScrollableFrame(self.sections.get("Camera"), height=200, fg_color="transparent")
         camera.pack(fill="both", expand=True)
         self._heading(camera, "Camera configuration", "Set the device and capture format here. Tune the image with Camera controls beside the live preview.")
+        self.detected_cameras_label = ctk.CTkLabel(
+            camera,
+            font=(FUTheme.FONT_FAMILY, 13),
+            text="Click Detect cameras to probe attached USB/integrated webcams.",
+            wraplength=760,
+            justify="left",
+            text_color=FUTheme.TEXT_SECONDARY,
+        )
+        self.detected_cameras_label.pack(anchor="w", padx=8, pady=(0, 4))
+        self.camera_picker = SelectField(
+            camera,
+            values=["Detect cameras first"],
+            height=36,
+            font=(FUTheme.FONT_FAMILY, 13),
+            command=self._select_detected_camera,
+        )
+        self.camera_picker.pack(fill="x", padx=8, pady=(0, 4))
+        self._button(camera, "Detect cameras", self._detect_cameras)
         camera_labels = {"index": "Camera index", "width": "Width (pixels)", "height": "Height (pixels)", "fps": "Requested FPS",
                          "auto_exposure": "Auto exposure (native driver value)", "autofocus": "Autofocus (0 off / 1 on)",
                          "auto_white_balance": "Auto white balance (0 off / 1 on)", "exposure": "Exposure (native driver units)",
@@ -97,11 +123,17 @@ class StationSettingsWindow(ctk.CTkToplevel):
             if name == "auto_exposure":
                 self._heading(camera, "Driver defaults", "Optional native values. Blank fields leave the current driver value unchanged.")
             self._entry(camera, "camera." + name, camera_labels[name], "")
+        ctk.CTkCheckBox(
+            camera,
+            font=(FUTheme.FONT_FAMILY, 14),
+            text="Software low-light & tint stabilization (target p90=170)",
+            variable=self.low_light_compensation,
+        ).pack(anchor="w", padx=8, pady=(6, 4))
         ctk.CTkLabel(camera, font=(FUTheme.FONT_FAMILY, 14), text="Blank optional fields leave the driver unchanged. DirectShow uses 0 for manual exposure and 1 for automatic. Use Camera controls beside the preview for backend-aware On / Off choices; verify readback.", wraplength=760, justify="left").pack(anchor="w", padx=8, pady=10)
         ctk.CTkCheckBox(camera, font=(FUTheme.FONT_FAMILY, 14), text="Confirm camera device identity", variable=self.confirm_camera).pack(anchor="w", padx=8, pady=6)
         self._heading(camera, "Driver readback")
         self.report = ctk.CTkTextbox(camera, height=150, font=(FUTheme.FONT_FAMILY, 13),
-            fg_color=FUTheme.BG_LIGHT, text_color=FUTheme.TEXT_SECONDARY)
+            fg_color=FUTheme.BG_LIGHT, text_color=FUTheme.TEXT_SECONDARY, corner_radius=10)
         self.report.pack(fill="x", padx=8, pady=(8, 12))
         self.report.insert("1.0", "No camera property report yet. Apply settings to start idle preview and inspect readback.")
         self.report.configure(state="disabled")
@@ -151,6 +183,41 @@ class StationSettingsWindow(ctk.CTkToplevel):
                         variable=self.inspected).pack(anchor="w", padx=8, pady=14)
         self._button(calibration, "Load calibration and validate inspected setup", self._validate)
 
+        developer = ctk.CTkScrollableFrame(self.sections["Developer"], fg_color="transparent")
+        developer.pack(fill="both", expand=True)
+        self._heading(
+            developer,
+            "Developer & server configuration",
+            "Switch the central backend URL, API key override, or device ID at runtime for local dev, staging, or server migration.",
+        )
+        ctk.CTkCheckBox(
+            developer,
+            font=(FUTheme.FONT_FAMILY, 14),
+            text="Enable developer server override (persist across restarts)",
+            variable=self.dev_mode,
+        ).pack(anchor="w", padx=8, pady=(4, 10))
+        self._entry(developer, "server.api_base_url", "Backend API URL (http:// or https://)", "")
+        self._entry(developer, "server.api_key", "Edge API key override (blank = use .env)", "")
+        self._entry(developer, "server.device_id", "Station device ID override (blank = default)", "")
+        sync = getattr(app, "sync_worker", None)
+        active_url = getattr(sync, "api_base_url", None) or os.getenv("API_BASE_URL", "http://localhost:8000")
+        has_key = bool(getattr(sync, "api_key", "") or os.getenv("API_KEY", ""))
+        self.server_status_label = ctk.CTkLabel(
+            developer,
+            font=(FUTheme.FONT_FAMILY, 13),
+            text=f"Active sync server: {active_url} (API key: {'configured' if has_key else 'MISSING'})",
+            text_color=FUTheme.TEXT_MUTED if has_key else FUTheme.REJECT_RED_TEXT,
+            wraplength=760,
+            justify="left",
+        )
+        self.server_status_label.pack(anchor="w", padx=8, pady=(8, 8))
+        dev_actions = ctk.CTkFrame(developer, fg_color="transparent")
+        dev_actions.pack(fill="x", padx=2, pady=(4, 8))
+        self._button(dev_actions, "Use localhost:8000 preset", self._use_local_dev_server, side="left")
+        self._button(dev_actions, "Reset to .env default", self._reset_env_server, side="left")
+        self._button(developer, "Test server connection", self._test_server_connection)
+        self._button(developer, "Apply & save server config", self._apply_server_only)
+
         actions = ctk.CTkFrame(self, fg_color="transparent")
         self.actions = actions
         actions.pack(fill="x", padx=24, pady=(6, 18))
@@ -158,12 +225,14 @@ class StationSettingsWindow(ctk.CTkToplevel):
                                ("Load saved", self._restore)):
             self._button(actions, label, command, side="left")
         self.stop_button = ctk.CTkButton(actions, text="STOP", fg_color=FUTheme.REJECT_RED,
-            hover_color=FUTheme.REJECT_RED_HOVER, command=self.station.halt, width=75, height=44)
+            hover_color=FUTheme.REJECT_RED_HOVER, command=self.station.halt, width=76, height=44,
+            corner_radius=8, border_width=0)
         self.stop_button.pack(side="right", padx=4)
         enable_button_keyboard(self.stop_button)
-        self.done_button = ctk.CTkButton(actions, text="Done", width=72, height=40,
+        self.done_button = ctk.CTkButton(actions, text="Done", width=76, height=44,
             fg_color=FUTheme.PANEL_LIGHT_ALT, hover_color=FUTheme.PANEL_ACCENT,
-            text_color=FUTheme.TEXT_PRIMARY, border_width=1, border_color=FUTheme.BORDER_CONTROL,
+            font=(FUTheme.FONT_FAMILY, 13, "bold"),
+            text_color=FUTheme.TEXT_PRIMARY, corner_radius=8, border_width=0,
             command=self._close)
         self.done_button.pack(side="right", padx=4)
         enable_button_keyboard(self.done_button)
@@ -215,9 +284,10 @@ class StationSettingsWindow(ctk.CTkToplevel):
         row.pack(fill="x", padx=8, pady=4)
         row.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(row, text=label, anchor="w", justify="left", wraplength=300,
-                     font=(FUTheme.FONT_FAMILY, 14), text_color=FUTheme.TEXT_SECONDARY).grid(row=0, column=0, sticky="w", padx=(0, 16))
-        entry = ctk.CTkEntry(row, height=36, width=150, font=(FUTheme.FONT_FAMILY, 14),
+                     font=(FUTheme.FONT_FAMILY, 14), text_color=FUTheme.TEXT_PRIMARY).grid(row=0, column=0, sticky="w", padx=(0, 16))
+        entry = ctk.CTkEntry(row, height=36, width=250 if key.startswith("server.") else 150, font=(FUTheme.FONT_FAMILY, 14),
                             fg_color=FUTheme.INPUT_BG, border_color=FUTheme.BORDER_CONTROL,
+                            corner_radius=8, border_width=0,
                             text_color=FUTheme.TEXT_PRIMARY)
         entry.grid(row=0, column=1, sticky="e", padx=(0, 8))
         entry.bind("<FocusIn>", lambda _: reveal_in_scroll_frame(entry), add="+")
@@ -227,15 +297,16 @@ class StationSettingsWindow(ctk.CTkToplevel):
 
     def _button(self, parent, label, command, side=None):
         primary = label == "Apply for this run"
-        button = ctk.CTkButton(parent, text=label, command=command, height=44 if primary else 40,
-                              width=max(100, len(label) * 7 + 20),
-                              font=(FUTheme.FONT_FAMILY, 14, "bold"),
+        action_bar = label in {"Apply for this run", "Save defaults", "Load saved"}
+        button = ctk.CTkButton(parent, text=label, command=command, height=44 if action_bar else 36,
+                              width=max(96, len(label) * 7 + 20),
+                              font=(FUTheme.FONT_FAMILY, 13, "bold"),
                               fg_color=FUTheme.PRIMARY_MAROON if primary else FUTheme.PANEL_LIGHT_ALT,
                               hover_color=FUTheme.HOVER_MAROON if primary else FUTheme.PANEL_ACCENT,
-                              border_width=1, border_color=FUTheme.BORDER_CONTROL,
+                              corner_radius=8, border_width=0,
                               text_color=FUTheme.TEXT_WHITE if primary else FUTheme.TEXT_PRIMARY,
                               text_color_disabled=FUTheme.TEXT_DISABLED_ON_ACCENT if primary else FUTheme.TEXT_MUTED)
-        button.pack(side=side or "top", anchor="w", padx=6, pady=4)
+        button.pack(side=side or "top", anchor="w", padx=5, pady=4)
         enable_button_keyboard(button)
         self.buttons.append(button)
         return button
@@ -243,6 +314,8 @@ class StationSettingsWindow(ctk.CTkToplevel):
     def _fill(self, settings):
         values = settings.snapshot()
         self.profile.set(next(label for label, value in self.PROFILES.items() if value == settings.rig_profile))
+        self.dev_mode.set(bool(values.get("server", {}).get("dev_mode", False)))
+        self.low_light_compensation.set(bool(values.get("camera", {}).get("low_light_compensation", True)))
         for key, entry in self.entries.items():
             if key.startswith("_"):
                 continue
@@ -254,6 +327,10 @@ class StationSettingsWindow(ctk.CTkToplevel):
     def _values(self):
         values = self.station.settings.snapshot()
         values["rig_profile"] = self.PROFILES[self.profile.get()]
+        values.setdefault("server", {})
+        values["server"]["dev_mode"] = bool(self.dev_mode.get())
+        values.setdefault("camera", {})
+        values["camera"]["low_light_compensation"] = bool(self.low_light_compensation.get())
         for key, entry in self.entries.items():
             if key.startswith("_"):
                 continue
@@ -264,6 +341,8 @@ class StationSettingsWindow(ctk.CTkToplevel):
             group, name = key.split(".")
             if group == "detection":
                 value = float(text)
+            elif group == "server":
+                value = text
             elif group == "camera" and name not in {"index", "width", "height", "fps"}:
                 value = float(text) if text else None
             else:
@@ -308,6 +387,7 @@ class StationSettingsWindow(ctk.CTkToplevel):
         self.app._diagnostic_view = None
         def applied(report):
             self._fill(self.station.settings)
+            self._sync_server_target(self.station.settings.server)
             self.confirm_camera.set(False)
             self.report.configure(state="normal")
             self.report.delete("1.0", "end")
@@ -316,11 +396,158 @@ class StationSettingsWindow(ctk.CTkToplevel):
             self.notice.configure(text="Defaults saved." if save else "Applied for this run. Revalidate calibration before sorting.")
         self._job(lambda: self.station.apply(settings, save, confirm), applied)
 
+    def _sync_server_target(self, server_cfg):
+        sync = getattr(self.app, "sync_worker", None)
+        if server_cfg.dev_mode:
+            target_url = server_cfg.api_base_url
+            target_key = server_cfg.api_key or os.getenv("API_KEY", "")
+            target_dev = server_cfg.device_id or None
+        else:
+            target_url = os.getenv("API_BASE_URL", "http://localhost:8000")
+            target_key = os.getenv("API_KEY", "")
+            target_dev = os.getenv("DEVICE_ID") or None
+        if sync is not None and hasattr(sync, "configure_server"):
+            sync.configure_server(target_url, target_key, device_id=target_dev)
+        if target_dev and hasattr(self.app, "device_id"):
+            self.app.device_id = target_dev
+        if hasattr(self, "server_status_label"):
+            mode_label = "Developer override active" if server_cfg.dev_mode else "Using .env default"
+            key_label = "API key configured" if target_key else "API key MISSING"
+            self.server_status_label.configure(
+                text=f"Active sync server ({mode_label} · {key_label}): {target_url}",
+                text_color=FUTheme.TEXT_MUTED if target_key else FUTheme.REJECT_RED_TEXT,
+            )
+
+    def _use_local_dev_server(self):
+        self.dev_mode.set(True)
+        self.entries["server.api_base_url"].delete(0, "end")
+        self.entries["server.api_base_url"].insert(0, "http://localhost:8000")
+        self.notice.configure(text="Local dev preset loaded (http://localhost:8000). Click Apply & save server config.")
+
+    def _reset_env_server(self):
+        self.dev_mode.set(False)
+        env_url = os.getenv("API_BASE_URL", "http://localhost:8000")
+        self.entries["server.api_base_url"].delete(0, "end")
+        self.entries["server.api_base_url"].insert(0, env_url)
+        self.entries["server.api_key"].delete(0, "end")
+        self.entries["server.device_id"].delete(0, "end")
+        self.notice.configure(text=f"Reset form to .env default ({env_url}). Click Apply & save server config to switch back.")
+
+    def _test_server_connection(self):
+        try:
+            settings = self._values()
+        except ValueError as exc:
+            self.notice.configure(text=str(exc))
+            return
+        url = settings.server.api_base_url
+        effective_key = settings.server.api_key or os.getenv("API_KEY", "")
+        def check():
+            health = BackgroundSyncWorker.probe_server_health(url)
+            if not health.get("ok"):
+                return health, None
+            return health, BackgroundSyncWorker.probe_operator_auth(url, effective_key)
+        def probed(result):
+            health, auth = result
+            if not health.get("ok"):
+                if health.get("status_code") is not None:
+                    msg = f"Server responded HTTP {health['status_code']}: {health['url']}"
+                else:
+                    msg = f"Unreachable ({health.get('error', 'connection failed')}): {health['url']}"
+            elif auth and not auth.get("ok"):
+                msg = f"Server reachable (HTTP {health['status_code']} · {health['latency_ms']} ms), but operator/batch auth failed: {auth.get('error')}"
+            else:
+                msg = f"Server & API key ready (HTTP {health['status_code']} · {health['latency_ms']} ms): {health['url']}"
+            self.server_status_label.configure(text=msg)
+            self.notice.configure(text=msg)
+        self._job(check, probed)
+
+    def _apply_server_only(self):
+        try:
+            settings = self._values()
+        except ValueError as exc:
+            self.notice.configure(text=str(exc))
+            return
+        env_url = os.getenv("API_BASE_URL", "http://localhost:8000").strip().rstrip("/")
+        if not settings.server.dev_mode and (
+            settings.server.api_base_url != env_url
+            or bool(settings.server.api_key)
+            or bool(settings.server.device_id)
+        ):
+            settings.server.dev_mode = True
+            self.dev_mode.set(True)
+        def work():
+            saved = self.station.apply_server_settings(settings.server, save=True)
+            self._sync_server_target_values(saved)
+            sync = getattr(self.app, "sync_worker", None)
+            batches_error = None
+            ops_error = None
+            if sync is not None:
+                try:
+                    sync.fetch_active_batches()
+                    batches_error = getattr(sync, "last_batch_fetch_error", None)
+                except Exception as exc:
+                    batches_error = str(exc)
+                try:
+                    sync.fetch_operators()
+                except Exception as exc:
+                    ops_error = str(exc)
+            return saved, batches_error, ops_error
+        def applied(outcome):
+            server_cfg, batches_error, ops_error = outcome
+            self._sync_server_target(server_cfg)
+            if hasattr(self.app, "refresh_registered_operators"):
+                self.app.refresh_registered_operators()
+            target_desc = server_cfg.api_base_url if server_cfg.dev_mode else ".env default"
+            if batches_error or ops_error:
+                details = " | ".join(x for x in (batches_error, ops_error) if x)
+                self.notice.configure(text=f"Saved server ({target_desc}), but sync check reported: {details}")
+            else:
+                self.notice.configure(
+                    text=f"Server saved ({target_desc}); staff and active batches refreshed. Hardware calibration preserved."
+                )
+        self._job(work, applied)
+
+    def _sync_server_target_values(self, server_cfg):
+        sync = getattr(self.app, "sync_worker", None)
+        if server_cfg.dev_mode:
+            target_url = server_cfg.api_base_url
+            target_key = server_cfg.api_key or os.getenv("API_KEY", "")
+            target_dev = server_cfg.device_id or None
+        else:
+            target_url = os.getenv("API_BASE_URL", "http://localhost:8000")
+            target_key = os.getenv("API_KEY", "")
+            target_dev = os.getenv("DEVICE_ID") or None
+        if sync is not None and hasattr(sync, "configure_server"):
+            sync.configure_server(target_url, target_key, device_id=target_dev)
+
     def _restore(self):
         self._job(self.station.store.load, lambda value: (self._fill(value), self.notice.configure(text="Saved defaults loaded into the form. Apply to use them.")))
 
     def _ports(self, value):
         self.port_label.configure(text=value)
+
+    def _detect_cameras(self):
+        def show(cameras):
+            if not cameras:
+                self.camera_picker.configure(values=["No cameras detected"])
+                self.camera_picker.set("No cameras detected")
+                self.detected_cameras_label.configure(text="No active camera devices responded.")
+                return
+            options = [f"Index {c['index']} ({c['backend']}, {c['width']}x{c['height']})" for c in cameras]
+            self.camera_picker.configure(values=options)
+            self.camera_picker.set(options[0])
+            self.detected_cameras_label.configure(text=f"Found {len(cameras)} camera(s). Selecting updates Camera index; check Confirm camera device identity before applying.")
+        self._job(lambda: discover_cameras(8), show)
+
+    def _select_detected_camera(self, label):
+        if not label.startswith("Index "):
+            return
+        idx_str = label.split()[1]
+        entry = self.entries.get("camera.index")
+        if entry is not None:
+            entry.delete(0, "end")
+            entry.insert(0, idx_str)
+            self.confirm_camera.set(True)
 
     def _rig_defaults(self):
         prof = self.PROFILES[self.profile.get()]

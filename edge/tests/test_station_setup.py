@@ -101,7 +101,7 @@ def test_unified_timeout_identifies_command_and_stops_without_resending():
     controller.start()
     try:
         wait_for(lambda: controller.link._status_complete)
-        with pytest.raises(RuntimeError, match=r"COM-U for SETHOME \(ID 1\).*do not retry motion"):
+        with pytest.raises(RuntimeError, match=r"COM-U for SETHOME \(ID 1\).*do not retry motion.*ack_seen=False"):
             controller.link.command("SETHOME", timeout=.2).result(1)
         wait_for(lambda: "ESTOP" in wire.writes)
         assert commands([wire]) == ["SETHOME"]

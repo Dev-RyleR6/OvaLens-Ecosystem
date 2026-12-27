@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.user import UserModel, UserRole
 from app.models.audit import AuditLogModel
-from app.schemas.auth import UserResponse, UserCreate, PasswordChangeRequest, ProfileUpdateRequest
+from app.schemas.auth import UserResponse, UserCreate, UserAdminUpdate, PasswordChangeRequest, ProfileUpdateRequest
 from app.core.security import get_password_hash, verify_password
 from app.api.deps import get_current_user, require_admin
 
@@ -120,6 +120,83 @@ def create_user(
     db.commit()
 
     return new_user
+
+
+@router.patch("/{user_id}", response_model=UserResponse, summary="Admin updates user details")
+def update_user_details(
+    user_id: UUID,
+    payload: UserAdminUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: UserModel = Depends(require_admin),
+):
+    """Update an existing user's profile fields, role, or password (Admin only)."""
+    user = db.query(UserModel).filter(UserModel.user_id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+
+    if user.user_id == admin.user_id and payload.role is not None and payload.role != UserRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot change your own administrator role.",
+        )
+
+    changed_fields = []
+
+    if payload.email is not None and payload.email != user.email:
+        conflict = db.query(UserModel).filter(
+            UserModel.email == payload.email,
+            UserModel.user_id != user.user_id,
+        ).first()
+        if conflict:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="User with this email already exists.",
+            )
+        user.email = payload.email
+        changed_fields.append("email")
+
+    if payload.full_name is not None and payload.full_name != user.full_name:
+        user.full_name = payload.full_name
+        changed_fields.append("full_name")
+
+    if payload.role is not None and payload.role != user.role:
+        user.role = payload.role
+        changed_fields.append("role")
+
+    if payload.password is not None:
+        user.hashed_password = get_password_hash(payload.password)
+        changed_fields.append("password_reset")
+
+    if not changed_fields:
+        return user
+
+    db.commit()
+    db.refresh(user)
+
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    try:
+        severity = "SECURITY" if any(f in changed_fields for f in ("role", "email", "password_reset")) else "INFO"
+        audit = AuditLogModel(
+            user_id=admin.user_id,
+            action="USER_UPDATED",
+            entity_type="AUTH",
+            entity_id=str(user.user_id),
+            details={
+                "target_email": user.email,
+                "changed_fields": changed_fields,
+                "role": user.role.value,
+                "modified_by": admin.email,
+                "severity": severity,
+            },
+            ip_address=client_ip,
+        )
+        db.add(audit)
+        db.commit()
+    except Exception:
+        db.rollback()
+
+    return user
 
 
 @router.patch("/{user_id}/status", response_model=UserResponse, summary="Toggle active status of a user")

@@ -142,11 +142,12 @@ def station(tmp_path):
         _closing=False, _stopping=False, _scan_busy=True, _operation_generation=0,
         simulation=False, camera=SimpleNamespace(is_mock_mode=False),
         _jobs=DeferredJobs(), db=db, iot=Mock(), current_session_id=None,
-        current_batch_id="TEST-BATCH", device_id="TEST-STATION", current_stage="DAY_10",
+        current_batch_id="TEST-BATCH", current_batch_code="TEST-BATCH", device_id="TEST-STATION",
+        current_stage="DAY_10", batch_btn=Mock(), _batch_caption_font=SimpleNamespace(measure=len),
         operator_name="Tester", scan_sequence=0, _session_start_time=None,
         total_count=0, fertile_count=0, infertile_count=0, review_count=0,
         _log=Mock(), _set_session_active_state=Mock(), _update_counters_ui=Mock(),
-        _update_result_banner=Mock(), is_session_active=False, target_egg_count=100,
+        _update_result_banner=Mock(), _show_result_status=Mock(), is_session_active=False, target_egg_count=100,
         _set_operation_state=Mock(), result_title=Mock(), result_badge=Mock(),
         result_subtitle=Mock())
     app._scan_failed = MethodType(OvaLensOperatorApp._scan_failed, app)

@@ -68,7 +68,7 @@ export const RoleProtectedRoute: React.FC<RoleProtectedRouteProps> = ({
 
             <Link
               to="/batches"
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#800000] hover:bg-[#6B0000] text-white text-xs font-bold  transition-colors btn-press cursor-pointer"
+              className="primary-action text-xs font-bold"
             >
               <Layers className="w-3.5 h-3.5" />
               <span>Incubation Batches</span>

@@ -1,10 +1,37 @@
 """Single-owner v2 serial transports. No implicit fault acknowledgement or motion retry."""
+from collections import deque
 from concurrent.futures import Future
 from dataclasses import dataclass, field
 import queue
 import threading
 import time
 import serial
+
+
+def open_serial_no_reset(factory, port, timeout=.02, write_timeout=.2):
+    """Open serial port while keeping DTR/RTS low when possible to avoid ESP32 auto-reset."""
+    if hasattr(factory, "open"):
+        try:
+            connection = factory(port=None, baudrate=115200, timeout=timeout, write_timeout=write_timeout)
+            connection.port = port
+            if hasattr(connection, "dtr"):
+                try:
+                    connection.dtr = False
+                    connection.rts = False
+                except Exception:
+                    pass
+            connection.open()
+            return connection
+        except (TypeError, AttributeError):
+            pass
+    connection = factory(port, 115200, timeout=timeout, write_timeout=write_timeout)
+    if hasattr(connection, "dtr"):
+        try:
+            connection.dtr = False
+            connection.rts = False
+        except Exception:
+            pass
+    return connection
 
 
 @dataclass
@@ -37,6 +64,7 @@ class BoardLink:
         self._status_at = 0.0
         self._command_values = {}
         self._report_values = {}
+        self._pending_lines = deque(maxlen=8)
         self.events = queue.Queue(maxsize=64)
 
     def snapshot(self):
@@ -109,8 +137,13 @@ class BoardLink:
             ident, payload = int(parts[1]), parts[2]
         with self._lock:
             self.state.last_reply = now
+        if self._pending is not None and line and (ident == self._pending[0] or payload.startswith(("ERROR:", "FAULT:"))):
+            self._pending_lines.append(line)
         if ident is not None and (not self._pending or ident != self._pending[0]):
             return  # Late command telemetry must not replace current position or fault state.
+        if self.protocol == 3 and ident is not None and f"ID:{ident}:" in payload:
+            self._fail(f"Corrupted/merged serial line on {self.port} (ID {ident}): {line[:80]!r}")
+            return
         if payload.startswith("BOOT:"):
             if self._status_complete:
                 if (self._commands_dispatched == 0 and not self._pending and self._queue.empty()
@@ -212,27 +245,7 @@ class BoardLink:
                 if self._stop.is_set():
                     return
                 try:
-                    if hasattr(factory, "open"):
-                        try:
-                            connection = factory(port=None, baudrate=115200, timeout=.02, write_timeout=.2)
-                            connection.port = self.port
-                            if hasattr(connection, "dtr"):
-                                try:
-                                    connection.dtr = False
-                                    connection.rts = False
-                                except Exception:
-                                    pass
-                            connection.open()
-                        except (TypeError, AttributeError):
-                            connection = factory(self.port, 115200, timeout=.02, write_timeout=.2)
-                    else:
-                        connection = factory(self.port, 115200, timeout=.02, write_timeout=.2)
-                    if hasattr(connection, "dtr"):
-                        try:
-                            connection.dtr = False
-                            connection.rts = False
-                        except Exception:
-                            pass
+                    connection = open_serial_no_reset(factory, self.port, timeout=.02, write_timeout=.2)
                     if hasattr(connection, "reset_input_buffer"):
                         try:
                             connection.reset_input_buffer()
@@ -260,21 +273,34 @@ class BoardLink:
                     self._cancel("Stopped; physical reconciliation required")
                     if connection.write(b"ESTOP\n") != 6:
                         raise RuntimeError("Incomplete emergency stop write")
-                if now - heartbeat >= .5:
-                    request = b"STATUS\n" if self.snapshot().identified else b"HELLO\n"
-                    if self.role == "UNIFIED" and not self._status_complete:
-                        request = b"\n" + request
-                    if connection.write(request) != len(request):
-                        raise RuntimeError("Incomplete heartbeat write")
-                    heartbeat = now
+                # Drain all immediately buffered incoming bytes first so completed replies
+                # aren't delayed behind a new heartbeat write on USB-serial bridges (e.g. CH340).
+                in_wait = getattr(connection, "in_waiting", 0)
+                read_size = min(max(256, in_wait if isinstance(in_wait, int) else 0), 4096)
+                chunk = connection.read(read_size)
+                for byte in chunk:
+                    if byte == 10:
+                        self._receive(buffer.decode("ascii", errors="ignore").strip(), time.monotonic())
+                        buffer.clear()
+                    elif byte != 13:
+                        buffer.append(byte)
+                        if len(buffer) > 256:
+                            buffer.clear()
+                now = time.monotonic()
                 if now - self.snapshot().last_reply > 3.5 or (not self._status_complete and now - self._started_at > 5):
                     raise RuntimeError("Board response timeout")
                 if self._pending and now > self._pending[2]:
-                    command_id, command = self._pending[:2]
+                    command_id, command, _, _, ack_seen = self._pending
+                    reply_age = now - self.snapshot().last_reply
+                    reason = (f"no board replies for {reply_age:.1f}s"
+                              if reply_age >= 1.5
+                              else f"board alive (last reply {reply_age:.2f}s ago, ack_seen={ack_seen})")
+                    tail = list(self._pending_lines)[-4:]
                     raise RuntimeError(
                         f"Command completion timeout on {self.port} for {command} "
-                        f"(ID {command_id}); do not retry motion"
+                        f"(ID {command_id}); do not retry motion ({reason}; tail={tail!r})"
                     )
+                dispatched_now = False
                 if not self._pending and self._status_complete and not self.snapshot().error:
                     try:
                         text, timeout, future = self._queue.get_nowait()
@@ -291,18 +317,24 @@ class BoardLink:
                         self._next_id += 1
                         self._pending = [ident, text, min(now + timeout, future.deadline), future, False]
                         self._command_values = {}
+                        self._pending_lines.clear()
                         request = f"@{ident} {text}\n".encode("ascii")
                         if connection.write(request) != len(request):
                             raise RuntimeError("Incomplete command write; do not retry motion")
-                chunk = connection.read(256)
-                for byte in chunk:
-                    if byte == 10:
-                        self._receive(buffer.decode("ascii", errors="ignore").strip(), time.monotonic())
-                        buffer.clear()
-                    elif byte != 13:
-                        buffer.append(byte)
-                        if len(buffer) > 256:
-                            buffer.clear()
+                        # Any correlated command refreshes ESP32 link watchdog; avoid stacking STATUS
+                        # in the same write burst.
+                        heartbeat = now
+                        dispatched_now = True
+                # Only send periodic heartbeat when we didn't just dispatch a command.
+                # Space mid-command heartbeats (1.8s < 3.0s ESP32 LINK_TIMEOUT_MS) away from
+                # 0.5s-1.0s servo completions so STATUS reports don't collide on CH340 USB-UART.
+                if not dispatched_now and now - heartbeat >= (.5 if self._pending is None or not self.snapshot().identified else 1.8):
+                    request = b"STATUS\n" if self.snapshot().identified else b"HELLO\n"
+                    if self.role == "UNIFIED" and not self._status_complete:
+                        request = b"\n" + request
+                    if connection.write(request) != len(request):
+                        raise RuntimeError("Incomplete heartbeat write")
+                    heartbeat = now
         except Exception as exc:
             self._fail(str(exc))
         finally:

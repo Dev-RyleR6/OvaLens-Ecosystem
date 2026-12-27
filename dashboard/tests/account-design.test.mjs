@@ -113,3 +113,30 @@ test('sign in preserves the exact password while normalizing the email', () => {
   assert.match(pages.LoginPage, /sanitize\(email\)\.toLowerCase\(\)/);
   assert.doesNotMatch(pages.LoginPage, /password\.trim\(\)|cleanPassword|sanitize\(password\)/);
 });
+
+test('users management exposes accessible admin edit controls and protects own role', () => {
+  const source = pages.UsersPage;
+  assert.match(source, /aria-label=\{`Edit details for \$\{u\.full_name\}`\}/);
+  assert.match(source, /apiClient\.updateUser\(editingUser\.user_id/);
+  assert.match(source, /disabled=\{editingUser\?\.user_id === currentUser\?\.user_id\}/);
+  assert.match(source, /You cannot change your own administrator role\./);
+});
+
+test('navbar exposes an accessible notifications bell and feed', async () => {
+  const navbar = await readFile(new URL('../src/components/Navbar.tsx', import.meta.url), 'utf8');
+  assert.match(navbar, /aria-controls="notifications-menu"/);
+  assert.match(navbar, /id="notifications-menu"/);
+  assert.match(navbar, /apiClient\.getNotifications\(\)/);
+  assert.match(navbar, /apiClient\.markNotificationRead/);
+  assert.match(navbar, /apiClient\.markAllNotificationsRead/);
+  assert.match(navbar, /Mark all read/);
+});
+
+test('backup restore UI is admin-gated, explicitly confirmed, and uses restore endpoint', () => {
+  const source = pages.SettingsPage;
+  assert.match(source, /const isAdmin = user\?\.role === 'ADMIN'/);
+  assert.match(source, /isAdmin &&/);
+  assert.match(source, /aria-label=\{`Restore archive \$\{b\.filename\}`\}/);
+  assert.match(source, /title="Restore Database Snapshot\?"/);
+  assert.match(source, /apiClient\.restoreBackup\(restoreTarget\)/);
+});

@@ -11,38 +11,57 @@ import {
   ChevronLeft,
   ChevronRight,
   RefreshCw,
+  Pencil,
+  Save,
   UserRoundX,
   UserRoundCheck,
   X,
 } from 'lucide-react';
 import { apiClient } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import { User, UserRole } from '../types';
 import { Badge } from '../components/Badge';
 import { Dialog } from '../components/ui/dialog';
 import { DataUnavailableState } from '../components/ui/DataUnavailableState';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ConfirmationModal } from '../components/ui/ConfirmationModal';
+import { usePreferences } from '../hooks/usePreferences';
 
 type ViewMode = 'TABLE' | 'GRID';
 type SortField = 'full_name' | 'role' | 'created_at';
 type SortOrder = 'asc' | 'desc';
 
+const ROLE_OPTIONS: { value: UserRole; label: string }[] = [
+  { value: 'OPERATOR', label: 'Sorting Operator (Edge Station & Candling)' },
+  { value: 'MANAGER', label: 'Hatchery Manager (Batches & Analytics)' },
+  { value: 'ADMIN', label: 'System Administrator (Full Control)' },
+];
+
 export const UsersPage: React.FC = () => {
+  const { user: currentUser, updateUser: updateAuthUser } = useAuth();
+  const { defaultPageSize } = usePreferences();
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isRegistering, setIsRegistering] = useState(false);
   const [users, setUsers] = useState<User[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isError, setIsError] = useState(false);
-  const [viewMode, setViewMode] = useState<ViewMode>('TABLE');
+  const [viewMode, setViewMode] = useState<ViewMode>(() => window.matchMedia('(max-width: 639px)').matches ? 'GRID' : 'TABLE');
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [sortField, setSortField] = useState<SortField>('full_name');
   const [sortOrder, setSortOrder] = useState<SortOrder>('asc');
   const [currentPage, setCurrentPage] = useState(1);
-  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [rowsPerPage, setRowsPerPage] = useState<number>(() => defaultPageSize);
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [editFullName, setEditFullName] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editRole, setEditRole] = useState<UserRole>('OPERATOR');
+  const [editPassword, setEditPassword] = useState('');
+  const [editError, setEditError] = useState<string | null>(null);
+  const [isUpdatingUser, setIsUpdatingUser] = useState(false);
   const [userToToggle, setUserToToggle] = useState<User | null>(null);
   const [isTogglingStatus, setIsTogglingStatus] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -102,6 +121,62 @@ export const UsersPage: React.FC = () => {
     }
   };
 
+  const openEditUserModal = (u: User) => {
+    setEditingUser(u);
+    setEditFullName(u.full_name);
+    setEditEmail(u.email);
+    setEditRole(u.role);
+    setEditPassword('');
+    setEditError(null);
+  };
+
+  const handleEditUserSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser || isUpdatingUser) return;
+    const trimmedName = editFullName.trim();
+    const trimmedEmail = editEmail.trim().toLowerCase();
+    if (trimmedName.length < 2) {
+      setEditError('Full name must be at least 2 characters.');
+      return;
+    }
+    if (!trimmedEmail || !trimmedEmail.includes('@')) {
+      setEditError('Please enter a valid email address.');
+      return;
+    }
+    if (editPassword && editPassword.length < 6) {
+      setEditError('Replacement password must be at least 6 characters.');
+      return;
+    }
+    setIsUpdatingUser(true);
+    setEditError(null);
+    try {
+      const payload: { full_name?: string; email?: string; role?: UserRole; password?: string } = {
+        full_name: trimmedName,
+        email: trimmedEmail,
+      };
+      if (editingUser.user_id !== currentUser?.user_id) {
+        payload.role = editRole;
+      }
+      if (editPassword) {
+        payload.password = editPassword;
+      }
+      const updated = await apiClient.updateUser(editingUser.user_id, payload);
+      if (currentUser && updated.user_id === currentUser.user_id) {
+        updateAuthUser(updated);
+      }
+      setEditingUser(null);
+      setEditPassword('');
+      await fetchUsers();
+      setToastMessage(`Updated account details for ${updated.full_name}.`);
+      setTimeout(() => setToastMessage(null), 3500);
+    } catch (err: any) {
+      const detail = err?.response?.data?.detail;
+      setEditError(typeof detail === 'string' ? detail : 'User details could not be updated. Check the inputs and try again.');
+    } finally {
+      setIsUpdatingUser(false);
+    }
+  };
+
   const processedUsers = useMemo(() => {
     let result = [...users];
     const q = searchQuery.trim().toLowerCase();
@@ -142,10 +217,16 @@ export const UsersPage: React.FC = () => {
     );
   };
   const accessAction = (u: User) => (
-    <button type="button" onClick={() => setUserToToggle(u)} aria-label={`${u.is_active ? 'Suspend' : 'Reactivate'} access for ${u.full_name}`} className="secondary-action">
-      {u.is_active ? <UserRoundX aria-hidden="true" /> : <UserRoundCheck aria-hidden="true" />}
-      {u.is_active ? 'Suspend' : 'Reactivate'}
-    </button>
+    <div className="flex items-center justify-end gap-2">
+      <button type="button" onClick={() => openEditUserModal(u)} aria-label={`Edit details for ${u.full_name}`} className="secondary-action min-w-[5.25rem]">
+        <Pencil aria-hidden="true" />
+        Edit
+      </button>
+      <button type="button" onClick={() => setUserToToggle(u)} aria-label={`${u.is_active ? 'Suspend' : 'Reactivate'} access for ${u.full_name}`} className="secondary-action min-w-[8rem]">
+        {u.is_active ? <UserRoundX aria-hidden="true" /> : <UserRoundCheck aria-hidden="true" />}
+        {u.is_active ? 'Suspend' : 'Reactivate'}
+      </button>
+    </div>
   );
 
   return (
@@ -157,7 +238,7 @@ export const UsersPage: React.FC = () => {
         </div>
         <div className="page-actions">
           <button type="button" onClick={() => { void fetchUsers(); }} disabled={isLoading} className="secondary-action">
-            <RefreshCw aria-hidden="true" />{isLoading ? 'Refreshing…' : 'Refresh'}
+            <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} aria-hidden="true" />{isLoading ? 'Refreshing…' : 'Refresh'}
           </button>
           <button type="button" onClick={() => { setSaveError(null); setIsRegisterOpen(true); }} className="primary-action">
             <UserPlus aria-hidden="true" />Register New Operator
@@ -165,7 +246,7 @@ export const UsersPage: React.FC = () => {
         </div>
       </div>
       {saveError && !isRegisterOpen && <p role="alert" className="p-4 bg-red-50 text-red-800 border border-red-300 rounded-xl">{saveError}</p>}
-      {toastMessage && <div role="status" className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 flex items-center gap-2"><CheckCircle2 aria-hidden="true" className="w-4 h-4 shrink-0" /><span>{toastMessage}</span></div>}
+      {toastMessage && <div role="status" className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 flex items-center gap-2.5"><CheckCircle2 aria-hidden="true" className="w-4 h-4 shrink-0" /><span>{toastMessage}</span></div>}
 
       <div className="filter-panel space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-4">
@@ -176,9 +257,9 @@ export const UsersPage: React.FC = () => {
               <input id="users-search" type="search" placeholder="Operator name or email" value={searchQuery} onChange={e => { setSearchQuery(e.target.value); setCurrentPage(1); }} className="w-full pl-10 pr-3 py-2.5 bg-card border border-slate-300 rounded-lg" />
             </div>
           </div>
-          <div className="page-actions" role="group" aria-label="User list view">
-            <button type="button" onClick={() => setViewMode('TABLE')} aria-pressed={viewMode === 'TABLE'} className={viewMode === 'TABLE' ? 'primary-action' : 'secondary-action'}><List aria-hidden="true" />Table</button>
-            <button type="button" onClick={() => setViewMode('GRID')} aria-pressed={viewMode === 'GRID'} className={viewMode === 'GRID' ? 'primary-action' : 'secondary-action'}><LayoutGrid aria-hidden="true" />Grid</button>
+          <div className="view-switch" role="group" aria-label="User list view">
+            <button type="button" onClick={() => setViewMode('TABLE')} aria-pressed={viewMode === 'TABLE'} className="secondary-action"><List aria-hidden="true" />Table</button>
+            <button type="button" onClick={() => setViewMode('GRID')} aria-pressed={viewMode === 'GRID'} className="secondary-action"><LayoutGrid aria-hidden="true" />Grid</button>
           </div>
         </div>
         <div className="filter-toolbar">
@@ -203,7 +284,7 @@ export const UsersPage: React.FC = () => {
       {isError && !hasLoaded ? (
         <DataUnavailableState title="User Service Offline" description="Unable to load user accounts from PostgreSQL. Ensure the backend REST service is reachable." onRetry={fetchUsers} isRetrying={isLoading} />
       ) : !hasLoaded ? (
-        <div role="status" aria-busy="true" className="fu-card p-6 space-y-4">
+        <div role="status" aria-busy="true" className="fu-card p-5 sm:p-6 space-y-4">
           <p className="text-slate-600">Loading user accounts…</p>
           <div aria-hidden="true" className="space-y-3 animate-pulse">{[1, 2, 3].map(row => <div key={row} className="h-11 bg-slate-100 rounded" />)}</div>
         </div>
@@ -231,7 +312,7 @@ export const UsersPage: React.FC = () => {
                 <td className="text-slate-600"><span className="block max-w-64 [overflow-wrap:anywhere]">{u.email}</span></td>
                 <td><Badge type="role" value={u.role} /></td>
                 <td><Badge value={u.is_active ? 'ACTIVE' : 'INACTIVE'} /></td>
-                <td className="text-slate-600 whitespace-nowrap">{new Date(u.created_at).toLocaleDateString()}</td>
+                <td className="text-slate-600 whitespace-nowrap tabular-nums">{new Date(u.created_at).toLocaleDateString()}</td>
                 <td className="text-right">{accessAction(u)}</td>
               </tr>
             ))}</tbody>
@@ -253,18 +334,18 @@ export const UsersPage: React.FC = () => {
         </div>
       )}
 
-      {hasLoaded && processedUsers.length > 0 && <div className="flex flex-wrap items-center justify-between gap-4 text-slate-600">
-        <div className="flex items-center gap-3 flex-wrap">
+      {hasLoaded && processedUsers.length > 0 && <nav aria-label="Users pagination" className="table-pagination">
+        <div className="table-pagination-meta">
           <span>Showing {paginatedUsers.length} of {processedUsers.length} users</span>
           <label htmlFor="users-per-page" className="text-xs">Rows per page:</label>
-          <select id="users-per-page" aria-label="Rows per page" value={rowsPerPage} onChange={e => { setRowsPerPage(Number(e.target.value)); setCurrentPage(1); }} className="select-compact bg-card border border-border rounded-md text-foreground hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/20 transition-colors cursor-pointer"><option value={5}>5</option><option value={10}>10</option><option value={25}>25</option></select>
+          <select id="users-per-page" aria-label="Rows per page" value={rowsPerPage} onChange={e => { setRowsPerPage(Number(e.target.value)); setCurrentPage(1); }} className="select-compact bg-card border border-border rounded-md text-foreground hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/20 transition-colors cursor-pointer"><option value={5}>5</option><option value={10}>10</option><option value={20}>20</option><option value={25}>25</option><option value={50}>50</option></select>
         </div>
-        <div className="page-actions">
+        <div className="table-pagination-controls">
           <button type="button" onClick={() => setCurrentPage(p => Math.max(1, p - 1))} aria-label="Previous page" disabled={currentPage === 1} className="secondary-action"><ChevronLeft aria-hidden="true" /></button>
-          <span className="px-2 font-medium text-foreground" aria-live="polite">Page {currentPage} of {totalPages}</span>
+          <span className="table-pagination-page" aria-live="polite">Page {currentPage} of {totalPages}</span>
           <button type="button" onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))} aria-label="Next page" disabled={currentPage >= totalPages} className="secondary-action"><ChevronRight aria-hidden="true" /></button>
         </div>
-      </div>}
+      </nav>}
 
       <Dialog isOpen={isRegisterOpen} onClose={() => { if (!isRegistering) setIsRegisterOpen(false); }} title="Register New Hatchery Operator" description="Create an authorized user credential for candling station shifts.">
         <form onSubmit={handleRegisterSubmit} className="space-y-4">
@@ -272,10 +353,29 @@ export const UsersPage: React.FC = () => {
           <div className="space-y-1.5"><label htmlFor="userspage-field-1" className="font-medium">Full Name</label><input id="userspage-field-1" required autoComplete="name" placeholder="e.g. Maria Clara" value={fullName} onChange={e => setFullName(e.target.value)} className="w-full px-3 py-2.5 bg-card border border-slate-300 rounded-lg" /></div>
           <div className="space-y-1.5"><label htmlFor="userspage-field-2" className="font-medium">Institutional Email</label><input id="userspage-field-2" type="email" required autoComplete="email" placeholder="e.g. maria.clara@foundationu.com" value={email} onChange={e => setEmail(e.target.value)} className="w-full px-3 py-2.5 bg-card border border-slate-300 rounded-lg" /></div>
           <div className="space-y-1.5"><label htmlFor="userspage-field-3" className="font-medium">Temporary Password</label><input id="userspage-field-3" type="password" required autoComplete="new-password" placeholder="Minimum 6 characters" value={password} onChange={e => setPassword(e.target.value)} className="w-full px-3 py-2.5 bg-card border border-slate-300 rounded-lg" /></div>
-          <div className="space-y-1.5"><label htmlFor="userspage-field-4" className="font-medium">Assigned Role</label><select id="userspage-field-4" value={role} onChange={e => setRole(e.target.value as UserRole)} className="w-full pl-3 pr-9 py-2.5 bg-card border border-border rounded-lg text-foreground font-medium hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-colors cursor-pointer"><option value="OPERATOR">Sorting Operator (Edge Station & Candling)</option><option value="MANAGER">Hatchery Manager (Batches & Analytics)</option><option value="ADMIN">System Administrator (Full Control)</option></select></div>
+          <div className="space-y-1.5"><label htmlFor="userspage-field-4" className="font-medium">Assigned Role</label><select id="userspage-field-4" value={role} onChange={e => setRole(e.target.value as UserRole)} className="w-full pl-3 pr-9 py-2.5 bg-card border border-border rounded-lg text-foreground font-medium hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-colors cursor-pointer">{ROLE_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}</select></div>
           <div className="pt-4 page-actions justify-end border-t border-border">
             <button type="button" disabled={isRegistering} onClick={() => setIsRegisterOpen(false)} className="secondary-action"><X aria-hidden="true" />Cancel</button>
             <button type="submit" disabled={isRegistering} className="primary-action"><UserPlus aria-hidden="true" />{isRegistering ? 'Creating account…' : 'Create Account'}</button>
+          </div>
+        </form>
+      </Dialog>
+      <Dialog isOpen={editingUser !== null} onClose={() => { if (!isUpdatingUser) setEditingUser(null); }} title={editingUser ? `Edit User Account: ${editingUser.full_name}` : 'Edit User Account'} description="Update account details, assigned role, or set a new password.">
+        <form onSubmit={handleEditUserSubmit} className="space-y-4">
+          {editError && <p role="alert" className="text-red-800">{editError}</p>}
+          <div className="space-y-1.5"><label htmlFor="userspage-edit-name" className="font-medium">Full Name</label><input id="userspage-edit-name" required autoComplete="name" value={editFullName} onChange={e => setEditFullName(e.target.value)} className="w-full px-3 py-2.5 bg-card border border-slate-300 rounded-lg" /></div>
+          <div className="space-y-1.5"><label htmlFor="userspage-edit-email" className="font-medium">Institutional Email</label><input id="userspage-edit-email" type="email" required autoComplete="email" value={editEmail} onChange={e => setEditEmail(e.target.value)} className="w-full px-3 py-2.5 bg-card border border-slate-300 rounded-lg" /></div>
+          <div className="space-y-1.5">
+            <label htmlFor="userspage-edit-role" className="font-medium">Assigned Role</label>
+            <select id="userspage-edit-role" value={editRole} disabled={editingUser?.user_id === currentUser?.user_id} onChange={e => setEditRole(e.target.value as UserRole)} className="w-full pl-3 pr-9 py-2.5 bg-card border border-border rounded-lg text-foreground font-medium disabled:bg-slate-50 disabled:text-slate-500 hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-colors cursor-pointer">
+              {ROLE_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+            </select>
+            {editingUser?.user_id === currentUser?.user_id && <p className="text-xs text-slate-600">You cannot change your own administrator role.</p>}
+          </div>
+          <div className="space-y-1.5"><label htmlFor="userspage-edit-password" className="font-medium">Reset Password (optional)</label><input id="userspage-edit-password" type="password" autoComplete="new-password" placeholder="Leave blank to keep current password" value={editPassword} onChange={e => setEditPassword(e.target.value)} className="w-full px-3 py-2.5 bg-card border border-slate-300 rounded-lg" /></div>
+          <div className="pt-4 page-actions justify-end border-t border-border">
+            <button type="button" disabled={isUpdatingUser} onClick={() => setEditingUser(null)} className="secondary-action"><X aria-hidden="true" />Cancel</button>
+            <button type="submit" disabled={isUpdatingUser} className="primary-action"><Save aria-hidden="true" />{isUpdatingUser ? 'Saving changes…' : 'Save Changes'}</button>
           </div>
         </form>
       </Dialog>

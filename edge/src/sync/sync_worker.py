@@ -7,16 +7,25 @@ import time
 import json
 import threading
 import os
+import re
 import hashlib
 from pathlib import Path
 from datetime import datetime
 from uuid import UUID
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 from typing import Optional, List, Dict, Any
 import requests
 
 from ..db.local_db import LocalDatabaseManager
 from ..core.batches import BATCH_FIELDS, same_batch
+
+
+def _validate_server_base_url(api_base_url: str) -> str:
+    target = str(api_base_url or "").strip().rstrip("/")
+    parsed = urlparse(target)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        raise ValueError("Server URL must start with http:// or https://")
+    return target
 
 
 class BackgroundSyncWorker:
@@ -47,7 +56,89 @@ class BackgroundSyncWorker:
         self.model_version = model_version
         self.device_status = "ONLINE"
         self.heartbeat_error = None
+        self.last_batch_fetch_error: Optional[str] = None
+        self.pending_calibration: Optional[Dict[str, Any]] = None
+        self._pending_calibration_decisions: List[Dict[str, Any]] = []
+        self._calibration_lock = threading.Lock()
+        self.pending_model_update: Optional[Dict[str, Any]] = None
+        self._pending_model_decisions: List[Dict[str, Any]] = []
+        self._model_lock = threading.Lock()
         self._heartbeat_thread: Optional[threading.Thread] = None
+
+    def configure_server(
+        self,
+        api_base_url: str,
+        api_key: Optional[str] = None,
+        *,
+        device_id: Optional[str] = None,
+    ):
+        """Switch backend target at runtime and force fresh session/device registration."""
+        self.api_base_url = _validate_server_base_url(api_base_url)
+        if api_key is not None:
+            self.api_key = api_key.strip() or os.getenv("API_KEY", "")
+        if device_id is not None and device_id.strip():
+            self.device_id = device_id.strip()
+        self._registered_sessions.clear()
+        with self._calibration_lock:
+            self.pending_calibration = None
+        with self._model_lock:
+            self.pending_model_update = None
+        self.last_error = None
+        self.heartbeat_error = None
+        self.last_batch_fetch_error = None
+        self._is_online = False
+
+    @staticmethod
+    def probe_server_health(api_base_url: str, timeout: float = 3.0) -> Dict[str, Any]:
+        """Synchronously check backend /api/v1/health reachability (run off GUI thread)."""
+        try:
+            target = _validate_server_base_url(api_base_url)
+        except ValueError as exc:
+            return {
+                "ok": False,
+                "status_code": None,
+                "latency_ms": None,
+                "url": str(api_base_url or "").strip(),
+                "error": str(exc),
+            }
+        started = time.perf_counter()
+        try:
+            resp = requests.get(f"{target}/api/v1/health", timeout=timeout)
+            elapsed_ms = int(round((time.perf_counter() - started) * 1000))
+            return {
+                "ok": resp.status_code == 200,
+                "status_code": resp.status_code,
+                "latency_ms": elapsed_ms,
+                "url": target,
+            }
+        except requests.RequestException as exc:
+            return {
+                "ok": False,
+                "status_code": None,
+                "latency_ms": None,
+                "url": target,
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+
+    @staticmethod
+    def probe_operator_auth(api_base_url: str, api_key: str, timeout: float = 3.0) -> Dict[str, Any]:
+        """Verify X-API-Key authentication against /api/v1/operators."""
+        try:
+            target = _validate_server_base_url(api_base_url)
+        except ValueError as exc:
+            return {"ok": False, "status_code": None, "error": str(exc)}
+        clean_key = (api_key or "").strip()
+        if not clean_key:
+            return {"ok": False, "status_code": None, "error": "Missing API_KEY (.env or Developer override)"}
+        try:
+            resp = requests.get(f"{target}/api/v1/operators", headers={"X-API-Key": clean_key}, timeout=timeout)
+            return {
+                "ok": resp.status_code == 200,
+                "status_code": resp.status_code,
+                "error": None if resp.status_code == 200 else f"HTTP {resp.status_code}",
+            }
+        except requests.RequestException as exc:
+            return {"ok": False, "status_code": None, "error": f"{type(exc).__name__}: {exc}"}
 
     def start(self):
         """Start the background synchronization thread."""
@@ -68,10 +159,191 @@ class BackgroundSyncWorker:
             self._send_heartbeat()
             self._stop_event.wait(15.0)
 
+    def _flush_calibration_decisions(self):
+        if not self.api_key or not self.device_id:
+            return
+        with self._calibration_lock:
+            queued = list(self._pending_calibration_decisions)
+        if not queued:
+            return
+        headers = {"Content-Type": "application/json", "X-API-Key": self.api_key}
+        url = f"{self.api_base_url}/api/v1/devices/{quote(self.device_id, safe='')}/calibration-decision"
+        remaining = []
+        for idx, item in enumerate(queued):
+            try:
+                resp = requests.post(url, json=item, headers=headers, timeout=3.0)
+                if resp.status_code in (200, 400, 404, 409):
+                    continue
+                remaining.append(item)
+            except requests.RequestException:
+                remaining.extend(queued[idx:])
+                break
+        with self._calibration_lock:
+            current = list(self._pending_calibration_decisions)
+            extra = [x for x in current if x not in queued]
+            self._pending_calibration_decisions = remaining + extra
+
+    def submit_calibration_decision(
+        self,
+        revision: int,
+        decision: str,
+        operator_name: Optional[str] = None,
+        reason: Optional[str] = None,
+        applied_calibration: Optional[Dict[str, Any]] = None,
+    ) -> bool:
+        """Report local operator Accept/Decline choice to backend, queueing on transient offline errors."""
+        payload: Dict[str, Any] = {
+            "revision": int(revision),
+            "decision": decision,
+        }
+        if operator_name:
+            payload["operator_name"] = operator_name
+        if reason:
+            payload["reason"] = reason
+        if applied_calibration is not None:
+            payload["applied_calibration"] = applied_calibration
+
+        with self._calibration_lock:
+            if (isinstance(self.pending_calibration, dict)
+                    and self.pending_calibration.get("revision") == int(revision)):
+                self.pending_calibration = None
+
+        if not self.api_key or not self.device_id:
+            with self._calibration_lock:
+                self._pending_calibration_decisions.append(payload)
+            return False
+
+        headers = {"Content-Type": "application/json", "X-API-Key": self.api_key}
+        url = f"{self.api_base_url}/api/v1/devices/{quote(self.device_id, safe='')}/calibration-decision"
+        try:
+            resp = requests.post(url, json=payload, headers=headers, timeout=3.0)
+            if resp.status_code == 200:
+                return True
+            if resp.status_code in (400, 404, 409):
+                return False
+            with self._calibration_lock:
+                self._pending_calibration_decisions.append(payload)
+            return False
+        except requests.RequestException:
+            with self._calibration_lock:
+                self._pending_calibration_decisions.append(payload)
+            return False
+
+    def _flush_model_decisions(self):
+        if not self.api_key or not self.device_id:
+            return
+        with self._model_lock:
+            queued = list(self._pending_model_decisions)
+        if not queued:
+            return
+        headers = {"Content-Type": "application/json", "X-API-Key": self.api_key}
+        url = f"{self.api_base_url}/api/v1/devices/{quote(self.device_id, safe='')}/model-decision"
+        remaining = []
+        for idx, item in enumerate(queued):
+            try:
+                resp = requests.post(url, json=item, headers=headers, timeout=3.0)
+                if resp.status_code in (200, 400, 404, 409):
+                    continue
+                remaining.append(item)
+            except requests.RequestException:
+                remaining.extend(queued[idx:])
+                break
+        with self._model_lock:
+            current = list(self._pending_model_decisions)
+            extra = [x for x in current if x not in queued]
+            self._pending_model_decisions = remaining + extra
+
+    def submit_model_decision(
+        self,
+        revision: int,
+        decision: str,
+        operator_name: Optional[str] = None,
+        reason: Optional[str] = None,
+        applied_model_version: Optional[str] = None,
+    ) -> bool:
+        """Report local operator Accept/Decline choice for staged model updates."""
+        payload: Dict[str, Any] = {
+            "revision": int(revision),
+            "decision": decision,
+        }
+        if operator_name:
+            payload["operator_name"] = operator_name
+        if reason:
+            payload["reason"] = reason
+        if applied_model_version:
+            payload["applied_model_version"] = applied_model_version[:64]
+
+        with self._model_lock:
+            if (isinstance(self.pending_model_update, dict)
+                    and self.pending_model_update.get("revision") == int(revision)):
+                self.pending_model_update = None
+
+        if not self.api_key or not self.device_id:
+            with self._model_lock:
+                self._pending_model_decisions.append(payload)
+            return False
+
+        headers = {"Content-Type": "application/json", "X-API-Key": self.api_key}
+        url = f"{self.api_base_url}/api/v1/devices/{quote(self.device_id, safe='')}/model-decision"
+        try:
+            resp = requests.post(url, json=payload, headers=headers, timeout=3.0)
+            if resp.status_code == 200:
+                return True
+            if resp.status_code in (400, 404, 409):
+                return False
+            with self._model_lock:
+                self._pending_model_decisions.append(payload)
+            return False
+        except requests.RequestException:
+            with self._model_lock:
+                self._pending_model_decisions.append(payload)
+            return False
+
+    def download_model_release(
+        self,
+        download_path: str,
+        expected_sha256: str,
+        version_tag: str,
+        dest_dir: str,
+    ) -> str:
+        """Download a staged ONNX release from the central API and verify SHA-256."""
+        if not self.api_key:
+            raise RuntimeError("API_KEY is required to download model updates.")
+        target_url = (
+            download_path
+            if download_path.startswith("http://") or download_path.startswith("https://")
+            else f"{self.api_base_url}{download_path if download_path.startswith('/') else '/' + download_path}"
+        )
+        os.makedirs(dest_dir, exist_ok=True)
+        safe_tag = re.sub(r"[^A-Za-z0-9._-]+", "_", version_tag).strip("_") or "model"
+        final_path = os.path.join(dest_dir, f"{safe_tag}_{expected_sha256[:8]}.onnx")
+        tmp_path = final_path + ".downloading"
+
+        headers = {"X-API-Key": self.api_key}
+        hasher = hashlib.sha256()
+        with requests.get(target_url, headers=headers, stream=True, timeout=(5.0, 60.0)) as resp:
+            resp.raise_for_status()
+            with open(tmp_path, "wb") as out:
+                for chunk in resp.iter_content(chunk_size=65536):
+                    if chunk:
+                        hasher.update(chunk)
+                        out.write(chunk)
+        digest = hasher.hexdigest()
+        if expected_sha256 and digest.lower() != expected_sha256.strip().lower():
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+            raise ValueError(f"Model download checksum mismatch ({digest[:12]} != {expected_sha256[:12]}).")
+        os.replace(tmp_path, final_path)
+        return final_path
+
     def _send_heartbeat(self):
         if not self.api_key or not self.device_id:
             self.heartbeat_error = "Device heartbeat requires API_KEY and DEVICE_ID."
             return
+        self._flush_calibration_decisions()
+        self._flush_model_decisions()
         headers = {"X-API-Key": self.api_key}
         url = f"{self.api_base_url}/api/v1/devices/{quote(self.device_id, safe='')}/heartbeat"
         telemetry = {}
@@ -109,6 +381,28 @@ class BackgroundSyncWorker:
                 registration.raise_for_status()
                 response = requests.post(url, json=payload, headers=headers, timeout=3.0)
             response.raise_for_status()
+            body = response.json() if hasattr(response, "json") else None
+            if isinstance(body, dict):
+                sync_state = body.get("calibration_sync")
+                with self._calibration_lock:
+                    queued_revs = {item.get("revision") for item in self._pending_calibration_decisions}
+                    if (isinstance(sync_state, dict)
+                            and sync_state.get("status") == "PENDING"
+                            and isinstance(sync_state.get("revision"), int)
+                            and sync_state.get("revision") not in queued_revs):
+                        self.pending_calibration = sync_state
+                    else:
+                        self.pending_calibration = None
+                model_state = body.get("model_sync")
+                with self._model_lock:
+                    queued_model_revs = {item.get("revision") for item in self._pending_model_decisions}
+                    if (isinstance(model_state, dict)
+                            and model_state.get("status") == "PENDING"
+                            and isinstance(model_state.get("revision"), int)
+                            and model_state.get("revision") not in queued_model_revs):
+                        self.pending_model_update = model_state
+                    else:
+                        self.pending_model_update = None
             self.heartbeat_error = None
         except requests.RequestException as exc:
             self.heartbeat_error = f"Device heartbeat failed: {type(exc).__name__}."
@@ -215,6 +509,7 @@ class BackgroundSyncWorker:
                 return
             payload = {key: session[key] for key in (
                 "session_id", "batch_id", "device_id", "stage", "operator_name", "operator_id", "started_at")}
+            payload["set_number"] = int(session.get("set_number") or 1)
             if not self.register_session(payload):
                 return
             self._registered_sessions.add(session_id)
@@ -314,8 +609,10 @@ class BackgroundSyncWorker:
 
     @staticmethod
     def _session_payload(session):
-        return {key: session[key] for key in (
+        payload = {key: session[key] for key in (
             "session_id", "batch_id", "device_id", "stage", "operator_name", "operator_id", "started_at")}
+        payload["set_number"] = int(session.get("set_number") or 1)
+        return payload
 
     def _sync_session_ends(self):
         """Replay closed runs, including pre-upgrade runs, after every scan is acknowledged."""
@@ -332,7 +629,11 @@ class BackgroundSyncWorker:
                         raise RuntimeError(self.last_error)
                     self._registered_sessions.add(session_id)
                 response = requests.put(f"{self.api_base_url}/api/v1/sessions/{session_id}/end",
-                    json={"ended_at": session["ended_at"]}, headers={"X-API-Key": self.api_key}, timeout=4.0)
+                    json={
+                        "ended_at": session["ended_at"],
+                        "mark_batch_candled": bool(session.get("mark_batch_candled")),
+                    },
+                    headers={"X-API-Key": self.api_key}, timeout=4.0)
                 if response.status_code != 200:
                     if response.status_code == 404:
                         self._registered_sessions.discard(session_id)
@@ -372,12 +673,19 @@ class BackgroundSyncWorker:
         """Refresh the offline cache; local pending batches and legacy references remain selectable."""
         try:
             url = f"{self.api_base_url}/api/v1/batches/active"
-            headers = {"X-API-Key": self.api_key}
-            resp = requests.get(url, headers=headers, timeout=3.0)
+            headers = {"X-API-Key": self.api_key} if self.api_key else {}
+            synced_ids = self.db.get_synced_batch_ids(limit=100) if hasattr(self.db, "get_synced_batch_ids") else []
+            kwargs: Dict[str, Any] = {"headers": headers, "timeout": 3.0}
+            if synced_ids:
+                kwargs["params"] = {"include_ids": synced_ids}
+            resp = requests.get(url, **kwargs)
             if resp.status_code == 200:
                 self.db.cache_batches(resp.json())
-        except Exception:
-            pass
+                self.last_batch_fetch_error = None
+            else:
+                self.last_batch_fetch_error = f"Server returned HTTP {resp.status_code} from {url}"
+        except Exception as exc:
+            self.last_batch_fetch_error = f"{type(exc).__name__}: {exc}"
         return self.db.list_available_batches()
 
     def fetch_operators(self):
@@ -407,6 +715,11 @@ class BackgroundSyncWorker:
                 body = resp.json()
                 if (not session_data.get("operator_id") or str(body.get("operator_id")) == str(session_data["operator_id"])) and all(str(body.get(key)) == str(session_data[key])
                        for key in ("session_id", "batch_id", "device_id", "stage", "operator_name")):
+                    server_set = body.get("set_number")
+                    if (type(server_set) is int and server_set >= 1
+                            and server_set != session_data.get("set_number")
+                            and hasattr(self.db, "update_session_set_number")):
+                        self.db.update_session_set_number(session_data["session_id"], server_set)
                     return True
                 self.last_error = "Session acknowledgement does not match local identity."
                 self._is_online = False

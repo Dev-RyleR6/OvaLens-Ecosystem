@@ -70,15 +70,15 @@ def install_entry_focus(root):
         control = event.widget.master
         if isinstance(control, ctk.CTkEntry):
             reveal_in_scroll_frame(control)
-            control._desktop_border = control.cget('border_color')
-            control.configure(border_color=FUTheme.FOCUS)
+            control._desktop_border = (control.cget('border_color'), control.cget('border_width'))
+            control.configure(border_color=FUTheme.FOCUS, border_width=2)
 
     def focus_out(event):
         control = event.widget.master
         if isinstance(control, ctk.CTkEntry) and hasattr(control, '_desktop_border'):
             # Retain a validation color applied while editing.
             if control.cget('border_color') == FUTheme.FOCUS:
-                control.configure(border_color=control._desktop_border)
+                control.configure(border_color=control._desktop_border[0], border_width=control._desktop_border[1])
             del control._desktop_border
 
     def mapped(event):
@@ -128,11 +128,12 @@ def enable_button_keyboard(button):
         reveal_in_scroll_frame(button)
         if not hasattr(button, "_desktop_focus_border"):
             button._desktop_focus_border = (button.cget("border_color"), button.cget("border_width"))
-        button.configure(border_color=FUTheme.FOCUS, border_width=2)
+        ring = FUTheme.VIEWPORT_TEXT if button.cget("fg_color") == "#1A202C" else FUTheme.FOCUS
+        button.configure(border_color=ring, border_width=2)
     def focus_out(event):
         original = getattr(button, "_desktop_focus_border", None)
         if original is not None:
-            if button.cget("border_color") == FUTheme.FOCUS:
+            if button.cget("border_color") in {FUTheme.FOCUS, FUTheme.VIEWPORT_TEXT}:
                 button.configure(border_color=original[0], border_width=original[1])
             del button._desktop_focus_border
     canvas.bind("<FocusIn>", focus_in, add="+")
@@ -190,14 +191,28 @@ def add_dialog_stop(parent, app):
     button = ctk.CTkButton(parent, text="STOP", width=84, height=44,
         font=(FUTheme.FONT_FAMILY, 14, "bold"), fg_color=FUTheme.REJECT_RED,
         hover_color=FUTheme.REJECT_RED_HOVER, text_color=FUTheme.TEXT_WHITE,
+        corner_radius=10, border_width=0,
         command=app.trigger_manual_eject)
-    button.pack(side="right", padx=(12, 0))
+    button.pack(side="right", padx=(10, 0))
     enable_button_keyboard(button)
     return button
 
 
 def finish_dialog_layout(dialog):
     """Measure the completed widget tree before fitting prose; early frames can be 1px wide."""
+    if sys.platform == "win32":
+        from .branding import ICON_ICO_PATH
+        if ICON_ICO_PATH.is_file():
+            def _set_ico():
+                try:
+                    if dialog.winfo_exists():
+                        dialog.iconbitmap(str(ICON_ICO_PATH))
+                except tk.TclError:
+                    pass
+            try:
+                dialog.after(260, _set_ico)
+            except tk.TclError:
+                pass
     dialog.update_idletasks()
     fit = getattr(dialog, "_desktop_fit", None)
     if fit is not None:

@@ -34,3 +34,16 @@ test('overdue hatch records take precedence while retaining the recorded candlin
   assert.equal(rendered.props.children[1].props.children, 'Day 10 candling');
   assert.equal(rendered.props.title, 'HATCH DUE: Day 28 Final Hatch Record Pending');
 });
+
+test('partially candled setting batches display scanned progress against initial egg count', () => {
+  const rendered = BatchIncubationStatus({ batch: {
+    status: 'CANDLING_DUE',
+    current_stage: 'SETTING',
+    candling_status: 'PARTIAL',
+    total_scanned: 24,
+    initial_egg_count: 80,
+    milestone_alert: 'CANDLING DUE: Day 10 Embryo Viability & Penoy Salvage',
+  } });
+  assert.equal(rendered.props.children[0].props.value, 'CANDLING DUE');
+  assert.equal(rendered.props.children[1].props.children, 'Partial (24/80)');
+});

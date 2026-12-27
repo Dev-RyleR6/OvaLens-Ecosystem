@@ -43,7 +43,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
         <div className="pt-2">
           <button
             onClick={onAction}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#800000] hover:bg-[#6B0000] text-white text-xs font-bold  transition-colors cursor-pointer btn-press"
+            className="primary-action text-xs font-bold"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>{actionLabel}</span>

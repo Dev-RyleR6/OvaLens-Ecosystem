@@ -8,7 +8,7 @@ from test_desktop_layout import contained, check_readable, luminance, color
 from test_live_camera_ui import pump
 from operator_helpers import select_staff
 from src.core.batches import new_batch_record
-from src.ui.theme import FUTheme as T
+from src.ui.theme import FUTheme as T, set_palette
 
 
 def descendants(parent):
@@ -64,16 +64,21 @@ def test_dim_palette_has_readable_text_controls_and_focus():
     def ratio(first, second):
         high, low = sorted([luminance(rgb(first)), luminance(rgb(second))], reverse=True)
         return (high+.05)/(low+.05)
-    assert luminance(rgb(T.PANEL_LIGHT)) < .08
-    assert T.PRIMARY_MAROON == "#800000" and T.FERTILE_GREEN == "#357a38" and T.REJECT_RED == "#DC2626"
-    for surface in (T.BG_LIGHT, T.PANEL_LIGHT, T.PANEL_LIGHT_ALT, T.INPUT_BG, T.SELECTION_BG, T.PANEL_ACCENT):
-        for ink in (T.TEXT_PRIMARY, T.TEXT_SECONDARY, T.TEXT_MUTED):
-            assert ratio(ink, surface) >= 4.5, (ink, surface)
-    for surface in (T.PANEL_LIGHT, T.INPUT_BG, T.PANEL_LIGHT_ALT):
-        assert ratio(T.BORDER_CONTROL, surface) >= 3
-        assert ratio(T.FOCUS, surface) >= 3
-    for ink, surface in ((T.FERTILE_GREEN_TEXT, T.FERTILE_GREEN_CARD), (T.INFERTILE_AMBER_TEXT, T.INFERTILE_AMBER_CARD), (T.REJECT_RED_TEXT, T.REJECT_RED_CARD)):
-        assert ratio(ink, surface) >= 4.5
+    previous = T.appearance
+    set_palette("dim")
+    try:
+        assert luminance(rgb(T.PANEL_LIGHT)) < .08
+        assert T.PRIMARY_MAROON == "#800000" and T.FERTILE_GREEN == "#357a38" and T.REJECT_RED == "#DC2626"
+        for surface in (T.BG_LIGHT, T.PANEL_LIGHT, T.PANEL_LIGHT_ALT, T.INPUT_BG, T.SELECTION_BG, T.PANEL_ACCENT):
+            for ink in (T.TEXT_PRIMARY, T.TEXT_SECONDARY, T.TEXT_MUTED):
+                assert ratio(ink, surface) >= 4.5, (ink, surface)
+        for surface in (T.PANEL_LIGHT, T.INPUT_BG, T.PANEL_LIGHT_ALT):
+            assert ratio(T.BORDER_CONTROL, surface) >= 3
+            assert ratio(T.FOCUS, surface) >= 3
+        for ink, surface in ((T.FERTILE_GREEN_TEXT, T.FERTILE_GREEN_CARD), (T.INFERTILE_AMBER_TEXT, T.INFERTILE_AMBER_CARD), (T.REJECT_RED_TEXT, T.REJECT_RED_CARD)):
+            assert ratio(ink, surface) >= 4.5
+    finally:
+        set_palette(previous)
 
 
 @pytest.mark.parametrize("size", ["1024x720", "1280x860"])
@@ -82,7 +87,7 @@ def test_operator_dialogs_keep_actions_and_text_usable_at_supported_sizes(hidden
     errors = []
     app.report_callback_exception = lambda *args: errors.append(args)
     try:
-        app.geometry(size)
+        app.geometry(f"{size}+24+32")
         app.deiconify()
         app.update()
         assert app.settings_btn.cget("text") == "Settings"
@@ -154,7 +159,7 @@ def test_sorting_run_can_be_cancelled_and_redone_without_losing_scans(hidden_ui,
     session_id, batch_id = "sorting-run", app.current_batch_id
     app.db.create_session(session_id, batch_id, app.device_id, "DAY_10", app.operator_name)
     app.db.record_scan("scan", session_id, batch_id, 1, "INFERTILE", .9, 15, "REJECT", [])
-    cycle = SimpleNamespace(session_id=session_id, count=1, routed=int(complete), latest_result=None,
+    cycle = SimpleNamespace(session_id=session_id, batch_id=batch_id, count=1, routed=int(complete), latest_result=None,
                             _thread=Mock(),
                             active=not complete, status={"state": "COMPLETE" if complete else "SEARCHING"})
 
@@ -193,6 +198,9 @@ def test_sorting_run_can_be_cancelled_and_redone_without_losing_scans(hidden_ui,
             cycle.stop.assert_called_once()
 
         pump(app, lambda: getattr(app, "_session_summary_window", None) is not None)
+        if complete:
+            assert app.result_title.cget("text") == "Batch complete"
+            assert not app.confidence_bar.winfo_ismapped()
         app.update()
         summary = app._session_summary_window
         assert summary.title() == f"Run summary - {app.current_batch_code}"
@@ -261,6 +269,27 @@ def test_exit_progress_choices_keep_discard_or_protect_scans(hidden_ui, tmp_path
             assert app.db.get_pending_scan_sessions()[0]["session_id"] == session_id
         else:
             assert not stats and not app.db.get_uncommitted_scans()
+        assert not errors
+    finally:
+        app.shutdown()
+        app.mainloop()
+
+
+def test_scan_history_without_active_batch_selects_saved_batch_cleanly(hidden_ui, tmp_path):
+    app = station_preview(tmp_path)
+    errors = []
+    app.report_callback_exception = lambda *args: errors.append(args)
+    try:
+        saved_batch = app.current_batch_id
+        app.db.create_session("hist-session", saved_batch, app.device_id, "DAY_10", "Operator")
+        app.db.record_scan("hist-scan-1", "hist-session", saved_batch, 1, "FERTILE", 0.92, 12, "ACCEPT", [])
+        app.current_batch_id = ""
+        app.open_scan_history_modal()
+        dialog = next(w for w in app.winfo_children() if isinstance(w, __import__("customtkinter").CTkToplevel))
+        picker = next(w for w in descendants(dialog) if type(w).__name__ == "SelectField")
+        pump(app, lambda: picker.get() == saved_batch)
+        assert "" not in picker.cget("values")
+        assert any(isinstance(w, __import__("customtkinter").CTkLabel) and w.cget("text") == "#001" for w in descendants(dialog))
         assert not errors
     finally:
         app.shutdown()

@@ -1,6 +1,7 @@
 """Boot synchronization for standalone diagnostics, before identity or actuation."""
 import time
 
+
 def open_diagnostic_port(*args, stop_event=None, **kwargs):
     import serial
     connection = None

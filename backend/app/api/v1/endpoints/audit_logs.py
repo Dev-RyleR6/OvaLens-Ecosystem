@@ -1,6 +1,6 @@
 from typing import List, Optional
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
 from app.models.audit import AuditLogModel
@@ -28,7 +28,7 @@ def list_audit_logs(
     db: Session = Depends(get_db),
     current_user: UserModel = Depends(require_manager_or_admin)
 ):
-    query = db.query(AuditLogModel)
+    query = db.query(AuditLogModel).options(joinedload(AuditLogModel.user))
     if action:
         query = query.filter(AuditLogModel.action == action)
     if entity_type:

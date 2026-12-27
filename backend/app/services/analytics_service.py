@@ -54,30 +54,46 @@ class AnalyticsService:
         )
 
     @staticmethod
-    def get_breed_comparison(db: Session) -> BreedComparisonResponse:
-        items = []
-        for breed in DuckBreed:
-            batch_stats = db.query(
+    def _breed_aggregates(db: Session):
+        batch_rows = (
+            db.query(
+                BatchModel.breed.label("breed"),
                 func.coalesce(func.sum(BatchModel.initial_egg_count), 0).label("initial"),
                 func.coalesce(func.sum(BatchModel.hatched_count), 0).label("hatched"),
-            ).filter(BatchModel.breed == breed).first()
-            scan_stats = db.query(
+            )
+            .group_by(BatchModel.breed)
+            .all()
+        )
+        scan_rows = (
+            db.query(
+                BatchModel.breed.label("breed"),
                 func.count(EggScanModel.scan_id).label("total"),
                 func.coalesce(func.sum(case((EggScanModel.final_class == FertilityClass.FERTILE, 1), else_=0)), 0).label("fertile"),
                 func.coalesce(func.sum(case((EggScanModel.final_class == FertilityClass.INFERTILE, 1), else_=0)), 0).label("infertile"),
-            ).join(BatchModel, EggScanModel.batch_id == BatchModel.batch_id).filter(
-                BatchModel.breed == breed
-            ).first()
+            )
+            .join(BatchModel, EggScanModel.batch_id == BatchModel.batch_id)
+            .group_by(BatchModel.breed)
+            .all()
+        )
+        return {r.breed: r for r in batch_rows}, {r.breed: r for r in scan_rows}
 
-            initial = batch_stats.initial or 0
-            hatched = batch_stats.hatched or 0
-            total = scan_stats.total or 0
-            fertile = scan_stats.fertile or 0
+    @staticmethod
+    def get_breed_comparison(db: Session) -> BreedComparisonResponse:
+        batch_map, scan_map = AnalyticsService._breed_aggregates(db)
+        items = []
+        for breed in DuckBreed:
+            batch_stats = batch_map.get(breed)
+            scan_stats = scan_map.get(breed)
+            initial = int(batch_stats.initial or 0) if batch_stats else 0
+            hatched = int(batch_stats.hatched or 0) if batch_stats else 0
+            total = int(scan_stats.total or 0) if scan_stats else 0
+            fertile = int(scan_stats.fertile or 0) if scan_stats else 0
+            infertile = int(scan_stats.infertile or 0) if scan_stats else 0
             items.append(BreedMetricItem(
                 breed=breed.value,
                 total_eggs=total,
                 fertile_count=fertile,
-                infertile_count=scan_stats.infertile or 0,
+                infertile_count=infertile,
                 fertility_rate=round(fertile / total * 100, 2) if total else 0.0,
                 hatched_count=hatched,
                 hatchability_rate=round(hatched / initial * 100, 2) if initial else 0.0,
@@ -135,17 +151,15 @@ class AnalyticsService:
         stats = AnalyticsService._day_10_totals(db)
         total = stats.scanned or 0
         infertile = stats.infertile or 0
+        batch_map, scan_map = AnalyticsService._breed_aggregates(db)
         breed_breakdown = []
         for breed in DuckBreed:
-            batch_data = db.query(
-                func.coalesce(func.sum(BatchModel.initial_egg_count), 0).label("initial"),
-                func.coalesce(func.sum(BatchModel.hatched_count), 0).label("hatched"),
-            ).filter(BatchModel.breed == breed).first()
-            breed_stats = scan_totals(db, breed=breed)
-            breed_total = breed_stats.scanned or 0
-            breed_infertile = breed_stats.infertile or 0
-            initial = batch_data.initial or 0
-            hatched = batch_data.hatched or 0
+            batch_data = batch_map.get(breed)
+            breed_stats = scan_map.get(breed)
+            breed_total = int(breed_stats.total or 0) if breed_stats else 0
+            breed_infertile = int(breed_stats.infertile or 0) if breed_stats else 0
+            initial = int(batch_data.initial or 0) if batch_data else 0
+            hatched = int(batch_data.hatched or 0) if batch_data else 0
             breed_breakdown.append(BreedDay10Outcome(
                 breed=breed.value,
                 initial_eggs=initial,

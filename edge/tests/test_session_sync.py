@@ -1,4 +1,5 @@
 """TASK-NEW-EDGE-SESSION-SYNC-01: closed runs, missing batches and replay fairness."""
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 from pathlib import Path
@@ -52,6 +53,7 @@ class Backend:
         assert not self.db.get_uncommitted_scans(session_id=session_id)
         body = self.sessions[session_id]
         body["ended_at"] = kwargs["json"]["ended_at"]
+        body["mark_batch_candled"] = bool(kwargs["json"].get("mark_batch_candled"))
         if self.end_failure == "lost":
             self.end_failure = None
             raise requests.ConnectionError("committed; response lost")
@@ -203,7 +205,8 @@ def test_saved_office_selection_uses_actual_backend_batch_id(hidden_ui, tmp_path
     app, _, _ = preview_app(tmp_path)
     select_staff(app, "Tester")
     office = {"batch_id": "KAY-SAMPLE-BATCH", "batch_code": "Kay Sample Batch", "breed": "KAYUMANGGI",
-        "incubator_id": "INC-1", "initial_egg_count": 1000, "set_date": "2026-01-01T00:00:00+08:00", "notes": None}
+        "incubator_id": "INC-1", "initial_egg_count": 1000,
+        "set_date": (datetime.now(timezone.utc) - timedelta(days=10)).isoformat(), "notes": None}
     def fetch():
         app.db.cache_batches([office])
         return app.db.list_available_batches()
@@ -222,6 +225,142 @@ def test_saved_office_selection_uses_actual_backend_batch_id(hidden_ui, tmp_path
         pump(app, lambda: app.current_batch_id == "KAY-SAMPLE-BATCH")
         assert app.current_batch_id == "KAY-SAMPLE-BATCH"
         assert app.current_breed == "KAYUMANGGI"
+    finally:
+        app.shutdown()
+        if app.winfo_exists():
+            app.destroy()
+
+
+def test_session_end_syncs_batch_candling_confirmation_and_progress(tmp_path, monkeypatch):
+    db = LocalDatabaseManager(tmp_path / "scans.db")
+    set_day = (datetime.now(timezone.utc) - timedelta(days=11)).isoformat()
+    db.cache_batches([{
+        "batch_id": "BATCH-PROG-1",
+        "batch_code": "BATCH-PROG-1",
+        "breed": "ITIM",
+        "incubator_id": "INC-2",
+        "initial_egg_count": 50,
+        "set_date": set_day,
+        "notes": None,
+        "current_stage": "SETTING",
+        "status": "CANDLING_DUE",
+        "total_scanned": 20,
+    }])
+    sid = str(uuid4())
+    db.create_session(sid, "BATCH-PROG-1", "DEV-1", "DAY_10", "Tester")
+    for seq in range(1, 6):
+        db.record_scan(str(uuid4()), sid, "BATCH-PROG-1", seq, "FERTILE", 0.91, 10, "ACCEPT", [])
+    # Unsynced 5 local scans + 20 remote synced scans = 25 / 50
+    progress_before = db.get_batch_progress("BATCH-PROG-1")
+    assert progress_before["total_scanned"] == 25
+    assert progress_before["current_stage"] == "SETTING"
+
+    # Partial completion keeps batch SETTING and sends mark_batch_candled=False
+    db.complete_session(sid, mark_batch_candled=False)
+    backend = Backend(db, monkeypatch)
+    worker = BackgroundSyncWorker(db, api_key="test")
+    worker._perform_sync()
+    assert db.get_session_stats(sid)["end_synced_at"]
+    assert backend.sessions[sid]["mark_batch_candled"] is False
+    assert db.get_local_batch("BATCH-PROG-1")["current_stage"] == "SETTING"
+
+    # Confirming completion later clears end_synced_at, updates local batch, and replays True to backend
+    db.set_session_candling_confirmed(sid, True)
+    assert db.get_local_batch("BATCH-PROG-1")["current_stage"] == "DAY_10"
+    assert db.get_session_stats(sid)["end_synced_at"] is None
+    worker._perform_sync()
+    assert db.get_session_stats(sid)["end_synced_at"]
+    assert backend.sessions[sid]["mark_batch_candled"] is True
+
+
+def test_fetch_active_batches_syncs_closed_status_for_cached_batches(tmp_path, monkeypatch):
+    db = LocalDatabaseManager(tmp_path / "scans.db")
+    set_day = (datetime.now(timezone.utc) - timedelta(days=12)).isoformat()
+    db.cache_batches([{
+        "batch_id": "BATCH-CLOSE-1",
+        "batch_code": "BATCH-CLOSE-1",
+        "breed": "ITIM",
+        "incubator_id": "INC-3",
+        "initial_egg_count": 40,
+        "set_date": set_day,
+        "notes": None,
+        "current_stage": "SETTING",
+        "status": "INCUBATING",
+        "total_scanned": 0,
+    }])
+
+    captured = {}
+
+    def fake_get(url, headers=None, params=None, timeout=None):
+        captured["url"] = url
+        captured["params"] = params
+        return SimpleNamespace(
+            status_code=200,
+            json=lambda: [{
+                "batch_id": "BATCH-CLOSE-1",
+                "batch_code": "BATCH-CLOSE-1",
+                "breed": "ITIM",
+                "incubator_id": "INC-3",
+                "initial_egg_count": 40,
+                "set_date": set_day,
+                "notes": None,
+                "current_stage": "COMPLETED",
+                "status": "COMPLETED",
+                "total_scanned": 40,
+            }],
+        )
+
+    monkeypatch.setattr("src.sync.sync_worker.requests.get", fake_get)
+    worker = BackgroundSyncWorker(db, api_key="test")
+    rows = worker.fetch_active_batches()
+    assert captured["params"] == {"include_ids": ["BATCH-CLOSE-1"]}
+    assert rows[0]["status"] == "COMPLETED"
+    assert rows[0]["current_stage"] == "COMPLETED"
+
+
+def test_override_gate_protects_dual_sort_and_diagnostic_scan(hidden_ui, tmp_path):
+    """Completed/overdue batches require override across prepare, dual_v2 start, and diagnostics."""
+    from operator_helpers import select_staff
+    app, _, _ = preview_app(tmp_path)
+    select_staff(app, "Tester")
+    try:
+        app.deiconify()
+        batch_id = "BATCH-OVD-01"
+        app._current_batch_meta = {
+            "batch_id": batch_id,
+            "batch_code": batch_id,
+            "breed": "ITIM",
+            "incubator_id": "INC-1",
+            "initial_egg_count": 30,
+            "set_date": (datetime.now(timezone.utc) - timedelta(days=10)).isoformat(),
+            "current_stage": "DAY_10",
+            "status": "INCUBATING",
+            "next_set_number": 2,
+        }
+        app.current_batch_id = batch_id
+        app.current_batch_code = batch_id
+        app.current_stage = "DAY_10"
+        app._batch_record_ready = True
+        app._batch_override_required = True
+        app._batch_override_confirmed = False
+
+        prompted = []
+        app._confirm_current_batch_override = lambda parent, availability, *, on_override: prompted.append((parent, availability["unavailable"], on_override))
+
+        # Manual diagnostic scan must trigger the override check without starting camera
+        app.trigger_candling_scan()
+        assert len(prompted) == 1
+        assert prompted[0][0] is app
+        assert prompted[0][1] is True
+        assert not app._scan_busy
+
+        # dual_v2 toggle_auto_session must also trigger the override check before starting hardware
+        app.station.settings.rig_profile = "dual_v2"
+        app.station.calibrated = True
+        app.setup_inspected.set(True)
+        app.toggle_auto_session()
+        assert len(prompted) == 2
+        assert prompted[1][0] is app
     finally:
         app.shutdown()
         if app.winfo_exists():

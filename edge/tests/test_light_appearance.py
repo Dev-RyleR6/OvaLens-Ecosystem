@@ -68,3 +68,22 @@ def test_appearance_preference_is_separate_and_validated(tmp_path, monkeypatch):
     assert appearance.load_appearance() == 'dim'
     path.write_text('broken')
     assert appearance.load_appearance() == 'dim'
+
+
+def test_startup_theme_switch_keeps_footer_child_backgrounds_consistent(hidden_ui):
+    from src.ui.startup_config import StartupConfigWindow
+
+    window = StartupConfigWindow()
+    try:
+        apply_appearance(window, 'light', remember=False)
+        apply_appearance(window, 'dim', remember=False)
+        window.update_idletasks()
+        for widget in descendants(window):
+            if isinstance(widget, ctk.CTkButton):
+                assert widget.cget('bg_color') != DIM_PALETTE['TEXT_PRIMARY']
+    finally:
+        try:
+            window.destroy()
+        except Exception:
+            pass
+        set_palette('dim')

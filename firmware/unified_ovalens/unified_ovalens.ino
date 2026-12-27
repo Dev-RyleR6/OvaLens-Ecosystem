@@ -170,6 +170,11 @@ void report(uint32_t id) {
   prefix(id); Serial.printf("ACTIVE_ID:%lu\n", (unsigned long)activeMoveId);
   prefix(id); Serial.printf("ANGLE:%d\n", angle);
   prefix(id); Serial.printf("SENSOR:%d\n", digitalRead(SENSOR_PIN) == LOW);
+  if (id) {
+    // Pace correlated multi-line reports into <=200B bursts so USB-UART (CH340) RX FIFOs never drop tail lines.
+    Serial.flush();
+    delayMicroseconds(2500);
+  }
   prefix(id); Serial.printf("EGG_SEQ:%lu\n", (unsigned long)eggSequence);
   prefix(id); Serial.printf("FERTILE:%d\n", fertile);
   prefix(id); Serial.printf("INFERTILE:%d\n", infertile);
@@ -313,7 +318,26 @@ void updateRejectMove() {
   if (!rejectSweepMs) return;
   int32_t p; bool busy;
   snapshotMotion(p, busy);
-  if (softwarePause || (rejectPending && !busy)) {
+  if (softwarePause) {
+    if (eggState != HOLDING) {
+      latchFault("REJECT_INTERRUPTED");
+      return;
+    }
+    if (rejectPending) {
+      if (!busy) {
+        uint32_t id = activeMoveId;
+        activeMoveId = 0;
+        awaitingMoveCompletion = false;
+        rejectPending = false;
+        rejectSweepMs = 0;
+        bool stopped;
+        portENTER_CRITICAL(&motionMux); stopped = pauseStop; pauseStop = false; portEXIT_CRITICAL(&motionMux);
+        reply(id, stopped ? "OK:EGG_STOPPED" : "OK:MOVE_DONE");
+        report(id);
+      }
+      return;
+    }
+  } else if (rejectPending && !busy) {
     latchFault("REJECT_INTERRUPTED");
     return;
   }
@@ -322,7 +346,7 @@ void updateRejectMove() {
       latchFault("REJECT_TRIGGER_LATE");
       return;
     }
-    if (eggState != WAITING || digitalRead(SENSOR_PIN) == LOW) {
+    if (eggState == HOLDING || (eggState == WAITING && digitalRead(SENSOR_PIN) == LOW)) {
       latchFault("REJECT_CHAMBER_BLOCKED");
       return;
     }
@@ -337,7 +361,9 @@ void updateRejectMove() {
     awaitingMoveCompletion = false;
     rejectReturnMs = rejectSweepMs;
     rejectSweepMs = 0;
-    reply(id, "OK:REJECT_DONE");
+    bool stopped;
+    portENTER_CRITICAL(&motionMux); stopped = pauseStop; pauseStop = false; portEXIT_CRITICAL(&motionMux);
+    reply(id, stopped ? "OK:EGG_STOPPED" : "OK:REJECT_DONE");
     report(id);
   }
 }
@@ -473,7 +499,10 @@ void command(char *line) {
   if (settling) { reply(id, "ERROR:SYSTEM_BUSY"); return; }
 
   if (!strcmp(cmd, "RESET")) {
-    if (rejectReturnMs) {
+    if (angle == neutral && !resetPending && !rejectReturnMs) {
+      reply(id, "OK:SERVO_DONE");
+      report(id);
+    } else if (rejectReturnMs) {
       resetPending = resetCompletionPending = false;
       startGateSweep(neutral, rejectReturnMs, id);
       rejectReturnMs = 0;
