@@ -78,10 +78,26 @@ class AnalyticsService:
         return {r.breed: r for r in batch_rows}, {r.breed: r for r in scan_rows}
 
     @staticmethod
+    def _all_breed_codes(db: Session, batch_map, scan_map):
+        from app.models.breed import BreedModel
+        codes = [b.value for b in DuckBreed]
+        try:
+            for row in db.query(BreedModel.breed_code).filter(BreedModel.is_active == True).order_by(BreedModel.created_at.asc()).all():
+                if row[0] not in codes:
+                    codes.append(row[0])
+        except Exception:
+            pass
+        for key in list(batch_map.keys()) + list(scan_map.keys()):
+            label = key.value if hasattr(key, "value") else str(key)
+            if label not in codes:
+                codes.append(label)
+        return codes
+
+    @staticmethod
     def get_breed_comparison(db: Session) -> BreedComparisonResponse:
         batch_map, scan_map = AnalyticsService._breed_aggregates(db)
         items = []
-        for breed in DuckBreed:
+        for breed in AnalyticsService._all_breed_codes(db, batch_map, scan_map):
             batch_stats = batch_map.get(breed)
             scan_stats = scan_map.get(breed)
             initial = int(batch_stats.initial or 0) if batch_stats else 0
@@ -90,7 +106,7 @@ class AnalyticsService:
             fertile = int(scan_stats.fertile or 0) if scan_stats else 0
             infertile = int(scan_stats.infertile or 0) if scan_stats else 0
             items.append(BreedMetricItem(
-                breed=breed.value,
+                breed=breed,
                 total_eggs=total,
                 fertile_count=fertile,
                 infertile_count=infertile,
@@ -153,7 +169,7 @@ class AnalyticsService:
         infertile = stats.infertile or 0
         batch_map, scan_map = AnalyticsService._breed_aggregates(db)
         breed_breakdown = []
-        for breed in DuckBreed:
+        for breed in AnalyticsService._all_breed_codes(db, batch_map, scan_map):
             batch_data = batch_map.get(breed)
             breed_stats = scan_map.get(breed)
             breed_total = int(breed_stats.total or 0) if breed_stats else 0
@@ -161,7 +177,7 @@ class AnalyticsService:
             initial = int(batch_data.initial or 0) if batch_data else 0
             hatched = int(batch_data.hatched or 0) if batch_data else 0
             breed_breakdown.append(BreedDay10Outcome(
-                breed=breed.value,
+                breed=breed,
                 initial_eggs=initial,
                 day_10_infertile_penoy=breed_infertile,
                 hatched_ducklings=hatched,

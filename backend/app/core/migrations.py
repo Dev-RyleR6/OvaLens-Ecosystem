@@ -9,22 +9,12 @@ from sqlalchemy.engine import Engine
 
 
 def _add_constraint_if_missing(conn, table: str, name: str, clause: str) -> None:
-    conn.execute(
-        text(
-            f"""
-            DO $$
-            BEGIN
-                IF NOT EXISTS (
-                    SELECT 1 FROM pg_constraint
-                    WHERE conname = :constraint_name
-                ) THEN
-                    EXECUTE 'ALTER TABLE {table} ADD CONSTRAINT ' || quote_ident(:constraint_name) || ' {clause}';
-                END IF;
-            END $$;
-            """
-        ),
+    exists = conn.execute(
+        text("SELECT 1 FROM pg_constraint WHERE conname = :constraint_name"),
         {"constraint_name": name},
-    )
+    ).scalar()
+    if not exists:
+        conn.execute(text(f'ALTER TABLE "{table}" ADD CONSTRAINT "{name}" {clause}'))
 
 
 def run_migrations(engine: Engine) -> None:
@@ -33,6 +23,25 @@ def run_migrations(engine: Engine) -> None:
         conn.execute(text("SELECT pg_advisory_lock(842901);"))
         try:
             conn.execute(text("ALTER TABLE candling_sessions ADD COLUMN IF NOT EXISTS operator_id UUID REFERENCES users(user_id) ON DELETE SET NULL;"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;"))
+            # Migrate batches.breed from fixed duckbreed enum to dynamic VARCHAR(32)
+            breed_type = conn.execute(
+                text(
+                    "SELECT data_type FROM information_schema.columns "
+                    "WHERE table_schema = 'public' AND table_name = 'batches' AND column_name = 'breed';"
+                )
+            ).scalar()
+            if breed_type and breed_type.lower() == "user-defined":
+                conn.execute(text("ALTER TABLE batches ALTER COLUMN breed TYPE VARCHAR(32) USING breed::text;"))
+            # Ensure default breeds exist in breeds table
+            for code, label in (("KAYUMANGGI", "IP-Kayumanggi"), ("ITIM", "IP-Itim"), ("KHAKI", "IP-Khaki")):
+                conn.execute(
+                    text(
+                        "INSERT INTO breeds (breed_code, display_name, is_active, created_at) "
+                        "VALUES (:code, :label, TRUE, NOW()) ON CONFLICT (breed_code) DO NOTHING;"
+                    ),
+                    {"code": code, "label": label},
+                )
             # 1. Update routingaction enum to include MANUAL_REVIEW if not present
             enum_exists = conn.execute(
                 text(

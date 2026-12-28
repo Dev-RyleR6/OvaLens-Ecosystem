@@ -366,13 +366,13 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar, sidebarOpen = f
           >
             <span className="w-8 h-8 rounded-full bg-slate-100 text-brand border border-border flex items-center justify-center text-xs font-semibold shrink-0">{getInitials(user?.full_name)}</span>
           </button>
-          {isDropdownOpen && <div ref={menuRef} id="account-menu" aria-label="Account actions" className="absolute right-0 mt-1.5 w-64 max-w-[calc(100vw-1.5rem)] bg-card border border-border rounded-xl shadow-xl p-1.5 z-50">
-            <div className="px-2.5 py-2 border-b border-border mb-1 flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-sm font-medium break-words leading-snug">{user?.full_name || 'Hatchery staff'}</p>
-                <p className="text-xs text-slate-500 break-all mt-0.5">{user?.email || 'Email unavailable'}</p>
+          {isDropdownOpen && <div ref={menuRef} id="account-menu" aria-label="Account actions" className="absolute right-0 mt-1.5 w-72 max-w-[calc(100vw-1.5rem)] bg-card border border-border rounded-xl shadow-xl p-1.5 z-50">
+            <div className="px-2.5 py-2 border-b border-border mb-1 space-y-1">
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-sm font-medium break-words leading-snug min-w-0">{user?.full_name || 'Hatchery staff'}</p>
+                <Badge type="role" value={user?.role || 'OPERATOR'} />
               </div>
-              <Badge type="role" value={user?.role || 'OPERATOR'} />
+              <p title={user?.email || undefined} className="text-xs text-slate-500 whitespace-nowrap truncate">{user?.email || 'Email unavailable'}</p>
             </div>
             <div className="text-slate-700">
               <button onClick={() => handleNavigate('/settings?tab=account')} className={menuAction}><User className="w-4 h-4 shrink-0" aria-hidden="true" />Profile & password</button>

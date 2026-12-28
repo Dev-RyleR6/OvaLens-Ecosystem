@@ -22,6 +22,7 @@ class UserModel(Base):
     full_name = Column(String(128), nullable=False)
     role = Column(Enum(UserRole), nullable=False, default=UserRole.OPERATOR)
     is_active = Column(Boolean, nullable=False, default=True)
+    must_change_password = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 

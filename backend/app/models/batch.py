@@ -31,7 +31,7 @@ class BatchModel(Base):
 
     batch_id = Column(String(64), primary_key=True)
     batch_code = Column(String(64), unique=True, nullable=False, index=True)
-    breed = Column(Enum(DuckBreed), nullable=False)
+    breed = Column(String(32), nullable=False)
     incubator_id = Column(String(64), nullable=False)
     initial_egg_count = Column(Integer, nullable=False)
     set_date = Column(DateTime(timezone=True), nullable=False)

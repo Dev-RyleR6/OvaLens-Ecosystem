@@ -1,4 +1,11 @@
-export type DuckBreed = 'KAYUMANGGI' | 'ITIM' | 'KHAKI';
+export type DuckBreed = 'KAYUMANGGI' | 'ITIM' | 'KHAKI' | (string & {});
+
+export interface BreedItem {
+  breed_code: string;
+  display_name: string;
+  is_active: boolean;
+  created_at?: string;
+}
 export type BatchStage = 'SETTING' | 'DAY_10' | 'HATCHED' | 'COMPLETED';
 export type BatchStatus = 'INCUBATING' | 'CANDLING_DUE' | 'COMPLETED' | 'ARCHIVED';
 export type FertilityClass = 'FERTILE' | 'INFERTILE';
@@ -23,6 +30,7 @@ export interface User {
   full_name: string;
   role: UserRole;
   is_active: boolean;
+  must_change_password?: boolean;
   created_at: string;
 }
 

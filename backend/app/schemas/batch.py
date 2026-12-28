@@ -7,11 +7,23 @@ from app.models.batch import DuckBreed, BatchStage, BatchStatus
 
 class BatchCreate(BaseModel):
     batch_code: str = Field(..., min_length=3, max_length=64)
-    breed: DuckBreed
+    breed: str = Field(..., min_length=2, max_length=32)
     incubator_id: str = Field(..., max_length=64)
     initial_egg_count: int = Field(..., gt=0)
     set_date: datetime
     notes: Optional[str] = None
+
+    @field_validator("breed", mode="before")
+    @classmethod
+    def normalize_breed(cls, value):
+        if isinstance(value, DuckBreed):
+            return value.value
+        if isinstance(value, str):
+            cleaned = value.strip().upper()
+            if not cleaned:
+                raise ValueError("Breed must not be blank")
+            return cleaned
+        return value
 
 
 class EdgeBatchRegister(BatchCreate):
@@ -62,7 +74,7 @@ class BatchResponse(BaseModel):
 
     batch_id: str
     batch_code: str
-    breed: DuckBreed
+    breed: str
     incubator_id: str
     initial_egg_count: int
     set_date: datetime
@@ -89,7 +101,7 @@ class BatchSummaryResponse(BaseModel):
 
     batch_id: str
     batch_code: str
-    breed: DuckBreed
+    breed: str
     incubator_id: str
     initial_egg_count: int
     set_date: datetime

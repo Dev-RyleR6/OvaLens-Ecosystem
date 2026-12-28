@@ -295,7 +295,7 @@ class BackupService:
             if u.get("hashed_password")
         ]
         restored["users"] = (
-            int(db.execute(insert(UserModel).values(user_rows).on_conflict_do_nothing()).rowcount or 0)
+            len(db.execute(insert(UserModel).values(user_rows).on_conflict_do_nothing().returning(UserModel.user_id)).scalars().all())
             if user_rows
             else 0
         )
@@ -322,7 +322,7 @@ class BackupService:
             for d in data.get("devices", [])
         ]
         restored["devices"] = (
-            int(db.execute(insert(DeviceModel).values(device_rows).on_conflict_do_nothing()).rowcount or 0)
+            len(db.execute(insert(DeviceModel).values(device_rows).on_conflict_do_nothing().returning(DeviceModel.device_id)).scalars().all())
             if device_rows
             else 0
         )
@@ -332,7 +332,7 @@ class BackupService:
             {
                 "batch_id": b["batch_id"],
                 "batch_code": b["batch_code"],
-                "breed": DuckBreed(b["breed"]),
+                "breed": str(b["breed"]).strip().upper(),
                 "incubator_id": b["incubator_id"],
                 "initial_egg_count": int(b["initial_egg_count"]),
                 "set_date": _parse_dt(b["set_date"]),
@@ -353,7 +353,7 @@ class BackupService:
             for b in data.get("batches", [])
         ]
         restored["batches"] = (
-            int(db.execute(insert(BatchModel).values(batch_rows).on_conflict_do_nothing()).rowcount or 0)
+            len(db.execute(insert(BatchModel).values(batch_rows).on_conflict_do_nothing().returning(BatchModel.batch_id)).scalars().all())
             if batch_rows
             else 0
         )
@@ -380,7 +380,7 @@ class BackupService:
             if s.get("device_id")
         ]
         restored["sessions"] = (
-            int(db.execute(insert(CandlingSessionModel).values(session_rows).on_conflict_do_nothing()).rowcount or 0)
+            len(db.execute(insert(CandlingSessionModel).values(session_rows).on_conflict_do_nothing().returning(CandlingSessionModel.session_id)).scalars().all())
             if session_rows
             else 0
         )
@@ -414,8 +414,8 @@ class BackupService:
                 for sc in scans_list[start:start + 500]
             ]
             if chunk:
-                scans_restored += int(
-                    db.execute(insert(EggScanModel).values(chunk).on_conflict_do_nothing(index_elements=["scan_id"])).rowcount or 0
+                scans_restored += len(
+                    db.execute(insert(EggScanModel).values(chunk).on_conflict_do_nothing(index_elements=["scan_id"]).returning(EggScanModel.scan_id)).scalars().all()
                 )
         restored["scans"] = scans_restored
 
@@ -430,7 +430,7 @@ class BackupService:
             for nr in data.get("notification_reads", [])
         ]
         restored["notification_reads"] = (
-            int(db.execute(insert(NotificationReadModel).values(read_rows).on_conflict_do_nothing()).rowcount or 0)
+            len(db.execute(insert(NotificationReadModel).values(read_rows).on_conflict_do_nothing().returning(NotificationReadModel.read_id)).scalars().all())
             if read_rows
             else 0
         )
@@ -449,7 +449,7 @@ class BackupService:
             for a in data.get("audit_logs", [])
         ]
         restored["audit_logs"] = (
-            int(db.execute(insert(AuditLogModel).values(audit_rows).on_conflict_do_nothing(index_elements=["log_id"])).rowcount or 0)
+            len(db.execute(insert(AuditLogModel).values(audit_rows).on_conflict_do_nothing(index_elements=["log_id"]).returning(AuditLogModel.log_id)).scalars().all())
             if audit_rows
             else 0
         )

@@ -116,7 +116,7 @@ class BatchService:
     def list_batches(
         db: Session,
         status: Optional[BatchStatus] = None,
-        breed: Optional[DuckBreed] = None,
+        breed: Optional[str] = None,
         limit: int = 50,
         offset: int = 0
     ) -> List[BatchModel]:
@@ -124,14 +124,14 @@ class BatchService:
         if status:
             query = query.filter(BatchModel.status == status)
         if breed:
-            query = query.filter(BatchModel.breed == breed)
+            query = query.filter(BatchModel.breed == breed.strip().upper())
         return query.order_by(desc(BatchModel.set_date), BatchModel.batch_id).offset(offset).limit(limit).all()
 
     @staticmethod
     def list_batch_summaries(
         db: Session,
         status: Optional[BatchStatus] = None,
-        breed: Optional[DuckBreed] = None,
+        breed: Optional[str] = None,
         limit: int = 50,
         offset: int = 0,
     ) -> List[BatchSummaryResponse]:

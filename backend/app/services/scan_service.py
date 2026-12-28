@@ -136,15 +136,15 @@ class ScanService:
 
         # PostgreSQL Atomic Idempotent Insert (ON CONFLICT DO NOTHING on scan_id)
         stmt = insert(EggScanModel).values(values_to_insert)
-        stmt = stmt.on_conflict_do_nothing(index_elements=["scan_id"])
+        stmt = stmt.on_conflict_do_nothing(index_elements=["scan_id"]).returning(EggScanModel.scan_id)
         try:
-            result = db.execute(stmt)
+            inserted_ids = db.execute(stmt).scalars().all()
         except IntegrityError:
             db.rollback()
             raise DuplicateEntityException(
                 "Conflicting scan sequence number detected within the same session/set."
             )
-        synced_count = result.rowcount
+        synced_count = len(inserted_ids)
         duplicates_ignored = len(payload.scans) - synced_count
 
         # Recalculate and update session rollup totals atomically for every affected session
