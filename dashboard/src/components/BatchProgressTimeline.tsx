@@ -28,15 +28,15 @@ export const BatchProgressTimeline: React.FC<BatchProgressTimelineProps> = ({ cu
 
   return (
     <div className="w-full py-4">
-      <div className="relative flex items-center justify-between">
-        {/* Background Track Line */}
-        <div className="absolute top-4 left-6 right-6 h-1 -translate-y-1/2 bg-slate-200 z-0" />
-
-        {/* Active Track Line */}
-        <div
-          className="absolute top-4 left-6 h-1 -translate-y-1/2 bg-primary z-0 transition-all duration-300"
-          style={{ width: `${(currentIndex / (stages.length - 1)) * 100}%` }}
-        />
+      <div className="relative flex items-start justify-between">
+        {/* Background Track Line (constrained to center of first and last circles) */}
+        <div className="absolute top-4 left-12 right-12 h-1 -translate-y-1/2 bg-slate-200 rounded-full overflow-hidden z-0">
+          {/* Active Track Line */}
+          <div
+            className="h-full bg-primary rounded-full transition-all duration-300"
+            style={{ width: `${(currentIndex / (stages.length - 1)) * 100}%` }}
+          />
+        </div>
 
         {stages.map((st, idx) => {
           const isCompleted = idx < currentIndex || currentStage === 'HATCHED' || currentStage === 'COMPLETED';
@@ -50,7 +50,7 @@ export const BatchProgressTimeline: React.FC<BatchProgressTimelineProps> = ({ cu
           }
 
           return (
-            <div key={st.key} className="relative z-10 flex flex-col items-center text-center max-w-[90px]">
+            <div key={st.key} className="relative z-10 flex flex-col items-center text-center w-24">
               <div
                 className={`w-8 h-8 rounded-full border-2 flex items-center justify-center text-xs font-bold transition-all  ${circleStyle}`}
               >

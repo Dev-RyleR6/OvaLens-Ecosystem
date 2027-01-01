@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Eye, EyeOff, AlertCircle, Check, Loader2, LogIn } from 'lucide-react';
+import { Eye, EyeOff, AlertCircle, Check, Loader2, LogIn, Mail, Lock, Droplets, Cpu, Radio } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import ovalensLogo from '../assets/logos/ovalens_logo_final.svg';
-import conveyorHero from '../assets/branding/ovalens_conveyor.png';
+import conveyorHero from '../assets/branding/ovalens_conveyor_lit.png';
 import './LoginPage.css';
 
 const sanitize = (val: string): string => val.replace(/<[^>]*>?/gm, '').trim();
@@ -110,11 +110,27 @@ export const LoginPage: React.FC = () => {
               OvaLens<span className="login-wordmark-dot" aria-hidden="true">.</span>
             </p>
             <p className="login-lead">
-              Automated candling &amp; sorting for Day 10 duck eggs.
+              Automated Candling &amp; Sorting for
+              <br />
+              Day 10 Duck Eggs.
             </p>
             <p className="login-summary">
-              YOLOv8 vision chamber with servo diverter sorting and synchronized batch logs.
+              YOLO26n vision chamber with servo diverter sorting and synchronized batch logs
             </p>
+            <div className="login-chips" aria-label="System highlights">
+              <span className="login-chip">
+                <Droplets aria-hidden="true" className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+                <span>Day 10 Candling</span>
+              </span>
+              <span className="login-chip">
+                <Cpu aria-hidden="true" className="w-3.5 h-3.5 shrink-0 text-sky-300" />
+                <span>YOLO26n ONNX</span>
+              </span>
+              <span className="login-chip">
+                <Radio aria-hidden="true" className="w-3.5 h-3.5 shrink-0 text-emerald-300" />
+                <span>ESP32 + Edge</span>
+              </span>
+            </div>
           </div>
 
           <div className="login-hardware-box">
@@ -157,23 +173,27 @@ export const LoginPage: React.FC = () => {
             <form onSubmit={handleSubmit} className="space-y-4" aria-busy={isLoading}>
               <div>
                 <label htmlFor="loginpage-field-1" className="block text-sm font-medium mb-1.5">Email address</label>
-                <input
-                  id="loginpage-field-1"
-                  aria-describedby={errorMessage ? 'login-error' : undefined}
-                  type="email"
-                  required
-                  disabled={isDisabled}
-                  value={email}
-                  onChange={e => setEmail(e.target.value)}
-                  placeholder="name@ovalens.fu.edu.ph"
-                  autoComplete="email"
-                  className="w-full min-w-0 px-3.5 py-2.5 bg-card border border-input rounded-lg text-foreground placeholder:text-slate-500 disabled:opacity-60"
-                />
+                <div className="relative">
+                  <Mail aria-hidden="true" className="w-4 h-4 text-slate-400 pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    id="loginpage-field-1"
+                    aria-describedby={errorMessage ? 'login-error' : undefined}
+                    type="email"
+                    required
+                    disabled={isDisabled}
+                    value={email}
+                    onChange={e => setEmail(e.target.value)}
+                    placeholder="name@ovalens.fu.edu.ph"
+                    autoComplete="email"
+                    className="w-full min-w-0 pl-10 pr-3.5 py-2.5 bg-card border border-input rounded-lg text-foreground placeholder:text-slate-400 disabled:opacity-60"
+                  />
+                </div>
               </div>
 
               <div>
                 <label htmlFor="loginpage-field-2" className="block text-sm font-medium mb-1.5">Password</label>
                 <div className="relative">
+                  <Lock aria-hidden="true" className="w-4 h-4 text-slate-400 pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     id="loginpage-field-2"
                     aria-describedby={errorMessage ? 'login-error' : undefined}
@@ -184,13 +204,13 @@ export const LoginPage: React.FC = () => {
                     onChange={e => setPassword(e.target.value)}
                     placeholder="Enter your password"
                     autoComplete="current-password"
-                    className="w-full min-w-0 pl-3.5 pr-12 py-2.5 bg-card border border-input rounded-lg text-foreground placeholder:text-slate-500 disabled:opacity-60"
+                    className="w-full min-w-0 pl-10 pr-12 py-2.5 bg-card border border-input rounded-lg text-foreground placeholder:text-slate-400 disabled:opacity-60"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
                     disabled={isDisabled}
-                    className="absolute right-0 top-1/2 -translate-y-1/2 min-h-11 w-11 flex items-center justify-center rounded-lg text-slate-600 hover:text-foreground hover:bg-slate-100"
+                    className="!min-w-0 !min-h-0 !p-0 absolute right-1 top-1/2 -translate-y-1/2 h-9 w-9 flex items-center justify-center rounded-lg bg-transparent text-slate-500 hover:text-foreground hover:bg-slate-100"
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
                     aria-pressed={showPassword}
                   >
@@ -207,7 +227,7 @@ export const LoginPage: React.FC = () => {
               <div className="pt-1">
                 <button type="submit" disabled={isDisabled} className="primary-action w-full">
                   {isSuccess ? <Check aria-hidden="true" /> : isLoading ? <Loader2 aria-hidden="true" className="animate-spin" /> : <LogIn aria-hidden="true" />}
-                  <span>{isSuccess ? 'Signed in' : isLoading ? 'Signing in…' : 'Sign In'}</span>
+                  <span>{isSuccess ? 'Signed in' : isLoading ? 'Signing in…' : 'Sign in'}</span>
                 </button>
               </div>
 
@@ -218,9 +238,10 @@ export const LoginPage: React.FC = () => {
               )}
             </form>
 
-            <p className="login-panel-footer">
-              Itik Pinas Hatchery Management · Dumaguete City
-            </p>
+            <div className="login-panel-footer">
+              <p>Foundation University College of Computer Studies · Dumaguete City</p>
+              <p>Itik Pinas Candling, Sorting &amp; Hatchery Management</p>
+            </div>
           </div>
         </main>
       </div>

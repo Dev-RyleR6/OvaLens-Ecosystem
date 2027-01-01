@@ -23,7 +23,7 @@ router = APIRouter(prefix="/batches", tags=["Incubation Batches"])
 @router.get("", response_model=List[BatchSummaryResponse], summary="List all incubation batches with metrics")
 def list_batches(
     status: Optional[BatchStatus] = None,
-    breed: Optional[DuckBreed] = None,
+    breed: Optional[str] = None,
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),

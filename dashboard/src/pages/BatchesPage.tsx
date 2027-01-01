@@ -20,13 +20,14 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { apiClient } from '../api/client';
-import { BatchInventory, BatchSummary, DuckBreed, BatchStage, CandlingSession } from '../types';
+import { BatchInventory, BatchSummary, BreedItem, DuckBreed, BatchStage, CandlingSession } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { ActionsMenu } from '../components/ActionsMenu';
 import { SessionThroughput } from '../components/SessionThroughput';
 import { formatReadableDuration, formatRunDuration, formatRunTimeWindow, summarizeRunDurations } from '../utils/sessionMetrics';
 import { BatchIncubationStatus } from '../components/BatchIncubationStatus';
 import { BatchProgressTimeline } from '../components/BatchProgressTimeline';
+import { BreedSelect } from '../components/BreedSelect';
 import { Dialog } from '../components/ui/dialog';
 import { Sheet } from '../components/ui/sheet';
 import { CandlingCertificateModal } from '../components/CandlingCertificateModal';
@@ -104,6 +105,74 @@ export const BatchesPage: React.FC = () => {
   // New Batch Form State
   const [batchCode, setBatchCode] = useState('');
   const [breed, setBreed] = useState<DuckBreed>('KAYUMANGGI');
+  const [breeds, setBreeds] = useState<BreedItem[]>([
+    { breed_code: 'KAYUMANGGI', display_name: 'IP-Kayumanggi', is_active: true },
+    { breed_code: 'ITIM', display_name: 'IP-Itim', is_active: true },
+    { breed_code: 'KHAKI', display_name: 'IP-Khaki', is_active: true },
+  ]);
+  const [showAddBreed, setShowAddBreed] = useState(false);
+  const [newBreedCode, setNewBreedCode] = useState('');
+  const [newBreedName, setNewBreedName] = useState('');
+  const [breedError, setBreedError] = useState('');
+  const [isAddingBreed, setIsAddingBreed] = useState(false);
+  const [breedToDelete, setBreedToDelete] = useState<BreedItem | null>(null);
+  const [isDeletingBreed, setIsDeletingBreed] = useState(false);
+  const defaultBreedCodes = useMemo(() => new Set(['KAYUMANGGI', 'ITIM', 'KHAKI']), []);
+  const customBreeds = useMemo(
+    () => breeds.filter((item) => !defaultBreedCodes.has(item.breed_code)),
+    [breeds, defaultBreedCodes],
+  );
+  const handleConfirmDeleteBreed = async () => {
+    if (!breedToDelete) return;
+    const code = breedToDelete.breed_code;
+    setIsDeletingBreed(true);
+    setBreedError('');
+    try {
+      await apiClient.deleteBreed(code);
+      setBreeds((prev) => {
+        const next = prev.filter((item) => item.breed_code !== code);
+        if (breed === code) {
+          setBreed((next[0]?.breed_code || 'KAYUMANGGI') as DuckBreed);
+        }
+        return next;
+      });
+      if (breedFilter === code) {
+        setBreedFilter('ALL');
+      }
+      setBreedToDelete(null);
+    } catch (err: any) {
+      setBreedError(err?.response?.data?.detail || 'Could not delete breed. It may still be in use by a batch.');
+      setBreedToDelete(null);
+    } finally {
+      setIsDeletingBreed(false);
+    }
+  };
+  const formatBreed = useCallback(
+    (code: string) => breeds.find((item) => item.breed_code === code)?.display_name || code,
+    [breeds],
+  );
+  const handleAddBreed = async () => {
+    const code = newBreedCode.trim().toUpperCase().replace(/[^A-Z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
+    const name = newBreedName.trim();
+    if (code.length < 2 || name.length < 2) {
+      setBreedError('Enter a breed code and display name (at least 2 characters each).');
+      return;
+    }
+    setIsAddingBreed(true);
+    setBreedError('');
+    try {
+      const created = await apiClient.createBreed({ breed_code: code, display_name: name });
+      setBreeds((prev) => (prev.some((b) => b.breed_code === created.breed_code) ? prev : [...prev, created]));
+      setBreed(created.breed_code);
+      setNewBreedCode('');
+      setNewBreedName('');
+      setShowAddBreed(false);
+    } catch (err: any) {
+      setBreedError(err?.response?.data?.detail || 'Could not add breed. Check your permissions and try again.');
+    } finally {
+      setIsAddingBreed(false);
+    }
+  };
   const [incubatorId, setIncubatorId] = useState('INCUBATOR-A1');
   const [initialCount, setInitialCount] = useState(500);
   const [setDate, setSetDate] = useState(() => {
@@ -133,6 +202,9 @@ export const BatchesPage: React.FC = () => {
 
   useEffect(() => {
     void fetchBatches();
+    apiClient.getBreeds().then((list) => {
+      if (Array.isArray(list) && list.length > 0) setBreeds(list);
+    }).catch(() => {});
     const timer = pollingInterval > 0 ? setInterval(() => { void fetchBatches(true); }, pollingInterval * 1000) : undefined;
     return () => { clearInterval(timer); batchRequest.current++; };
   }, [fetchBatches, pollingInterval]);
@@ -243,7 +315,6 @@ export const BatchesPage: React.FC = () => {
     switch (stage) {
       case 'SETTING': return 'DAY_10';
       case 'DAY_10': return 'HATCHED';
-      case 'HATCHED': return 'COMPLETED';
       default: return null;
     }
   };
@@ -269,7 +340,7 @@ export const BatchesPage: React.FC = () => {
     setIsAdvancing(true);
     try {
       const updated = await apiClient.advanceBatchStage(selectedBatch.batch_id, next);
-      setSelectedBatch({ ...updated });
+      setSelectedBatch((prev) => (prev ? { ...prev, ...updated } : null));
       fetchBatches();
     } catch { setActionError('The batch stage could not be updated. Try again.'); } finally {
       setIsAdvancing(false);
@@ -585,9 +656,9 @@ export const BatchesPage: React.FC = () => {
               className="w-full min-w-0 h-11 pl-3 pr-9 bg-card border border-input rounded-lg text-foreground font-medium hover:border-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-colors cursor-pointer"
             >
               <option value="ALL">All Duck Breeds</option>
-              <option value="KAYUMANGGI">IP-Kayumanggi</option>
-              <option value="ITIM">IP-Itim</option>
-              <option value="KHAKI">IP-Khaki</option>
+              {breeds.map((item) => (
+                <option key={item.breed_code} value={item.breed_code}>{item.display_name}</option>
+              ))}
             </select>
           </div>
 
@@ -925,21 +996,116 @@ export const BatchesPage: React.FC = () => {
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <label htmlFor="batchespage-field-2" className="font-semibold text-xs text-slate-700">Duck Breed</label>
-              <select id="batchespage-field-2"
-                value={breed}
-                onChange={(e) => setBreed(e.target.value as DuckBreed)}
-                className="w-full min-w-0 h-11 pl-3 pr-9 text-xs bg-card border border-border rounded-lg text-foreground font-medium focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 hover:border-slate-400 transition-colors cursor-pointer"
-              >
-                <option value="KAYUMANGGI">IP-Kayumanggi</option>
-                <option value="ITIM">IP-Itim</option>
-                <option value="KHAKI">IP-Khaki</option>
-              </select>
+          <div className="space-y-3">
+            <div className="space-y-1.5 min-w-0">
+              <label htmlFor="batchespage-field-2" className="font-semibold text-xs text-slate-700 block">Duck Breed</label>
+              <div className="flex items-center gap-2 min-w-0">
+                <BreedSelect
+                  id="batchespage-field-2"
+                  breeds={breeds}
+                  value={breed}
+                  defaultCodes={defaultBreedCodes}
+                  canDelete={canManage}
+                  onChange={(code) => setBreed(code as DuckBreed)}
+                  onRequestDelete={(item) => {
+                    setBreedError('');
+                    setBreedToDelete(item);
+                  }}
+                />
+                {canManage && (
+                  <button
+                    type="button"
+                    onClick={() => { setShowAddBreed((v) => !v); setBreedError(''); }}
+                    aria-expanded={showAddBreed}
+                    aria-label={showAddBreed ? 'Close new breed form' : 'Add new breed'}
+                    title={showAddBreed ? 'Close new breed form' : 'Add new breed'}
+                    className={`inline-flex items-center justify-center gap-1.5 h-11 px-3.5 shrink-0 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                      showAddBreed
+                        ? 'bg-slate-200 border-slate-300 text-slate-900'
+                        : 'bg-slate-50 hover:bg-slate-100 border-border text-slate-700'
+                    }`}
+                  >
+                    <Plus aria-hidden="true" className={`w-3.5 h-3.5 transition-transform ${showAddBreed ? 'rotate-45' : ''}`} />
+                    <span>{showAddBreed ? 'Close' : 'New Breed'}</span>
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="space-y-1.5">
-              <label htmlFor="batchespage-field-3" className="font-semibold text-xs text-slate-700">Incubator Unit</label>
+
+            {showAddBreed && (
+              <div className="p-3 rounded-xl border border-brand/20 bg-slate-50/90 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-800">Add a new duck breed</span>
+                  <button
+                    type="button"
+                    onClick={() => { setShowAddBreed(false); setBreedError(''); }}
+                    className="text-[11px] font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    placeholder="Breed code (e.g. MUSCOVY)"
+                    value={newBreedCode}
+                    onChange={(e) => setNewBreedCode(e.target.value)}
+                    className="w-full h-9 px-3 text-xs bg-card border border-input rounded-lg text-foreground focus:outline-none focus:border-brand"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Display name (e.g. Muscovy Duck)"
+                    value={newBreedName}
+                    onChange={(e) => setNewBreedName(e.target.value)}
+                    className="w-full h-9 px-3 text-xs bg-card border border-input rounded-lg text-foreground focus:outline-none focus:border-brand"
+                  />
+                </div>
+                {breedError && <p role="alert" className="text-[11px] font-medium text-red-700">{breedError}</p>}
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={isAddingBreed}
+                    onClick={handleAddBreed}
+                    className="h-8 px-4 rounded-lg bg-primary hover:bg-[var(--primary-dark)] text-white text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    {isAddingBreed ? 'Saving…' : 'Save breed'}
+                  </button>
+                </div>
+                {customBreeds.length > 0 && (
+                  <div className="pt-2 border-t border-slate-200/80 space-y-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 block">Added breeds</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {customBreeds.map((item) => (
+                        <span
+                          key={item.breed_code}
+                          className="inline-flex items-center gap-1 h-6 pl-2 pr-1 rounded-md bg-white border border-slate-200/90 text-[11px] font-medium text-slate-700"
+                        >
+                          <span className="leading-none">{item.display_name}</span>
+                          <button
+                            type="button"
+                            disabled={isDeletingBreed && breedToDelete?.breed_code === item.breed_code}
+                            onClick={() => {
+                              setBreedError('');
+                              setBreedToDelete(item);
+                            }}
+                            aria-label={`Delete ${item.display_name}`}
+                            title={`Delete ${item.display_name}`}
+                            className="!min-w-0 !min-h-0 !p-0 w-4 h-4 inline-flex items-center justify-center shrink-0 bg-transparent hover:bg-transparent text-slate-400 hover:text-red-600 transition-colors disabled:opacity-50 cursor-pointer"
+                          >
+                            <Trash2 aria-hidden="true" className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="space-y-1.5 min-w-0">
+              <label htmlFor="batchespage-field-3" className="font-semibold text-xs text-slate-700 block">Incubator Unit</label>
               <input id="batchespage-field-3"
                 required
                 value={incubatorId}
@@ -947,18 +1113,17 @@ export const BatchesPage: React.FC = () => {
                 className="w-full min-w-0 h-11 px-3 text-xs bg-card border border-input rounded-lg text-foreground focus:outline-none focus:border-brand"
               />
             </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="batchespage-field-4" className="font-semibold text-xs text-slate-700">Initial Egg Count</label>
-            <input id="batchespage-field-4"
-              type="number"
-              min="1"
-              required
-              value={initialCount}
-              onChange={(e) => setInitialCount(Number(e.target.value))}
-              className="w-full min-w-0 h-11 px-3 text-xs bg-card border border-input rounded-lg text-foreground focus:outline-none focus:border-brand"
-            />
+            <div className="space-y-1.5 min-w-0">
+              <label htmlFor="batchespage-field-4" className="font-semibold text-xs text-slate-700 block">Initial Egg Count</label>
+              <input id="batchespage-field-4"
+                type="number"
+                min="1"
+                required
+                value={initialCount}
+                onChange={(e) => setInitialCount(Number(e.target.value))}
+                className="w-full min-w-0 h-11 px-3 text-xs bg-card border border-input rounded-lg text-foreground focus:outline-none focus:border-brand"
+              />
+            </div>
           </div>
 
           <div className="space-y-1.5">
@@ -1039,7 +1204,7 @@ export const BatchesPage: React.FC = () => {
             <div className="grid grid-cols-2 gap-2.5">
               <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
                 <span className="text-[10px] text-slate-500 font-semibold uppercase block">Breed</span>
-                <span className="text-sm font-bold text-foreground mt-0.5 block">{selectedBatch.breed}</span>
+                <span className="text-sm font-bold text-foreground mt-0.5 block">{formatBreed(selectedBatch.breed)}</span>
               </div>
               <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
                 <span className="text-[10px] text-slate-500 font-semibold uppercase block">Incubator Unit</span>
@@ -1060,7 +1225,7 @@ export const BatchesPage: React.FC = () => {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="font-bold text-slate-800">Candling Yield Summary</h4>
                 <span className="text-xs font-semibold text-slate-600 tabular-nums">
-                  {selectedBatch.total_scanned.toLocaleString()} / {selectedBatch.initial_egg_count.toLocaleString()} scanned ·{' '}
+                  {(selectedBatch.total_scanned ?? 0).toLocaleString()} / {(selectedBatch.initial_egg_count ?? 0).toLocaleString()} scanned ·{' '}
                   {selectedBatch.current_stage === 'DAY_10' || selectedBatch.current_stage === 'HATCHED' || selectedBatch.current_stage === 'COMPLETED'
                     ? 'Day 10 complete'
                     : selectedBatch.total_scanned > 0
@@ -1300,6 +1465,17 @@ export const BatchesPage: React.FC = () => {
         onClose={() => setIsCertificateOpen(false)}
         batch={certificateBatch}
         penoyUnitPrice={penoyUnitPrice}
+      />
+
+      <ConfirmationModal
+        isOpen={Boolean(breedToDelete)}
+        onClose={() => { if (!isDeletingBreed) setBreedToDelete(null); }}
+        onConfirm={handleConfirmDeleteBreed}
+        title={breedToDelete ? `Delete "${breedToDelete.display_name}"?` : 'Delete breed?'}
+        description="This removes the custom breed from all breed dropdowns. Breeds currently used by existing incubation batches cannot be deleted."
+        confirmText="Delete breed"
+        variant="danger"
+        isLoading={isDeletingBreed}
       />
 
       <ConfirmationModal

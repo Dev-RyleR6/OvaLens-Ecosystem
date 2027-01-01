@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 from typing import Literal, Optional, List
 from uuid import UUID
@@ -7,11 +8,23 @@ from app.models.batch import DuckBreed, BatchStage, BatchStatus
 
 class BatchCreate(BaseModel):
     batch_code: str = Field(..., min_length=3, max_length=64)
-    breed: DuckBreed
+    breed: str = Field(..., min_length=2, max_length=32)
     incubator_id: str = Field(..., max_length=64)
     initial_egg_count: int = Field(..., gt=0)
     set_date: datetime
     notes: Optional[str] = None
+
+    @field_validator("breed", mode="before")
+    @classmethod
+    def normalize_breed(cls, value):
+        if isinstance(value, DuckBreed):
+            return value.value
+        if isinstance(value, str):
+            cleaned = re.sub(r"[^A-Za-z0-9_]+", "_", value.strip()).strip("_").upper()
+            if len(cleaned) < 2 or len(cleaned) > 32:
+                raise ValueError("Breed code must contain 2-32 letters, numbers, or underscores.")
+            return cleaned
+        return value
 
 
 class EdgeBatchRegister(BatchCreate):
@@ -62,7 +75,7 @@ class BatchResponse(BaseModel):
 
     batch_id: str
     batch_code: str
-    breed: DuckBreed
+    breed: str
     incubator_id: str
     initial_egg_count: int
     set_date: datetime
@@ -89,7 +102,7 @@ class BatchSummaryResponse(BaseModel):
 
     batch_id: str
     batch_code: str
-    breed: DuckBreed
+    breed: str
     incubator_id: str
     initial_egg_count: int
     set_date: datetime
@@ -144,7 +157,7 @@ class SessionSummaryItem(BaseModel):
 class BatchAnalyticsResponse(BaseModel):
     batch_id: str
     batch_code: str
-    breed: DuckBreed
+    breed: str
     incubator_id: str
     initial_egg_count: int
     set_date: datetime
@@ -186,7 +199,7 @@ class BatchForecastResponse(BaseModel):
 
     batch_id: str
     batch_code: str
-    breed: DuckBreed
+    breed: str
     initial_egg_count: int
     elapsed_days: int
     current_stage: BatchStage
@@ -221,7 +234,7 @@ class BatchRecheckPayload(BaseModel):
 class BatchInventoryResponse(BaseModel):
     batch_id: str
     batch_code: str
-    breed: DuckBreed
+    breed: str
     incubator_id: str
     current_stage: BatchStage
     status: BatchStatus

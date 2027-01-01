@@ -15,9 +15,11 @@ const UsersPage = React.lazy(() => import('./pages/UsersPage').then(module => ({
 const SettingsPage = React.lazy(() => import('./pages/SettingsPage').then(module => ({ default: module.SettingsPage })));
 const AuditLogsPage = React.lazy(() => import('./pages/AuditLogsPage').then(module => ({ default: module.AuditLogsPage })));
 import { RoleProtectedRoute } from './components/RoleProtectedRoute';
+import { ForcePasswordChangeScreen } from './components/ForcePasswordChangeScreen';
+import './pages/LoginPage.css';
 
 const ProtectedLayout: React.FC = () => {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { user, isAuthenticated, isLoading } = useAuth();
   const location = useLocation();
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = React.useState(false);
   const mainRef = React.useRef<HTMLElement>(null);
@@ -27,10 +29,11 @@ const ProtectedLayout: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="h-screen w-screen flex items-center justify-center bg-background">
-        <div className="text-center space-y-2 ">
-          <div className="w-8 h-8 border-3 border-[#800000] border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-xs font-semibold text-slate-600">Initializing OvaLens Hatchery...</p>
+      <div className="login-page">
+        <div className="auth-single-card text-center space-y-3 py-10">
+          <div className="w-9 h-9 border-4 border-[#800000] border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-sm font-semibold text-foreground">Initializing OvaLens Hatchery…</p>
+          <p className="text-xs text-slate-500">Verifying your hatchery session</p>
         </div>
       </div>
     );
@@ -38,6 +41,10 @@ const ProtectedLayout: React.FC = () => {
 
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
+  }
+
+  if (user?.must_change_password) {
+    return <ForcePasswordChangeScreen />;
   }
 
   return (

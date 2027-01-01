@@ -271,6 +271,8 @@ class SelectField(ctk.CTkFrame):
             self._select_state = kwargs.pop('state')
             self._combo.configure(state='disabled' if self._select_state == 'disabled' else 'readonly')
             self._restore_border()
+        for unsupported in ('text_color', 'button_color', 'button_hover_color'):
+            kwargs.pop(unsupported, None)
         if kwargs:
             super().configure(require_redraw=require_redraw, **kwargs)
 

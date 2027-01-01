@@ -33,7 +33,7 @@ def get_mortality_progression(db: Session = Depends(get_db), current_user=Depend
 
 
 @router.get("/economic-yield", response_model=EconomicYieldResponse, summary="Get Day-10 Penoy salvage revenue & financial ROI")
-def get_economic_yield(batch_id: str | None = None, breed: DuckBreed | None = None,
+def get_economic_yield(batch_id: str | None = None, breed: str | None = None,
                        status: BatchStatus | None = None, db: Session = Depends(get_db),
                        current_user=Depends(verify_user_or_api_key)):
     return AnalyticsService.get_economic_yield(db, batch_id=batch_id, breed=breed, status=status)

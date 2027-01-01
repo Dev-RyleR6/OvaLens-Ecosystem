@@ -55,7 +55,14 @@ def change_my_password(
             detail="Current password verification failed. Please enter your correct current password."
         )
 
+    if current_user.must_change_password and payload.new_password == payload.current_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must be different from your temporary password."
+        )
+
     current_user.hashed_password = get_password_hash(payload.new_password)
+    current_user.must_change_password = False
     db.commit()
 
     client_ip = request.client.host if request.client else "127.0.0.1"
@@ -100,7 +107,8 @@ def create_user(
         hashed_password=get_password_hash(payload.password),
         full_name=payload.full_name.strip(),
         role=payload.role,
-        is_active=True
+        is_active=True,
+        must_change_password=True,
     )
     db.add(new_user)
     db.commit()

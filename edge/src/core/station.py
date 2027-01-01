@@ -1,7 +1,7 @@
 """Application service shared by the operator UI and idle settings UI."""
 import threading
 import time
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 import uuid
 from .settings import EdgeSettings, SettingsStore
 from .sorting_cycle import SortingCycle

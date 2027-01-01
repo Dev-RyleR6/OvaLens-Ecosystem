@@ -152,7 +152,7 @@
 
 @layer base {
   html { color-scheme: light; }
-  body { margin: 0; background: var(--background); color: var(--foreground); font-family: 'IBM Plex Sans', 'Segoe UI', sans-serif; font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  body { margin: 0; background: var(--background); color: var(--foreground); font-family: 'Poppins', 'Segoe UI', sans-serif; font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
   h1 { font-size: 1.5rem; line-height: 1.25; font-weight: 600; letter-spacing: -0.02em; }
   button, input, select, textarea { font: inherit; }
   button, select:not(.select-compact), input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea { min-height: 44px; }
@@ -250,10 +250,14 @@
 .summary-strip > div:nth-child(n+3) { border-top: 1px solid var(--border); }
 .financial-summary dd:first-of-type { font-size: 1.25rem; }
 .hatchery-sidebar { background: #800000; color: #fff5f2; border-right: 1px solid #5c0000; }
-.sidebar-identity { padding: 1.5rem 1.5rem 1rem; font-size: .875rem; font-weight: 500; color: #f2c9c4; }
-.hatchery-sidebar .nav-link { color: #f9e3df; border-radius: .5rem; padding: .8rem .875rem; }
+.sidebar-identity { padding: .9rem 1.125rem .5rem; font-size: .72rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #f2c9c4; }
+.sidebar-nav { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.22) transparent; }
+.sidebar-nav::-webkit-scrollbar { width: 4px; }
+.sidebar-nav::-webkit-scrollbar-track { background: transparent; }
+.sidebar-nav::-webkit-scrollbar-thumb { background: rgba(255,255,255,.22); border-radius: 9999px; }
+.hatchery-sidebar .nav-link { color: #f9e3df; border-radius: .5rem; min-height: 40px; padding: .55rem .875rem; font-size: .875rem; gap: .75rem; transition: background-color 150ms ease, color 150ms ease; }
 .hatchery-sidebar .nav-link:hover { background: #650000; color: white; }
-.hatchery-sidebar .nav-link.active { background: #fff5f2; color: #800000; font-weight: 600; }
+.hatchery-sidebar .nav-link.active { background: #fff5f2; color: #800000; font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
 .hatchery-sidebar :focus-visible { outline-color: #ffe1a8; outline-offset: 3px; }
 .hatchery-sidebar .nav-link.active:focus-visible { outline-offset: -3px; outline-color: #800000; }
 .sidebar-mobile-header, .sidebar-connections { border-top: 1px solid #ab4545; }

@@ -2495,3 +2495,197 @@ def test_batch_reuse_allocates_unique_sets_and_resolves_offline_conflicts():
             db.commit()
 
 
+def test_custom_breed_batch_endpoints_backup_and_report():
+    """Issue #9 regression test: custom string breeds work across analytics, forecast, inventory, backup, and reports."""
+    import gzip
+    import json
+    import os
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+    import app.services.report_service as report_mod
+    from app.core.database import SessionLocal
+    from app.models.batch import BatchModel
+    from app.models.breed import BreedModel
+    from app.models.device import DeviceModel
+    from app.models.session import CandlingSessionModel, CandlingStage
+    from app.models.scan import EggScanModel, FertilityClass, RoutingAction
+    from app.services.backup_service import BACKUP_DIR, BackupService
+    from app.services.report_service import ReportService
+
+    tag = uuid4().hex[:8].upper()
+    custom_breed = f"CUST_{tag}"[:24]
+    batch_id = f"B-CB-{tag}"
+    device_id = f"DEV-CB-{tag}"
+    session_id = uuid4()
+    scan_ids = [uuid4() for _ in range(5)]
+    now = datetime.now(timezone.utc)
+    admin_login = client.post("/api/v1/auth/login", json={"email": "admin@ovalens.fu.edu.ph", "password": "Admin@123"})
+    assert admin_login.status_code == 200, admin_login.text
+    admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+    backup_filename = None
+
+    try:
+        # 1. Register custom breed
+        breed_res = client.post(
+            "/api/v1/breeds",
+            headers=admin_headers,
+            json={"breed_code": custom_breed, "display_name": f"Custom Test {tag}"},
+        )
+        assert breed_res.status_code in (200, 201), breed_res.text
+
+        # 2. Create batch with custom breed
+        batch_res = client.post(
+            "/api/v1/batches",
+            headers=admin_headers,
+            json={
+                "batch_id": batch_id,
+                "batch_code": f"CB-{tag}",
+                "breed": custom_breed,
+                "incubator_id": "INC-CB-01",
+                "initial_egg_count": 20,
+                "set_date": (now - timedelta(days=10)).isoformat(),
+                "target_hatch_date": (now + timedelta(days=18)).isoformat(),
+            },
+        )
+        assert batch_res.status_code in (200, 201), batch_res.text
+        batch_id = batch_res.json()["batch_id"]
+        assert batch_res.json()["breed"] == custom_breed
+
+        # 3. Seed device + session + 4 fertile / 1 infertile (80.0% fertility vs 88.5% fallback => WARNING path)
+        with SessionLocal() as db:
+            db.add(DeviceModel(device_id=device_id, device_name="Custom Breed Test Rig"))
+            db.commit()
+            db.add(CandlingSessionModel(
+                session_id=session_id,
+                batch_id=batch_id,
+                device_id=device_id,
+                stage=CandlingStage.DAY_10,
+                operator_name="CB Tester",
+                started_at=now - timedelta(minutes=10),
+                ended_at=now,
+                total_scanned=5,
+                fertile_count=4,
+                infertile_count=1,
+            ))
+            db.commit()
+            scans = []
+            for idx, sid in enumerate(scan_ids, start=1):
+                is_fertile = idx <= 4
+                scans.append(EggScanModel(
+                    scan_id=sid,
+                    session_id=session_id,
+                    batch_id=batch_id,
+                    sequence_number=idx,
+                    final_class=FertilityClass.FERTILE if is_fertile else FertilityClass.INFERTILE,
+                    confidence=0.94,
+                    inference_ms=15,
+                    routing_action=RoutingAction.ACCEPT if is_fertile else RoutingAction.REJECT,
+                    detections=[],
+                    scanned_at=now,
+                ))
+            db.add_all(scans)
+            db.commit()
+
+        # 4. Analytics endpoint accepts custom breed
+        ana = client.get(f"/api/v1/batches/{batch_id}/analytics", headers=admin_headers)
+        assert ana.status_code == 200, ana.text
+        assert ana.json()["breed"] == custom_breed
+
+        # 5. Forecast endpoint accepts custom breed & WARNING advisory does not dereference .value
+        fc = client.get(f"/api/v1/batches/{batch_id}/forecast", headers=admin_headers)
+        assert fc.status_code == 200, fc.text
+        fc_json = fc.json()
+        assert fc_json["breed"] == custom_breed
+        assert fc_json["anomaly_status"] == "WARNING"
+        assert any(custom_breed in note for note in fc_json["advisory_notes"])
+
+        # 6. Inventory endpoint accepts custom breed
+        inv = client.get(f"/api/v1/batches/{batch_id}/inventory", headers=admin_headers)
+        assert inv.status_code == 200, inv.text
+        assert inv.json()["breed"] == custom_breed
+
+        # 7. Backup snapshot serializes custom-breed batch cleanly as string
+        with SessionLocal() as db:
+            meta = BackupService.create_database_snapshot(db, triggered_by="Issue9RegressionTest")
+            backup_filename = meta["filename"]
+            backup_path = os.path.join(BACKUP_DIR, backup_filename)
+            with gzip.open(backup_path, "rt", encoding="utf-8") as fh:
+                snapshot = json.load(fh)
+            match = [b for b in snapshot["data"]["batches"] if b["batch_id"] == batch_id]
+            assert match and match[0]["breed"] == custom_breed
+            breed_match = [br for br in snapshot["data"]["breeds"] if br["breed_code"] == custom_breed]
+            assert breed_match and breed_match[0]["display_name"] == f"Custom Test {tag}"
+
+        # 8. Report PDF generation (and plain-text fallback) succeed with custom breed string
+        with SessionLocal() as db:
+            pdf_bytes = ReportService.generate_batch_pdf(db, batch_id)
+            assert isinstance(pdf_bytes, bytes) and len(pdf_bytes) > 0
+            orig_flag = report_mod._HAVE_REPORTLAB
+            try:
+                report_mod._HAVE_REPORTLAB = False
+                txt_bytes = ReportService.generate_batch_pdf(db, batch_id)
+                assert custom_breed.encode("utf-8") in txt_bytes
+            finally:
+                report_mod._HAVE_REPORTLAB = orig_flag
+    finally:
+        if backup_filename:
+            try:
+                os.remove(os.path.join(BACKUP_DIR, backup_filename))
+            except OSError:
+                pass
+        with SessionLocal() as db:
+            db.query(EggScanModel).filter(EggScanModel.batch_id == batch_id).delete(synchronize_session=False)
+            db.query(CandlingSessionModel).filter(CandlingSessionModel.batch_id == batch_id).delete(synchronize_session=False)
+            db.query(BatchModel).filter(BatchModel.batch_id == batch_id).delete(synchronize_session=False)
+            db.query(DeviceModel).filter(DeviceModel.device_id == device_id).delete(synchronize_session=False)
+            db.query(BreedModel).filter(BreedModel.breed_code == custom_breed).delete(synchronize_session=False)
+            db.commit()
+
+
+def test_must_change_password_enforced_on_backend():
+    """Users with must_change_password=True can only call /auth/me, /auth/logout, and /users/me/password."""
+    from uuid import uuid4
+    from app.core.database import SessionLocal
+    from app.models.user import UserModel
+
+    admin_login = client.post("/api/v1/auth/login", json={"email": "admin@ovalens.fu.edu.ph", "password": "Admin@123"})
+    assert admin_login.status_code == 200
+    admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+    email = f"temp-{uuid4().hex[:8]}@ovalens.fu.edu.ph"
+    temp_pw = "TempPass@123"
+    new_pw = "NewStrong@456"
+    created_id = None
+    try:
+        res = client.post(
+            "/api/v1/users",
+            headers=admin_headers,
+            json={"email": email, "full_name": "Temp User", "role": "OPERATOR", "password": temp_pw},
+        )
+        assert res.status_code in (200, 201), res.text
+        created_id = res.json()["user_id"]
+        assert res.json().get("must_change_password") is True
+
+        login_res = client.post("/api/v1/auth/login", json={"email": email, "password": temp_pw})
+        assert login_res.status_code == 200
+        tmp_headers = {"Authorization": f"Bearer {login_res.json()['access_token']}"}
+
+        # Allowed endpoints
+        assert client.get("/api/v1/auth/me", headers=tmp_headers).status_code == 200
+        # Blocked endpoints
+        assert client.get("/api/v1/batches", headers=tmp_headers).status_code == 403
+        assert client.get("/api/v1/analytics/overview", headers=tmp_headers).status_code == 403
+        # Updating password clears guard
+        pw_res = client.patch(
+            "/api/v1/users/me/password",
+            headers=tmp_headers,
+            json={"current_password": temp_pw, "new_password": new_pw},
+        )
+        assert pw_res.status_code == 200, pw_res.text
+        assert client.get("/api/v1/batches", headers=tmp_headers).status_code == 200
+    finally:
+        if created_id:
+            with SessionLocal() as db:
+                db.query(UserModel).filter(UserModel.user_id == created_id).delete(synchronize_session=False)
+                db.commit()
+
+

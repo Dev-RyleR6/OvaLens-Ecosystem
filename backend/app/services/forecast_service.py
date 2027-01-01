@@ -54,8 +54,9 @@ class ForecastService:
         infertile_penoy = scans_map.get(FertilityClass.INFERTILE, 0)
         total_scanned = fertile_scanned + infertile_penoy
 
+        breed_label = batch.breed.value if hasattr(batch.breed, "value") else str(batch.breed)
         breed_params = cls.BREED_PARAMETERS.get(
-            batch.breed,
+            breed_label,
             cls.BREED_PARAMETERS[DuckBreed.KAYUMANGGI]
         )
         baseline_fertility = breed_params["baseline_fertility"]
@@ -104,7 +105,7 @@ class ForecastService:
         elif fertility_diff < -8.0:
             anomaly_status = "WARNING"
             advisory_notes.append(
-                f"Fertility is below typical {batch.breed.value} benchmarks by {abs(fertility_diff):.1f}%. "
+                f"Fertility is below typical {breed_label} benchmarks by {abs(fertility_diff):.1f}%. "
                 "Inspect incubation temperature, humidity, and breeder flock conditions closely."
             )
         else:
@@ -127,7 +128,7 @@ class ForecastService:
         return BatchForecastResponse(
             batch_id=batch.batch_id,
             batch_code=batch.batch_code,
-            breed=batch.breed,
+            breed=breed_label,
             initial_egg_count=batch.initial_egg_count,
             elapsed_days=elapsed_days,
             current_stage=batch.current_stage,

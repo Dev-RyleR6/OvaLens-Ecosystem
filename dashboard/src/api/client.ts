@@ -21,6 +21,7 @@ import {
   EdgeCalibrationPatch,
   HatcherySettings,
   ModelRelease,
+  BreedItem,
 } from '../types';
 
 const api = axios.create({
@@ -315,6 +316,20 @@ export const apiClient = {
   },
 
   // Hatchery Settings & Backups
+  getBreeds: async (): Promise<BreedItem[]> => {
+    const res = await api.get<BreedItem[]>('/breeds');
+    return res.data;
+  },
+
+  createBreed: async (payload: { breed_code: string; display_name: string }): Promise<BreedItem> => {
+    const res = await api.post<BreedItem>('/breeds', payload);
+    return res.data;
+  },
+
+  deleteBreed: async (breedCode: string): Promise<void> => {
+    await api.delete(`/breeds/${encodeURIComponent(breedCode)}`);
+  },
+
   getSettings: async (): Promise<HatcherySettings> => {
     const res = await api.get<HatcherySettings>('/settings');
     return res.data;

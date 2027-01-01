@@ -135,7 +135,8 @@ def register_user(
         email=clean_email,
         hashed_password=get_password_hash(payload.password),
         full_name=payload.full_name.strip(),
-        role=payload.role
+        role=payload.role,
+        must_change_password=True,
     )
     db.add(new_user)
     db.commit()
