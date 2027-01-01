@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 from typing import Literal, Optional, List
 from uuid import UUID
@@ -19,9 +20,9 @@ class BatchCreate(BaseModel):
         if isinstance(value, DuckBreed):
             return value.value
         if isinstance(value, str):
-            cleaned = value.strip().upper()
-            if not cleaned:
-                raise ValueError("Breed must not be blank")
+            cleaned = re.sub(r"[^A-Za-z0-9_]+", "_", value.strip()).strip("_").upper()
+            if len(cleaned) < 2 or len(cleaned) > 32:
+                raise ValueError("Breed code must contain 2-32 letters, numbers, or underscores.")
             return cleaned
         return value
 

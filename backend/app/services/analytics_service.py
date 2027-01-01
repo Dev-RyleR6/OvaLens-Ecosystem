@@ -85,8 +85,9 @@ class AnalyticsService:
             for row in db.query(BreedModel.breed_code).filter(BreedModel.is_active == True).order_by(BreedModel.created_at.asc()).all():
                 if row[0] not in codes:
                     codes.append(row[0])
-        except Exception:
-            pass
+        except Exception as exc:
+            import logging
+            logging.getLogger(__name__).warning("Failed to load registered breeds from database: %s", exc)
         for key in list(batch_map.keys()) + list(scan_map.keys()):
             label = key.value if hasattr(key, "value") else str(key)
             if label not in codes:

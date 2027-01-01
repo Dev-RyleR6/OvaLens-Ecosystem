@@ -2613,6 +2613,8 @@ def test_custom_breed_batch_endpoints_backup_and_report():
                 snapshot = json.load(fh)
             match = [b for b in snapshot["data"]["batches"] if b["batch_id"] == batch_id]
             assert match and match[0]["breed"] == custom_breed
+            breed_match = [br for br in snapshot["data"]["breeds"] if br["breed_code"] == custom_breed]
+            assert breed_match and breed_match[0]["display_name"] == f"Custom Test {tag}"
 
         # 8. Report PDF generation (and plain-text fallback) succeed with custom breed string
         with SessionLocal() as db:
@@ -2638,5 +2640,52 @@ def test_custom_breed_batch_endpoints_backup_and_report():
             db.query(DeviceModel).filter(DeviceModel.device_id == device_id).delete(synchronize_session=False)
             db.query(BreedModel).filter(BreedModel.breed_code == custom_breed).delete(synchronize_session=False)
             db.commit()
+
+
+def test_must_change_password_enforced_on_backend():
+    """Users with must_change_password=True can only call /auth/me, /auth/logout, and /users/me/password."""
+    from uuid import uuid4
+    from app.core.database import SessionLocal
+    from app.models.user import UserModel
+
+    admin_login = client.post("/api/v1/auth/login", json={"email": "admin@ovalens.fu.edu.ph", "password": "Admin@123"})
+    assert admin_login.status_code == 200
+    admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+    email = f"temp-{uuid4().hex[:8]}@ovalens.fu.edu.ph"
+    temp_pw = "TempPass@123"
+    new_pw = "NewStrong@456"
+    created_id = None
+    try:
+        res = client.post(
+            "/api/v1/users",
+            headers=admin_headers,
+            json={"email": email, "full_name": "Temp User", "role": "OPERATOR", "password": temp_pw},
+        )
+        assert res.status_code in (200, 201), res.text
+        created_id = res.json()["user_id"]
+        assert res.json().get("must_change_password") is True
+
+        login_res = client.post("/api/v1/auth/login", json={"email": email, "password": temp_pw})
+        assert login_res.status_code == 200
+        tmp_headers = {"Authorization": f"Bearer {login_res.json()['access_token']}"}
+
+        # Allowed endpoints
+        assert client.get("/api/v1/auth/me", headers=tmp_headers).status_code == 200
+        # Blocked endpoints
+        assert client.get("/api/v1/batches", headers=tmp_headers).status_code == 403
+        assert client.get("/api/v1/analytics/overview", headers=tmp_headers).status_code == 403
+        # Updating password clears guard
+        pw_res = client.patch(
+            "/api/v1/users/me/password",
+            headers=tmp_headers,
+            json={"current_password": temp_pw, "new_password": new_pw},
+        )
+        assert pw_res.status_code == 200, pw_res.text
+        assert client.get("/api/v1/batches", headers=tmp_headers).status_code == 200
+    finally:
+        if created_id:
+            with SessionLocal() as db:
+                db.query(UserModel).filter(UserModel.user_id == created_id).delete(synchronize_session=False)
+                db.commit()
 
 

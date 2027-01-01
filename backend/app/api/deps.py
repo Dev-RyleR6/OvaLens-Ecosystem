@@ -1,7 +1,7 @@
 import hmac
 from typing import Generator, Optional
 from uuid import UUID
-from fastapi import Depends, HTTPException, Security, status
+from fastapi import Depends, HTTPException, Request, Security, status
 from fastapi.security import APIKeyHeader, OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 from app.core.config import settings
@@ -26,7 +26,15 @@ def verify_api_key(api_key: Optional[str] = Security(api_key_header)) -> str:
     return api_key
 
 
+_PASSWORD_CHANGE_ALLOWED_SUFFIXES = (
+    f"{settings.API_V1_STR}/auth/me",
+    f"{settings.API_V1_STR}/auth/logout",
+    f"{settings.API_V1_STR}/users/me/password",
+)
+
+
 def get_current_user(
+    request: Request,
     db: Session = Depends(get_db),
     token: Optional[str] = Depends(oauth2_scheme)
 ) -> UserModel:
@@ -52,6 +60,13 @@ def get_current_user(
     user = db.query(UserModel).filter(UserModel.user_id == user_id, UserModel.is_active == True).first()
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found or inactive.")
+    if getattr(user, "must_change_password", False):
+        path = request.url.path.rstrip("/")
+        if path not in _PASSWORD_CHANGE_ALLOWED_SUFFIXES:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Password change required before accessing this resource.",
+            )
     return user
 
 
@@ -87,6 +102,7 @@ def require_manager_or_admin(current_user: UserModel = Depends(get_current_user)
 
 
 def verify_user_or_api_key(
+    request: Request,
     db: Session = Depends(get_db),
     api_key: Optional[str] = Security(api_key_header),
     token: Optional[str] = Depends(oauth2_scheme),
@@ -95,7 +111,7 @@ def verify_user_or_api_key(
     if api_key and hmac.compare_digest(api_key, settings.API_KEY):
         return None
     if token:
-        return get_current_user(db=db, token=token)
+        return get_current_user(request=request, db=db, token=token)
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Provide a valid X-API-Key or Bearer token.",

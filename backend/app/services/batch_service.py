@@ -8,6 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 
 from app.models.batch import BatchModel, BatchStage, BatchStatus, DuckBreed
+from app.models.breed import BreedModel
 from app.models.session import CandlingSessionModel, CandlingStage
 from app.models.scan import EggScanModel, FertilityClass
 from app.models.settings import HatcherySettingsModel
@@ -23,8 +24,21 @@ from app.core.exceptions import DuplicateEntityException, EntityNotFoundExceptio
 
 class BatchService:
     @staticmethod
+    def _ensure_registered_breed(db: Session, breed_code: str) -> None:
+        exists = (
+            db.query(BreedModel.breed_code)
+            .filter(BreedModel.breed_code == breed_code, BreedModel.is_active == True)  # noqa: E712
+            .first()
+        )
+        if not exists:
+            raise InvalidBatchStateTransitionException(
+                f"Breed '{breed_code}' is not registered or is inactive."
+            )
+
+    @staticmethod
     def register_edge_batch(db: Session, payload) -> BatchModel:
         """Create once by permanent Edge ID; conflicting retries never overwrite inventory."""
+        BatchService._ensure_registered_breed(db, payload.breed)
         values = payload.model_dump(exclude={"device_id", "operator_name", "operator_id"})
         values.update(target_hatch_date=payload.set_date + timedelta(days=28),
                       current_stage=BatchStage.SETTING, status=BatchStatus.INCUBATING)
@@ -69,6 +83,7 @@ class BatchService:
 
     @staticmethod
     def create_batch(db: Session, payload: BatchCreate, user_id: Optional[UUID] = None) -> BatchModel:
+        BatchService._ensure_registered_breed(db, payload.breed)
         code = payload.batch_code.strip()
         batch_id = code.upper().replace(" ", "-")
         # Guard both normalized batch_code and derived batch_id against case/delimiter collisions.

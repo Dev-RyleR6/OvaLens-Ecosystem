@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.models.user import UserModel, UserRole
 from app.models.device import DeviceModel, DeviceStatus
 from app.models.batch import BatchModel, DuckBreed, BatchStage, BatchStatus
+from app.models.breed import BreedModel
 from app.models.session import CandlingSessionModel, CandlingStage
 from app.models.scan import EggScanModel, FertilityClass, RoutingAction
 from app.models.settings import HatcherySettingsModel
@@ -79,6 +80,15 @@ class BackupService:
                 "created_at": _iso(d.created_at),
             }
             for d in db.query(DeviceModel).all()
+        ]
+        breeds = [
+            {
+                "breed_code": br.breed_code,
+                "display_name": br.display_name,
+                "is_active": bool(br.is_active),
+                "created_at": _iso(br.created_at),
+            }
+            for br in db.query(BreedModel).all()
         ]
         batches = [
             {
@@ -210,6 +220,7 @@ class BackupService:
             "records_count": {
                 "users": len(users),
                 "devices": len(devices),
+                "breeds": len(breeds),
                 "batches": len(batches),
                 "sessions": len(sessions),
                 "scans": len(scans),
@@ -220,6 +231,7 @@ class BackupService:
                 "settings": settings_data,
                 "users": users,
                 "devices": devices,
+                "breeds": breeds,
                 "batches": batches,
                 "sessions": sessions,
                 "scans": scans,
@@ -324,6 +336,23 @@ class BackupService:
         restored["devices"] = (
             len(db.execute(insert(DeviceModel).values(device_rows).on_conflict_do_nothing().returning(DeviceModel.device_id)).scalars().all())
             if device_rows
+            else 0
+        )
+
+        # 3b. Breeds (restored before batches to preserve custom display names)
+        breed_rows = [
+            {
+                "breed_code": str(br["breed_code"]).strip().upper(),
+                "display_name": br["display_name"],
+                "is_active": bool(br.get("is_active", True)),
+                "created_at": _parse_dt(br.get("created_at")) or datetime.now(timezone.utc),
+            }
+            for br in data.get("breeds", [])
+            if br.get("breed_code") and br.get("display_name")
+        ]
+        restored["breeds"] = (
+            len(db.execute(insert(BreedModel).values(breed_rows).on_conflict_do_nothing().returning(BreedModel.breed_code)).scalars().all())
+            if breed_rows
             else 0
         )
 

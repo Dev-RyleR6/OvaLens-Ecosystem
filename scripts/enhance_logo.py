@@ -25,7 +25,7 @@ def enhance_svg(svg_path: Path) -> None:
     for path in root.iter(f"{{{SVG_NS}}}path"):
         fill = (path.get("fill") or "").lower()
         d = path.get("d") or ""
-        if fill in ("#f8f8f8", "#f8f8f8") and "1025.324219" in d:
+        if fill == "#f8f8f8" and "1025.324219" in d:
             path.set("fill", "#ffffff")
             path.set("stroke", "#800000")
             path.set("stroke-width", "12")
