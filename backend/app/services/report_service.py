@@ -122,9 +122,10 @@ class ReportService:
             manager_name = batch.creator.full_name if (batch.creator and batch.creator.full_name) else "Engr. Ryle Gabotero"
             primary_operator = sessions[0].operator_name if sessions else "Lead Proponent"
 
+            breed_label = batch.breed.value if hasattr(batch.breed, "value") else str(batch.breed)
             # Batch Metadata Table
             meta_data = [
-                ["Batch ID:", batch.batch_id, "Duck Breed:", batch.breed.value],
+                ["Batch ID:", batch.batch_id, "Duck Breed:", breed_label],
                 ["Incubator Unit:", batch.incubator_id, "Current Stage:", batch.current_stage.value],
                 ["Initial Set Eggs:", f"{batch.initial_egg_count:,}", "Batch Status:", batch.status.value],
                 ["Incubation Set Date:", batch.set_date.strftime("%Y-%m-%d %H:%M"), "Target Hatch Date:", batch.target_hatch_date.strftime("%Y-%m-%d %H:%M")],
@@ -229,7 +230,7 @@ Generated on: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}
 
 Batch Details:
 - Batch ID: {batch.batch_id}
-- Breed: {batch.breed.value}
+- Breed: {batch.breed.value if hasattr(batch.breed, "value") else str(batch.breed)}
 - Incubator: {batch.incubator_id}
 - Initial Set Count: {batch.initial_egg_count}
 - Set Date: {batch.set_date.strftime('%Y-%m-%d %H:%M')}

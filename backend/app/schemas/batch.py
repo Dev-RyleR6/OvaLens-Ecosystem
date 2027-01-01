@@ -156,7 +156,7 @@ class SessionSummaryItem(BaseModel):
 class BatchAnalyticsResponse(BaseModel):
     batch_id: str
     batch_code: str
-    breed: DuckBreed
+    breed: str
     incubator_id: str
     initial_egg_count: int
     set_date: datetime
@@ -198,7 +198,7 @@ class BatchForecastResponse(BaseModel):
 
     batch_id: str
     batch_code: str
-    breed: DuckBreed
+    breed: str
     initial_egg_count: int
     elapsed_days: int
     current_stage: BatchStage
@@ -233,7 +233,7 @@ class BatchRecheckPayload(BaseModel):
 class BatchInventoryResponse(BaseModel):
     batch_id: str
     batch_code: str
-    breed: DuckBreed
+    breed: str
     incubator_id: str
     current_stage: BatchStage
     status: BatchStatus

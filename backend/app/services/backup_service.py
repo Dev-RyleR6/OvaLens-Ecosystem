@@ -84,7 +84,7 @@ class BackupService:
             {
                 "batch_id": b.batch_id,
                 "batch_code": b.batch_code,
-                "breed": b.breed.value,
+                "breed": b.breed.value if hasattr(b.breed, "value") else str(b.breed),
                 "incubator_id": b.incubator_id,
                 "initial_egg_count": b.initial_egg_count,
                 "set_date": _iso(b.set_date),
